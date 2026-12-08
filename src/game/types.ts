@@ -1,0 +1,230 @@
+export type QuizKind = 'listen' | 'meaning' | 'spelling' | 'context';
+export type ElementType =
+  | 'normal'
+  | 'grass'
+  | 'fire'
+  | 'water'
+  | 'electric'
+  | 'bug'
+  | 'flying'
+  | 'poison'
+  | 'rock'
+  | 'ground';
+
+export type MapId =
+  | 'pallet'
+  | 'lab'
+  | 'route1'
+  | 'viridian'
+  | 'centerViridian'
+  | 'route2'
+  | 'forest'
+  | 'cave'
+  | 'pewter'
+  | 'centerPewter'
+  | 'gym';
+
+export type BattleMode = 'wild' | 'trainer' | 'rocket' | 'gym';
+
+export interface WordEntry {
+  id: string;
+  word: string;
+  meaning: string;
+  phonetic: string;
+  module: 1 | 2;
+  example: string;
+  exampleZh: string;
+  kind: 'word' | 'phrase';
+}
+
+export interface MoveDefinition {
+  id: string;
+  name: string;
+  type: ElementType;
+  quiz: QuizKind;
+  power: number;
+  description: string;
+}
+
+export interface SpeciesDefinition {
+  id: string;
+  name: string;
+  enName: string;
+  type: ElementType;
+  baseHp: number;
+  attack: number;
+  description: string;
+  moves: MoveDefinition[];
+  rarity?: 'common' | 'rare' | 'boss';
+}
+
+export interface PokemonInstance {
+  uid: string;
+  speciesId: string;
+  nickname?: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  moves: MoveDefinition[];
+}
+
+export interface WordProgress {
+  seen: number;
+  correct: number;
+  wrong: number;
+  mastery: number;
+  lastSeen: number;
+}
+
+export interface Inventory {
+  pokeballs: number;
+  potions: number;
+}
+
+export interface BattleSnapshot {
+  id: string;
+  mode: BattleMode;
+  title: string;
+  trainerName?: string;
+  enemyTeam: PokemonInstance[];
+  enemyIndex: number;
+  playerIndex: number;
+  turn: number;
+  sourceMap: MapId;
+  flagsOnWin: string[];
+  rewardCoins: number;
+  badge?: string;
+  catchableSpeciesId?: string;
+  catch?: CatchProgress;
+  log: string[];
+}
+
+export interface CatchProgress {
+  active: boolean;
+  totalQuestions: number;
+  nextQuestionIndex: number;
+  correctCount: number;
+  chance?: number;
+  outcome?: 'caught' | 'escaped';
+}
+
+export interface GameState {
+  version: number;
+  started: boolean;
+  playerName: string;
+  starterId: string | null;
+  currentMap: MapId;
+  playerX: number;
+  playerY: number;
+  facing: 'up' | 'down' | 'left' | 'right';
+  party: PokemonInstance[];
+  pc: PokemonInstance[];
+  inventory: Inventory;
+  coins: number;
+  badges: string[];
+  seenSpecies: string[];
+  caughtSpecies: string[];
+  wordProgress: Record<string, WordProgress>;
+  flags: Record<string, boolean>;
+  totalSteps: number;
+  trailProgress: number;
+  lastCenter: { map: MapId; x: number; y: number };
+  activeBattle: BattleSnapshot | null;
+  pendingToast: string | null;
+  savedAt: number;
+}
+
+export interface EncounterTableEntry {
+  speciesId: string;
+  minLevel: number;
+  maxLevel: number;
+  weight: number;
+  requireFlag?: string;
+}
+
+export interface NpcDefinition {
+  id: string;
+  name: string;
+  sprite: string;
+  x: number;
+  y: number;
+  dialogue: string[];
+  action?: 'oak' | 'mom' | 'nurse' | 'shop' | 'trainer' | 'rocket' | 'brock' | 'sign' | 'gate' | 'hint';
+  trainerTitle?: string;
+  enemyTeam?: { speciesId: string; level: number }[];
+  requireFlag?: string;
+  setFlag?: string;
+  gateFlag?: string;
+  gateMessage?: string;
+  patrol?: boolean;
+}
+
+export interface BuildingDefinition {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  style: 'house' | 'lab' | 'center' | 'mart' | 'gym' | 'museum';
+  doorX: number;
+  doorY: number;
+}
+
+export interface PortalDefinition {
+  x: number;
+  y: number;
+  targetMap: MapId;
+  targetX: number;
+  targetY: number;
+  requireFlag?: string;
+  blockedMessage?: string;
+}
+
+export interface WorldMapDefinition {
+  id: MapId;
+  name: string;
+  subtitle: string;
+  width: number;
+  height: number;
+  terrain: string[][];
+  buildings: BuildingDefinition[];
+  props: { x: number; y: number; kind: 'sign' | 'flower' | 'rock' | 'lamp' | 'cave'; text?: string }[];
+  npcs: NpcDefinition[];
+  portals: PortalDefinition[];
+  encounters: EncounterTableEntry[];
+  wordPool: string[];
+  encounterChance: number;
+  isIndoor?: boolean;
+}
+
+export interface QuizQuestion {
+  kind: QuizKind;
+  word: WordEntry;
+  prompt: string;
+  promptZh?: string;
+  hint?: string;
+  options: string[];
+  answer: string;
+  speakText?: string;
+}
+
+export interface TrainerConfig {
+  name: string;
+  title: string;
+  sprite: string;
+  enemyTeam: { speciesId: string; level: number }[];
+  rewardCoins: number;
+  flagsOnWin: string[];
+  badge?: string;
+  isRocket?: boolean;
+  isGym?: boolean;
+  afterDialogue?: string[];
+}
+
+export interface MapEncounter {
+  mode: BattleMode;
+  title: string;
+  trainer?: TrainerConfig;
+  wildSpeciesId?: string;
+  wildLevel?: number;
+}

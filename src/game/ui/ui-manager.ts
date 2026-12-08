@@ -1,0 +1,853 @@
+import Phaser from 'phaser';
+import { SPECIES, TYPE_COLORS, TYPE_LABELS } from '../data/species';
+import { WORDS, WORD_MAP } from '../data/vocabulary';
+import { state, saveNow, healParty } from '../core/game-state';
+import type {
+  Inventory,
+  MoveDefinition,
+  PokemonInstance,
+  QuizQuestion,
+  WordEntry
+} from '../types';
+import { QUIZ_ICONS, QUIZ_LABELS } from '../core/quiz-engine';
+
+interface WorldControlHandlers {
+  onMove: (dx: number, dy: number) => void;
+  onInteract: () => void;
+  onDex: () => void;
+  onParty: () => void;
+  onBag: () => void;
+}
+
+interface BattleHandlers {
+  onMove: (move: MoveDefinition) => void;
+  onCatch: () => void;
+  onBag: () => void;
+  onRun: () => void;
+}
+
+interface BattleView {
+  title: string;
+  player: PokemonInstance;
+  enemy: PokemonInstance;
+  mode: string;
+  enemyIndex?: number;
+  enemyTotal?: number;
+}
+
+const speciesOf = (pokemon: PokemonInstance) => SPECIES[pokemon.speciesId];
+const hpPercent = (pokemon: PokemonInstance) => Math.max(0, Math.min(100, (pokemon.hp / pokemon.maxHp) * 100));
+const masteryStars = (value: number) => {
+  const full = Math.round(value);
+  return '★'.repeat(Math.max(0, Math.min(5, full))) + '☆'.repeat(Math.max(0, 5 - full));
+};
+
+const schoolHeading = (module: 1 | 2) => (module === 1 ? 'Module 1 · 食物与餐具' : 'Module 2 · 家人与蛋糕');
+
+const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
+  `<img class="${className}" src="${import.meta.env.BASE_URL}sprites/${speciesId}.png" alt="${SPECIES[speciesId]?.name ?? speciesId}" draggable="false" />`;
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+
+export class UIManager {
+  private game: Phaser.Game | null = null;
+  private hud: HTMLElement;
+  private worldUi: HTMLElement;
+  private battleUi: HTMLElement;
+  private dialogueLayer: HTMLElement;
+  private modalLayer: HTMLElement;
+  private toastLayer: HTMLElement;
+  private titleScreen: HTMLElement;
+  private questionLayer: HTMLElement;
+  private dialogueKeyHandler: ((event: KeyboardEvent) => void) | null = null;
+  private modalClose: (() => void) | null = null;
+
+  isDialogueOpen = false;
+  isModalOpen = false;
+  isQuestionOpen = false;
+  lastQuestion: QuizQuestion | null = null;
+
+  constructor() {
+    this.hud = document.getElementById('hud')!;
+    this.worldUi = document.getElementById('world-ui')!;
+    this.battleUi = document.getElementById('battle-ui')!;
+    this.dialogueLayer = document.getElementById('dialogue-layer')!;
+    this.modalLayer = document.getElementById('modal-layer')!;
+    this.toastLayer = document.getElementById('toast-layer')!;
+    this.titleScreen = document.getElementById('title-screen')!;
+    this.questionLayer = document.createElement('div');
+    this.questionLayer.id = 'question-layer';
+    this.questionLayer.className = 'hidden';
+    document.getElementById('game-shell')!.appendChild(this.questionLayer);
+  }
+
+  setGame(game: Phaser.Game): void {
+    this.game = game;
+  }
+
+  getGame(): Phaser.Game | null {
+    return this.game;
+  }
+
+  showTitle(hasSaveGame: boolean, onNew: () => void, onContinue: () => void): void {
+    this.titleScreen.classList.remove('hidden');
+    this.titleScreen.classList.add('show');
+    this.titleScreen.innerHTML = `
+      <div class="title-halftone"></div>
+      <div class="title-speed title-speed-a"></div>
+      <div class="title-speed title-speed-b"></div>
+      <div class="title-panel title-panel-a">
+        ${pokemonImage('bulbasaur', 'title-mon title-mon-a')}
+        <span class="title-callout">词汇藤鞭！</span>
+      </div>
+      <div class="title-panel title-panel-b">
+        ${pokemonImage('charmander', 'title-mon title-mon-b')}
+        <span class="title-callout title-callout-b">听音火花！</span>
+      </div>
+      <div class="title-panel title-panel-c">
+        ${pokemonImage('squirtle', 'title-mon title-mon-c')}
+        <span class="title-callout title-callout-c">拼写水枪！</span>
+      </div>
+      <div class="title-panel title-panel-d">
+        ${pokemonImage('pikachu', 'title-mon title-mon-d')}
+      </div>
+      <div class="title-content">
+        <div class="title-kicker">关都地区 · 单词大冒险</div>
+        <h1 class="game-logo">
+          <span class="logo-word">单词</span>
+          <span class="logo-pokemon">宝可梦</span>
+        </h1>
+        <p class="title-sub">用单词出招，收服伙伴，挑战尼比道馆！</p>
+        <div class="title-chips">
+          <span>外研社三年级上册</span>
+          <span>Module 1–2</span>
+          <span>自动存档</span>
+        </div>
+        <div class="title-actions">
+          ${hasSaveGame ? '<button class="comic-button primary" id="title-continue">继续冒险</button>' : ''}
+          <button class="comic-button ${hasSaveGame ? '' : 'primary'}" id="title-new">新的冒险</button>
+        </div>
+        <p class="title-help">方向键 / WASD 移动 · E / 空格互动 · 每一步都在积累单词力量</p>
+      </div>
+      <div class="title-footer">Nintendo-inspired private fan project · 自动保存到本机</div>
+    `;
+    document.getElementById('title-continue')?.addEventListener('click', () => {
+      this.hideTitle();
+      onContinue();
+    });
+    document.getElementById('title-new')?.addEventListener('click', () => {
+      if (!hasSaveGame) {
+        this.hideTitle();
+        onNew();
+        return;
+      }
+
+      let confirmed = false;
+      this.titleScreen.classList.add('hidden');
+      this.openModal(`
+        <div class="modal-kicker">覆盖存档</div>
+        <h2 class="modal-title">开始新的冒险？</h2>
+        <p class="modal-subtitle">当前冒险进度会被覆盖，已经收服的宝可梦和单词图鉴也会重置。</p>
+        <div class="title-actions">
+          <button class="comic-button primary" id="confirm-new-game">覆盖并开始</button>
+          <button class="comic-button" id="cancel-new-game">保留进度</button>
+        </div>
+      `, {
+        onClose: () => {
+          if (!confirmed) this.titleScreen.classList.remove('hidden');
+        }
+      });
+      document.getElementById('confirm-new-game')?.addEventListener('click', () => {
+        confirmed = true;
+        this.closeModal();
+        onNew();
+      });
+      document.getElementById('cancel-new-game')?.addEventListener('click', () => {
+        this.modalClose?.();
+      });
+    });
+  }
+
+  hideTitle(): void {
+    this.titleScreen.classList.add('hidden');
+    this.titleScreen.classList.remove('show');
+  }
+
+  showHUD(): void {
+    this.hud.classList.remove('hidden');
+  }
+
+  hideHUD(): void {
+    this.hud.classList.add('hidden');
+  }
+
+  updateHUD(mapName: string, mapSubtitle: string): void {
+    const learned = Object.values(state.wordProgress).filter((progress) => progress.mastery > 0).length;
+    this.hud.classList.remove('hidden');
+    this.hud.innerHTML = `
+      <div class="hud-location">
+        <span class="hud-map">${escapeHtml(mapName)}</span>
+        <span class="hud-sub">${escapeHtml(mapSubtitle)}</span>
+      </div>
+      <div class="hud-stats">
+        <span title="探索步数">步 <b>${state.totalSteps}</b></span>
+        <span title="金币">币 <b>${state.coins}</b></span>
+        <span title="单词掌握">词 <b>${learned}/${WORDS.length}</b></span>
+        <span title="徽章">章 <b>${state.badges.length}</b></span>
+        <span class="hud-save" title="每次移动、答题和战斗都会自动保存">存 <b>✓</b></span>
+      </div>
+      <div class="hud-menu">
+        <button class="hud-button" data-menu="dex" title="单词图鉴">图鉴</button>
+        <button class="hud-button" data-menu="party" title="队伍">队伍</button>
+        <button class="hud-button" data-menu="bag" title="背包">背包</button>
+        <button class="hud-button" data-menu="map" title="冒险地图">地图</button>
+      </div>
+    `;
+  }
+
+  bindHUD(handlers: WorldControlHandlers): void {
+    this.hud.querySelectorAll<HTMLButtonElement>('[data-menu]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const menu = button.dataset.menu;
+        if (menu === 'dex') handlers.onDex();
+        if (menu === 'party') handlers.onParty();
+        if (menu === 'bag') handlers.onBag();
+        if (menu === 'map') this.showMap();
+      });
+    });
+  }
+
+  showWorldControls(handlers: WorldControlHandlers): void {
+    this.worldUi.classList.remove('hidden');
+    this.worldUi.innerHTML = `
+      <div class="dpad" aria-label="移动方向">
+        <button class="dpad-button up" data-dir="up" aria-label="向上">▲</button>
+        <button class="dpad-button left" data-dir="left" aria-label="向左">◀</button>
+        <button class="dpad-button center" aria-label="互动">E</button>
+        <button class="dpad-button right" data-dir="right" aria-label="向右">▶</button>
+        <button class="dpad-button down" data-dir="down" aria-label="向下">▼</button>
+      </div>
+      <div class="world-hint">方向键 / WASD 移动 · E / 空格互动</div>
+      <button class="interact-button" id="interact-button"><span>调查</span><small>E</small></button>
+    `;
+    this.worldUi.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((button) => {
+      const dir = button.dataset.dir!;
+      const step = () => {
+        if (dir === 'up') handlers.onMove(0, -1);
+        if (dir === 'down') handlers.onMove(0, 1);
+        if (dir === 'left') handlers.onMove(-1, 0);
+        if (dir === 'right') handlers.onMove(1, 0);
+      };
+      button.addEventListener('click', step);
+      button.addEventListener('touchstart', (event) => {
+        event.preventDefault();
+        step();
+      }, { passive: false });
+    });
+    this.worldUi.querySelector('.dpad-button.center')?.addEventListener('click', handlers.onInteract);
+    document.getElementById('interact-button')?.addEventListener('click', handlers.onInteract);
+  }
+
+  hideWorldControls(): void {
+    this.worldUi.classList.add('hidden');
+  }
+
+  showDialogue(pages: string[], speaker?: string): Promise<void> {
+    if (pages.length === 0) return Promise.resolve();
+    this.isDialogueOpen = true;
+    let pageIndex = 0;
+    let typingTimer: number | null = null;
+    let text = '';
+    let shown = 0;
+    let ready = false;
+
+    this.dialogueLayer.classList.remove('hidden');
+    this.dialogueLayer.innerHTML = `
+      <div class="dialogue-backdrop"></div>
+      <div class="dialogue-box" role="dialog" aria-live="polite">
+        <div class="dialogue-speaker">${escapeHtml(pages[0].split('：')[0] || speaker || '旁白')}</div>
+        <div class="dialogue-text"></div>
+        <button class="dialogue-next" type="button">继续 <span>▼</span></button>
+        <div class="dialogue-dots">${pages.map((_, index) => `<i class="${index === 0 ? 'active' : ''}"></i>`).join('')}</div>
+      </div>
+    `;
+    const textEl = this.dialogueLayer.querySelector<HTMLElement>('.dialogue-text')!;
+    const speakerEl = this.dialogueLayer.querySelector<HTMLElement>('.dialogue-speaker')!;
+    const nextButton = this.dialogueLayer.querySelector<HTMLButtonElement>('.dialogue-next')!;
+    const dots = [...this.dialogueLayer.querySelectorAll<HTMLElement>('.dialogue-dots i')];
+
+    const renderPage = (): void => {
+      const raw = pages[pageIndex] ?? '';
+      const colonIndex = raw.indexOf('：');
+      speakerEl.textContent = colonIndex > 0 ? raw.slice(0, colonIndex) : speaker || '旁白';
+      text = colonIndex > 0 ? raw.slice(colonIndex + 1).trim() : raw;
+      textEl.textContent = '';
+      shown = 0;
+      ready = false;
+      if (typingTimer !== null) window.clearInterval(typingTimer);
+      typingTimer = window.setInterval(() => {
+        shown += 1;
+        textEl.textContent = text.slice(0, shown);
+        if (shown >= text.length) {
+          window.clearInterval(typingTimer!);
+          typingTimer = null;
+          ready = true;
+        }
+      }, 24);
+      dots.forEach((dot, index) => dot.classList.toggle('active', index === pageIndex));
+      nextButton.innerHTML = pageIndex === pages.length - 1 ? '完成 <span>★</span>' : '继续 <span>▼</span>';
+    };
+
+    return new Promise<void>((resolve) => {
+      const finish = (): void => {
+        if (typingTimer !== null) window.clearInterval(typingTimer);
+        this.dialogueKeyHandler = null;
+        document.removeEventListener('keydown', keyHandler);
+        this.dialogueLayer.classList.add('hidden');
+        this.dialogueLayer.innerHTML = '';
+        this.isDialogueOpen = false;
+        resolve();
+      };
+      const advance = (): void => {
+        if (!ready) {
+          if (typingTimer !== null) window.clearInterval(typingTimer);
+          typingTimer = null;
+          textEl.textContent = text;
+          ready = true;
+          return;
+        }
+        if (pageIndex >= pages.length - 1) {
+          finish();
+          return;
+        }
+        pageIndex += 1;
+        renderPage();
+      };
+      const keyHandler = (event: KeyboardEvent): void => {
+        if ((event.key === ' ' || event.key === 'Enter' || event.key.toLowerCase() === 'e') && this.isDialogueOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          advance();
+        }
+      };
+      this.dialogueKeyHandler = keyHandler;
+      document.addEventListener('keydown', keyHandler);
+      this.dialogueLayer.addEventListener('click', advance);
+      nextButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        advance();
+      });
+      renderPage();
+    });
+  }
+
+  closeDialogue(): void {
+    this.dialogueLayer.classList.add('hidden');
+    this.dialogueLayer.innerHTML = '';
+    this.isDialogueOpen = false;
+  }
+
+  openModal(content: string, options: { wide?: boolean; onClose?: () => void; closeLabel?: string } = {}): void {
+    this.closeModal();
+    this.isModalOpen = true;
+    this.modalLayer.classList.remove('hidden');
+    this.modalLayer.innerHTML = `
+      <div class="modal-backdrop"></div>
+      <section class="comic-modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+        <button class="modal-close" type="button" aria-label="关闭">×</button>
+        <div class="modal-content">${content}</div>
+      </section>
+    `;
+    const close = (): void => {
+      this.modalLayer.classList.add('hidden');
+      this.modalLayer.innerHTML = '';
+      this.isModalOpen = false;
+      this.modalClose = null;
+      options.onClose?.();
+    };
+    this.modalClose = close;
+    this.modalLayer.querySelector('.modal-close')?.addEventListener('click', close);
+    this.modalLayer.querySelector('.modal-backdrop')?.addEventListener('click', close);
+  }
+
+  closeModal(): void {
+    if (!this.isModalOpen) return;
+    this.modalLayer.classList.add('hidden');
+    this.modalLayer.innerHTML = '';
+    this.isModalOpen = false;
+    this.modalClose = null;
+  }
+
+  showStarterChoice(onPick: (speciesId: string) => void): void {
+    const cards = (['bulbasaur', 'charmander', 'squirtle'] as const)
+      .map((id) => {
+        const species = SPECIES[id];
+        return `
+          <article class="starter-card ${id}">
+            <div class="starter-art">${pokemonImage(id)}</div>
+            <div class="starter-head">
+              <span class="type-pill" style="--type-color:${TYPE_COLORS[species.type]}">${TYPE_LABELS[species.type]}</span>
+              <h3>${species.name}</h3>
+              <p>${species.description}</p>
+            </div>
+            <div class="starter-moves">
+              ${species.moves.map((move) => `<span>${QUIZ_ICONS[move.quiz]} ${move.name}</span>`).join('')}
+            </div>
+            <button class="comic-button pick-starter" data-species="${id}">选它！</button>
+          </article>
+        `;
+      })
+      .join('');
+    this.openModal(`
+      <div class="modal-kicker">大木博士的研究所</div>
+      <h2 class="modal-title">选择你的单词伙伴</h2>
+      <p class="modal-subtitle">三只宝可梦都拥有四种“单词招式”。答对题目，招式才会命中。</p>
+      <div class="starter-grid">${cards}</div>
+    `, { wide: true });
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('.pick-starter').forEach((button) => {
+      button.addEventListener('click', () => {
+        const speciesId = button.dataset.species!;
+        this.closeModal();
+        onPick(speciesId);
+      });
+    });
+  }
+
+  showDex(): void {
+    const learned = Object.values(state.wordProgress).filter((progress) => progress.mastery > 0).length;
+    const sections = ([1, 2] as const)
+      .map((module) => {
+        const words = WORDS.filter((word) => word.module === module);
+        return `
+          <section class="dex-section">
+            <div class="dex-section-head">
+              <h3>${schoolHeading(module)}</h3>
+              <span>${words.filter((word) => (state.wordProgress[word.id]?.mastery ?? 0) > 0).length}/${words.length}</span>
+            </div>
+            <div class="dex-grid">
+              ${words.map((word) => {
+                const progress = state.wordProgress[word.id];
+                return `
+                  <button class="dex-card ${progress?.mastery ? 'learned' : ''}" data-word="${word.id}">
+                    <span class="dex-word">${escapeHtml(word.word)}</span>
+                    <span class="dex-phonetic">${escapeHtml(word.phonetic)}</span>
+                    <span class="dex-meaning">${escapeHtml(word.meaning)}</span>
+                    <span class="dex-stars">${masteryStars(progress?.mastery ?? 0)}</span>
+                    <span class="dex-stats">✓${progress?.correct ?? 0} ×${progress?.wrong ?? 0}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        `;
+      })
+      .join('');
+    this.openModal(`
+      <div class="modal-kicker">单词图鉴 · ${learned}/${WORDS.length} 已点亮</div>
+      <h2 class="modal-title">关都单词图鉴</h2>
+      <p class="modal-subtitle">点击单词可以听发音。答对会提升掌握度，答错会被记入重点复习。</p>
+      <div class="dex-progress"><i style="width:${(learned / WORDS.length) * 100}%"></i></div>
+      <div class="dex-body">${sections}</div>
+    `, { wide: true });
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('.dex-card').forEach((button) => {
+      button.addEventListener('click', () => {
+        const word = WORD_MAP[button.dataset.word!];
+        if (word) {
+          this.speakEnglish(word.word);
+          button.classList.add('speaking');
+          window.setTimeout(() => button.classList.remove('speaking'), 500);
+        }
+      });
+    });
+  }
+
+  showParty(): void {
+    const party = state.party.length > 0 ? state.party : state.pc;
+    const cards = party.map((pokemon) => {
+      const species = speciesOf(pokemon);
+      return `
+        <article class="party-card">
+          ${pokemonImage(pokemon.speciesId, 'party-art')}
+          <div class="party-info">
+            <div class="party-name"><b>${species.name}</b><span>Lv.${pokemon.level}</span></div>
+            <div class="type-pill" style="--type-color:${TYPE_COLORS[species.type]}">${TYPE_LABELS[species.type]}</div>
+            <div class="mini-hp"><i style="width:${hpPercent(pokemon)}%"></i></div>
+            <div class="party-hp">HP ${pokemon.hp}/${pokemon.maxHp}</div>
+            <div class="party-moves">${pokemon.moves.map((move) => `<span>${QUIZ_ICONS[move.quiz]} ${move.name}</span>`).join('')}</div>
+          </div>
+        </article>
+      `;
+    }).join('');
+    this.openModal(`
+      <div class="modal-kicker">队伍 · ${state.party.length}/6</div>
+      <h2 class="modal-title">我的宝可梦</h2>
+      <p class="modal-subtitle">每只宝可梦有四种单词招式。答对题目，才能打出伤害。</p>
+      <div class="party-grid">${cards || '<p class="empty-note">还没有宝可梦。先去研究所选择伙伴吧。</p>'}</div>
+    `, { wide: true });
+  }
+
+  showBag(): void {
+    const inventory = state.inventory;
+    this.openModal(`
+      <div class="modal-kicker">背包</div>
+      <h2 class="modal-title">冒险道具</h2>
+      <div class="bag-grid">
+        <article class="bag-card"><span class="bag-icon pokeball-icon">●</span><h3>精灵球</h3><p>收服野生宝可梦时使用。收服前要连续回答单词题。</p><b>${inventory.pokeballs} 个</b></article>
+        <article class="bag-card"><span class="bag-icon potion-icon">+</span><h3>伤药</h3><p>战斗中恢复 25 点 HP。</p><b>${inventory.potions} 瓶</b></article>
+        <article class="bag-card"><span class="bag-icon coin-icon">币</span><h3>金币</h3><p>在友好商店购买道具。</p><b>${state.coins} 枚</b></article>
+      </div>
+    `);
+  }
+
+  showMap(): void {
+    const stages = [
+      { id: 'pallet', label: '真新镇', done: state.flags.hasStarter },
+      { id: 'route1', label: '1 号道路', done: state.flags.rivalDefeated },
+      { id: 'viridian', label: '常磐市', done: state.flags.rocketViridianDefeated },
+      { id: 'route2', label: '2 号道路', done: state.flags.rocketCaveDefeated },
+      { id: 'forest', label: '常磐森林', done: state.flags.forestRocketDefeated },
+      { id: 'pewter', label: '尼比市', done: state.flags.brockDefeated },
+      { id: 'gym', label: '尼比道馆', done: state.badges.includes('灰色徽章') }
+    ];
+    this.openModal(`
+      <div class="modal-kicker">冒险进度</div>
+      <h2 class="modal-title">关都地图</h2>
+      <div class="route-map">
+        ${stages.map((stage, index) => `
+          <div class="route-node ${stage.done ? 'done' : ''}">
+            <span class="route-dot">${stage.done ? '✓' : index + 1}</span>
+            <b>${stage.label}</b>
+          </div>
+          ${index < stages.length - 1 ? '<span class="route-line"></span>' : ''}
+        `).join('')}
+      </div>
+      <div class="map-tip">答错不会卡关；宝可梦倒下后会回到最近的中心。</div>
+    `);
+  }
+
+  showShop(onBuy: (kind: 'pokeball' | 'potion') => void): void {
+    this.openModal(`
+      <div class="modal-kicker">友好商店</div>
+      <h2 class="modal-title">补给与准备</h2>
+      <div class="shop-grid">
+        <article class="shop-card">
+          <span class="bag-icon pokeball-icon">●</span>
+          <h3>精灵球</h3><p>收服野生宝可梦。</p><b>100 金币</b>
+          <button class="comic-button buy-item" data-kind="pokeball">购买</button>
+        </article>
+        <article class="shop-card">
+          <span class="bag-icon potion-icon">+</span>
+          <h3>伤药</h3><p>恢复 25 点 HP。</p><b>40 金币</b>
+          <button class="comic-button buy-item" data-kind="potion">购买</button>
+        </article>
+      </div>
+      <p class="shop-coins">当前金币：${state.coins}</p>
+    `);
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('.buy-item').forEach((button) => {
+      button.addEventListener('click', () => {
+        onBuy(button.dataset.kind as 'pokeball' | 'potion');
+      });
+    });
+  }
+
+  showNurse(onHeal: () => void): void {
+    this.openModal(`
+      <div class="modal-kicker">宝可梦中心</div>
+      <h2 class="modal-title">休息一下</h2>
+      <p class="modal-subtitle">乔伊小姐会免费治疗全部宝可梦，并恢复它们的单词斗志。</p>
+      <div class="nurse-panel">
+        <div class="nurse-heart">♥</div>
+        <div><b>全部队伍成员</b><p>HP 将恢复至最大值</p></div>
+      </div>
+      <button class="comic-button primary" id="heal-confirm">请治疗我的宝可梦</button>
+    `);
+    document.getElementById('heal-confirm')?.addEventListener('click', () => {
+      healParty();
+      this.closeModal();
+      onHeal();
+    });
+  }
+
+  showEnding(onContinue: () => void): void {
+    let handled = false;
+    const finish = (): void => {
+      if (handled) return;
+      handled = true;
+      if (state.flags.endingPending) {
+        delete state.flags.endingPending;
+        saveNow();
+      }
+      onContinue();
+    };
+    this.openModal(`
+      <div class="ending-burst"></div>
+      <div class="modal-kicker">第一章完成</div>
+      <h2 class="ending-title">灰色徽章 GET!</h2>
+      <div class="badge-art">⬟</div>
+      <p class="ending-copy">你击败了小刚，证明单词和宝可梦都能成为真正的力量。</p>
+      <p class="ending-copy small">火箭队的阴谋还没有结束。月见山洞窟深处，似乎还有新的单词石板……</p>
+      <button class="comic-button primary" id="ending-continue">继续探索</button>
+    `, { wide: true, onClose: finish });
+    document.getElementById('ending-continue')?.addEventListener('click', () => {
+      this.modalClose?.();
+    });
+  }
+
+  showBattle(view: BattleView): void {
+    this.hideHUD();
+    this.hideWorldControls();
+    this.battleUi.classList.remove('hidden');
+    this.battleUi.innerHTML = `
+      <div class="battle-speedlines"></div>
+      <div class="battle-banner" id="battle-banner">
+        <span class="battle-banner-kicker">${escapeHtml(view.title)}</span>
+        <b>单词对战！</b>
+      </div>
+      <div class="battle-cards">
+        <div class="battle-card enemy-card" id="enemy-card"></div>
+        <div class="battle-card player-card" id="player-card"></div>
+      </div>
+      <div class="battle-command" id="battle-command">
+        <div class="battle-message" id="battle-message">选择招式，答对题目才能命中。</div>
+        <div class="move-grid" id="move-grid"></div>
+        <div class="battle-actions" id="battle-actions"></div>
+      </div>
+    `;
+    this.updateBattleCards(view.player, view.enemy, view.enemyIndex, view.enemyTotal);
+    this.showBattleBanner(view.title, '单词对战！');
+  }
+
+  updateBattleCards(player: PokemonInstance, enemy: PokemonInstance, enemyIndex = 0, enemyTotal = 1): void {
+    const playerSpecies = speciesOf(player);
+    const enemySpecies = speciesOf(enemy);
+    const enemyCard = document.getElementById('enemy-card');
+    const playerCard = document.getElementById('player-card');
+    if (enemyCard) {
+      enemyCard.innerHTML = `
+        <div class="battle-name-row">
+          <span class="battle-name">${enemySpecies.name}</span>
+          <span class="battle-level">Lv.${enemy.level}</span>
+          ${enemyTotal > 1 ? `<span class="battle-count">${enemyIndex + 1}/${enemyTotal}</span>` : ''}
+        </div>
+        <div class="battle-type-row">
+          <span class="type-pill" style="--type-color:${TYPE_COLORS[enemySpecies.type]}">${TYPE_LABELS[enemySpecies.type]}</span>
+          <span class="battle-hp-text" id="enemy-hp-text">${enemy.hp}/${enemy.maxHp}</span>
+        </div>
+        <div class="hp-track"><i id="enemy-hp" style="width:${hpPercent(enemy)}%"></i></div>
+      `;
+    }
+    if (playerCard) {
+      playerCard.innerHTML = `
+        <div class="battle-name-row">
+          <span class="battle-name">${playerSpecies.name}</span>
+          <span class="battle-level">Lv.${player.level}</span>
+        </div>
+        <div class="battle-type-row">
+          <span class="type-pill" style="--type-color:${TYPE_COLORS[playerSpecies.type]}">${TYPE_LABELS[playerSpecies.type]}</span>
+          <span class="battle-hp-text" id="player-hp-text">${player.hp}/${player.maxHp}</span>
+        </div>
+        <div class="hp-track"><i id="player-hp" style="width:${hpPercent(player)}%"></i></div>
+      `;
+    }
+  }
+
+  updateBattleHP(player: PokemonInstance, enemy: PokemonInstance): void {
+    const enemyHp = document.getElementById('enemy-hp') as HTMLElement | null;
+    const playerHp = document.getElementById('player-hp') as HTMLElement | null;
+    const enemyText = document.getElementById('enemy-hp-text');
+    const playerText = document.getElementById('player-hp-text');
+    if (enemyHp) enemyHp.style.width = `${hpPercent(enemy)}%`;
+    if (playerHp) playerHp.style.width = `${hpPercent(player)}%`;
+    if (enemyText) enemyText.textContent = `${Math.max(0, enemy.hp)}/${enemy.maxHp}`;
+    if (playerText) playerText.textContent = `${Math.max(0, player.hp)}/${player.maxHp}`;
+  }
+
+  showBattleBanner(title: string, text: string): void {
+    const banner = document.getElementById('battle-banner');
+    if (!banner) return;
+    banner.innerHTML = `<span class="battle-banner-kicker">${escapeHtml(title)}</span><b>${escapeHtml(text)}</b>`;
+    banner.classList.add('show');
+    window.setTimeout(() => banner.classList.remove('show'), 1400);
+  }
+
+  showBattleMessage(text: string): void {
+    const message = document.getElementById('battle-message');
+    if (message) message.textContent = text;
+  }
+
+  showMoves(player: PokemonInstance, handlers: BattleHandlers, options: { catchable: boolean }): void {
+    const moveGrid = document.getElementById('move-grid');
+    const actions = document.getElementById('battle-actions');
+    if (moveGrid) {
+      moveGrid.innerHTML = player.moves.map((move) => `
+        <button class="move-button" data-move="${move.id}" style="--move-color:${TYPE_COLORS[move.type]}">
+          <span class="move-top"><b>${move.name}</b><em>${TYPE_LABELS[move.type]}</em></span>
+          <span class="move-quiz">${QUIZ_ICONS[move.quiz]} ${QUIZ_LABELS[move.quiz]}</span>
+          <span class="move-power">威力 ${move.power}</span>
+        </button>
+      `).join('');
+      moveGrid.querySelectorAll<HTMLButtonElement>('.move-button').forEach((button) => {
+        button.addEventListener('click', () => {
+          const move = player.moves.find((candidate) => candidate.id === button.dataset.move);
+          if (move) handlers.onMove(move);
+        });
+      });
+    }
+    if (actions) {
+      actions.innerHTML = `
+        ${options.catchable ? '<button class="battle-action catch" id="battle-catch">球 收服</button>' : ''}
+        <button class="battle-action" id="battle-bag">药 背包</button>
+        ${options.catchable ? '<button class="battle-action" id="battle-run">逃 逃跑</button>' : ''}
+      `;
+      document.getElementById('battle-catch')?.addEventListener('click', handlers.onCatch);
+      document.getElementById('battle-bag')?.addEventListener('click', handlers.onBag);
+      document.getElementById('battle-run')?.addEventListener('click', handlers.onRun);
+    }
+  }
+
+  hideBattleCommand(): void {
+    document.getElementById('battle-command')?.classList.add('hidden');
+  }
+
+  showBattleCommand(): void {
+    document.getElementById('battle-command')?.classList.remove('hidden');
+  }
+
+  showBattleResult(win: boolean, title: string, text: string, onContinue: () => void): void {
+    const layer = this.questionLayer;
+    layer.classList.remove('hidden');
+    layer.innerHTML = `
+      <div class="question-backdrop"></div>
+      <section class="battle-result-panel ${win ? 'win' : 'lose'}">
+        <div class="result-stamp">${win ? 'WIN' : 'RETRY'}</div>
+        <div class="modal-kicker">${win ? '战斗胜利' : '暂时撤退'}</div>
+        <h2>${escapeHtml(title)}</h2>
+        <p>${escapeHtml(text)}</p>
+        <button class="comic-button primary" id="battle-result-continue">继续冒险</button>
+      </section>
+    `;
+    document.getElementById('battle-result-continue')?.addEventListener('click', () => {
+      layer.classList.add('hidden');
+      layer.innerHTML = '';
+      onContinue();
+    });
+  }
+
+  hideBattle(): void {
+    this.battleUi.classList.add('hidden');
+    this.battleUi.innerHTML = '';
+    this.questionLayer.classList.add('hidden');
+    this.questionLayer.innerHTML = '';
+  }
+
+  async askQuestion(question: QuizQuestion, opts: { label?: string; progress?: string; index?: number } = {}): Promise<boolean> {
+    this.isQuestionOpen = true;
+    this.lastQuestion = question;
+    const layer = this.questionLayer;
+    layer.classList.remove('hidden');
+    const speakingButton = question.speakText
+      ? `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音">♪</button>`
+      : '';
+    layer.innerHTML = `
+      <div class="question-backdrop"></div>
+      <section class="question-panel kind-${question.kind}">
+        <div class="question-head">
+          <span class="question-kind">${QUIZ_ICONS[question.kind]} ${opts.label ?? QUIZ_LABELS[question.kind]}</span>
+          ${opts.progress ? `<span class="question-progress">${escapeHtml(opts.progress)}</span>` : ''}
+        </div>
+        <div class="question-prompt">
+          ${speakingButton}
+          <div>
+            <h2>${escapeHtml(question.prompt)}</h2>
+            ${question.promptZh ? `<p>${escapeHtml(question.promptZh)}</p>` : ''}
+          </div>
+        </div>
+        <div class="question-options">
+          ${question.options.map((option, index) => `<button class="answer-button" data-option="${escapeHtml(option)}"><span>${String.fromCharCode(65 + index)}</span>${escapeHtml(option)}</button>`).join('')}
+        </div>
+        <div class="question-feedback" id="question-feedback"></div>
+      </section>
+    `;
+    if (question.speakText) {
+      window.setTimeout(() => this.speakEnglish(question.speakText!), 180);
+    }
+    layer.querySelector('#question-speaker')?.addEventListener('click', () => {
+      if (question.speakText) this.speakEnglish(question.speakText);
+    });
+
+    return new Promise<boolean>((resolve) => {
+      let answered = false;
+      layer.querySelectorAll<HTMLButtonElement>('.answer-button').forEach((button) => {
+        button.addEventListener('click', () => {
+          if (answered) return;
+          answered = true;
+          const chosen = button.dataset.option ?? '';
+          const correct = chosen === question.answer;
+          layer.querySelectorAll<HTMLButtonElement>('.answer-button').forEach((candidate) => {
+            candidate.disabled = true;
+            if (candidate.dataset.option === question.answer) candidate.classList.add('correct');
+            if (candidate === button && !correct) candidate.classList.add('wrong');
+          });
+          const feedback = layer.querySelector<HTMLElement>('#question-feedback')!;
+          feedback.classList.add('show', correct ? 'good' : 'bad');
+          feedback.innerHTML = `
+            <div class="feedback-stamp">${correct ? '命中！' : '招式落空'}</div>
+            <div class="feedback-answer">
+              <b>${escapeHtml(question.word.word)}</b>
+              <span>${escapeHtml(question.word.phonetic)} · ${escapeHtml(question.word.meaning)}</span>
+              <small>${escapeHtml(question.word.example)}  ${escapeHtml(question.word.exampleZh)}</small>
+            </div>
+            <button class="comic-button primary" id="question-continue">${correct ? '继续攻击' : '记住它，继续'}</button>
+          `;
+          layer.querySelector('#question-continue')?.addEventListener('click', () => {
+            layer.classList.add('hidden');
+            layer.innerHTML = '';
+            this.isQuestionOpen = false;
+            this.lastQuestion = null;
+            resolve(correct);
+          });
+          if (question.speakText) window.setTimeout(() => this.speakEnglish(question.speakText!), 120);
+        });
+      });
+    });
+  }
+
+  showToast(text: string, tone: 'normal' | 'good' | 'warn' = 'normal'): void {
+    const toast = document.createElement('div');
+    toast.className = `game-toast ${tone}`;
+    toast.textContent = text;
+    this.toastLayer.appendChild(toast);
+    window.setTimeout(() => toast.classList.add('show'), 10);
+    window.setTimeout(() => {
+      toast.classList.remove('show');
+      window.setTimeout(() => toast.remove(), 300);
+    }, 2600);
+  }
+
+  speakEnglish(text: string): void {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    utterance.rate = 0.78;
+    utterance.pitch = 1.06;
+    utterance.volume = 1;
+    window.speechSynthesis.speak(utterance);
+  }
+
+  refreshHUD(mapName: string, mapSubtitle: string): void {
+    this.updateHUD(mapName, mapSubtitle);
+  }
+
+  addInventory(kind: keyof Inventory, amount: number): void {
+    state.inventory[kind] += amount;
+    saveNow();
+  }
+
+  wordOf(id: string): WordEntry | undefined {
+    return WORD_MAP[id];
+  }
+}
+
+export const ui = new UIManager();
