@@ -23,7 +23,7 @@
   - 修改：`src/game/types.ts`、`src/game/core/game-state.ts`、`src/game/scenes/PreloadScene.ts`、`src/game/scenes/WorldScene.ts`、`src/game/scenes/BattleScene.ts`、`src/game/ui/ui-manager.ts`、`src/main.ts`、`src/styles.css`、`test/smoke.mjs`。
   - 修改：`public/world/` 中的建筑、地面、花朵、水面、草丛素材。
   - 新增并已提交：`public/trainers/brendan.png`、`public/world/tallgrass_b.png`、`public/world/tree_b.png`、`public/world/water_b.png`。
-  - 另有历史遗留、当前未使用的 `public/world/` 试验素材仍为未跟踪文件，见文件末尾。
+  - 另有一组历史参考素材已纳入版本控制，但当前未加载，见文件末尾。
 
 ## 已完成的工作
 
@@ -97,7 +97,7 @@ BASE_URL=http://127.0.0.1:5182 npm run test:e2e
 
 ## 尚未完成的工作
 
-- 本轮已提交并推送；当前没有待提交的业务代码。只有少量未使用的历史试验素材仍未跟踪。
+- 本轮已提交并推送；当前没有待提交的改动。
 - 小霞、小刚、妈妈等三帧 NPC 目前只做静态朝向，没有完整四方向行走动画。
 - 部分 NPC（如旅行者、采花少女）与训练家立绘使用近似素材，并非完全对应角色。
 - 室内地图仍是程序绘制，不是原作像素截图；当前属于“稳定且可读”的折中，不是完整 FireRed 室内复刻。
@@ -139,7 +139,7 @@ BASE_URL=http://127.0.0.1:5182 npm run test:e2e
 4. 室内和建筑比例是逻辑网格适配结果，个别门口、NPC 标签高度仍可继续微调。
 5. 户外瓦片仍有重复纹理感，尤其是树、水和大面积草丛。
 6. 当前没有独立博物馆建筑；尼比博物馆外观与道馆相同。
-7. 本轮已提交并推送，但 `public/world/` 中仍有历史试验素材作为未跟踪文件存在。
+7. `public/world/` 中有一组历史参考素材已提交但未在当前地图加载，后续可用于替换或精修。
 
 ## 下一步应该做什么（按优先级）
 
@@ -179,9 +179,9 @@ BASE_URL=http://127.0.0.1:5182 npm run test:e2e
 - 尚未在多款真实手机浏览器上验证触摸操作和横竖屏切换。
 - 尚未验证提交后的生产部署；当前只验证了本地 Vite 开发服务和生产构建。
 
-## 当前未使用的未跟踪试验素材
+## 当前未使用的历史参考素材
 
-以下文件目前不被 `PreloadScene` 加载，属于历史试验素材，可在确认后删除：
+以下文件已纳入版本控制，但目前不被 `PreloadScene` 加载；可在后续美术精修中复用，确认无用后再删除：
 
 - `public/world/city_path.png`
 - `public/world/grass_plain.png`
