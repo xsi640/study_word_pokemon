@@ -15,13 +15,14 @@
 ## 当前代码与 Git 状态
 
 - 仓库根目录：`/mnt/d/develop/github/xsi640/study_word_pokemon`
-- 最近提交：`67e8f74 chore: add Pokemon art assets and handoff notes`
+- 本轮业务提交：`a2d7a4a feat: add character selection and pixel map art`
+- 上一提交：`67e8f74 chore: add Pokemon art assets and handoff notes`
 - 当前 `main` 与它之前的功能提交 `d3bb096` 已推送到 `origin/main`。
-- 本轮美术升级业务代码和素材将随本次提交一起提交，并推送到 `origin/main`。
+- 本轮美术升级业务代码、素材和交接文档已提交，并推送到 `origin/main`。
 - 本轮修改和新增文件见 `git status`，主要包括：
   - 修改：`src/game/types.ts`、`src/game/core/game-state.ts`、`src/game/scenes/PreloadScene.ts`、`src/game/scenes/WorldScene.ts`、`src/game/scenes/BattleScene.ts`、`src/game/ui/ui-manager.ts`、`src/main.ts`、`src/styles.css`、`test/smoke.mjs`。
   - 修改：`public/world/` 中的建筑、地面、花朵、水面、草丛素材。
-  - 新增未跟踪：`public/trainers/brendan.png`、`public/world/tallgrass_b.png`、`public/world/tree_b.png`、`public/world/water_b.png`。
+  - 新增并已提交：`public/trainers/brendan.png`、`public/world/tallgrass_b.png`、`public/world/tree_b.png`、`public/world/water_b.png`。
   - 另有历史遗留、当前未使用的 `public/world/` 试验素材仍为未跟踪文件，见文件末尾。
 
 ## 已完成的工作
@@ -96,7 +97,7 @@ BASE_URL=http://127.0.0.1:5182 npm run test:e2e
 
 ## 尚未完成的工作
 
-- 尚无“提交并推送本轮改动”。用户此前要求过提交和推送，但本轮最后指令是继续完成 `TASK.md`，没有明确再次授权提交，因此当前保持未提交状态。
+- 本轮已提交并推送；当前没有待提交的业务代码。只有少量未使用的历史试验素材仍未跟踪。
 - 小霞、小刚、妈妈等三帧 NPC 目前只做静态朝向，没有完整四方向行走动画。
 - 部分 NPC（如旅行者、采花少女）与训练家立绘使用近似素材，并非完全对应角色。
 - 室内地图仍是程序绘制，不是原作像素截图；当前属于“稳定且可读”的折中，不是完整 FireRed 室内复刻。
@@ -138,17 +139,11 @@ BASE_URL=http://127.0.0.1:5182 npm run test:e2e
 4. 室内和建筑比例是逻辑网格适配结果，个别门口、NPC 标签高度仍可继续微调。
 5. 户外瓦片仍有重复纹理感，尤其是树、水和大面积草丛。
 6. 当前没有独立博物馆建筑；尼比博物馆外观与道馆相同。
-7. 本轮未提交，`public/world/` 中仍有历史试验素材作为未跟踪文件存在。
+7. 本轮已提交并推送，但 `public/world/` 中仍有历史试验素材作为未跟踪文件存在。
 
 ## 下一步应该做什么（按优先级）
 
-### P0：确认是否提交本轮改动
-
-1. 如果用户再次明确要求提交/推送，先复查 `git diff` 和素材差异，再提交并推送。
-2. 不要把根目录 PDF、`node_modules/`、`dist/` 或无关临时文件提交。
-3. 建议在提交前清理未使用的 `public/world/` 试验素材，只保留实际加载的文件。
-
-### P1：美术精修
+### P0：美术精修
 
 1. 为尼比博物馆准备独立建筑图，或换用更合适的建筑。
 2. 进一步减少水面、树和草丛的重复平铺感。
@@ -196,7 +191,7 @@ BASE_URL=http://127.0.0.1:5182 npm run test:e2e
 - `public/world/route_path.png`
 - `public/world/tree_b.png`
 
-以下未跟踪素材已实际使用，不要误删：
+以下素材已实际使用并已提交，不要误删：
 
 - `public/trainers/brendan.png`
 - `public/world/tallgrass_b.png`
