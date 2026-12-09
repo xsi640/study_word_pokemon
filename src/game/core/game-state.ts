@@ -1,13 +1,16 @@
 import { SPECIES } from '../data/species';
-import type { GameState, MapId, PokemonInstance, WordProgress } from '../types';
+import type { GameState, MapId, PlayerCharacter, PokemonInstance, WordProgress } from '../types';
 
 const SAVE_KEY = 'word-pokemon-save-v1';
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
+
+const PLAYER_CHARACTERS: PlayerCharacter[] = ['red', 'misty', 'may', 'brendan'];
 
 export const DEFAULT_STATE: GameState = {
   version: SAVE_VERSION,
   started: false,
   playerName: '小训练家',
+  playerCharacter: 'red',
   starterId: null,
   currentMap: 'pallet',
   playerX: 13,
@@ -37,10 +40,15 @@ function loadState(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return clone(DEFAULT_STATE);
     const saved = JSON.parse(raw) as Partial<GameState>;
-    if (saved.version !== SAVE_VERSION) return clone(DEFAULT_STATE);
+    if (saved.version !== 1 && saved.version !== SAVE_VERSION) return clone(DEFAULT_STATE);
+    const playerCharacter = PLAYER_CHARACTERS.includes(saved.playerCharacter as PlayerCharacter)
+      ? saved.playerCharacter as PlayerCharacter
+      : 'red';
     return {
       ...clone(DEFAULT_STATE),
       ...saved,
+      version: SAVE_VERSION,
+      playerCharacter,
       inventory: { ...DEFAULT_STATE.inventory, ...(saved.inventory ?? {}) },
       party: saved.party ?? [],
       pc: saved.pc ?? [],
@@ -82,6 +90,17 @@ export function resetGame(): void {
   Object.assign(state, clone(DEFAULT_STATE));
   state.started = true;
   state.savedAt = Date.now();
+  saveNow();
+}
+
+export function setPlayerCharacter(character: PlayerCharacter): void {
+  state.playerCharacter = character;
+  state.playerName = {
+    red: '小智',
+    misty: '小霞',
+    may: '小遥',
+    brendan: '小悠'
+  }[character];
   saveNow();
 }
 

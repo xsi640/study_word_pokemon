@@ -5,7 +5,8 @@ import { TitleScene } from './game/scenes/TitleScene';
 import { WorldScene } from './game/scenes/WorldScene';
 import { BattleScene } from './game/scenes/BattleScene';
 import { ui } from './game/ui/ui-manager';
-import { hasSave, resetGame, saveNow, state } from './game/core/game-state';
+import { hasSave, resetGame, saveNow, setPlayerCharacter, state } from './game/core/game-state';
+import type { PlayerCharacter } from './game/types';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -39,8 +40,9 @@ const startBattle = (): void => {
   game.scene.start('BattleScene');
 };
 
-const beginNewGame = (): void => {
+const beginNewGame = (character: PlayerCharacter): void => {
   resetGame();
+  setPlayerCharacter(character);
   startWorld();
 };
 

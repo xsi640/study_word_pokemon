@@ -5,6 +5,7 @@ import { state, saveNow, healParty } from '../core/game-state';
 import type {
   Inventory,
   MoveDefinition,
+  PlayerCharacter,
   PokemonInstance,
   QuizQuestion,
   WordEntry
@@ -46,6 +47,9 @@ const schoolHeading = (module: 1 | 2) => (module === 1 ? 'Module 1 · 食物与�
 
 const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
   `<img class="${className}" src="${import.meta.env.BASE_URL}sprites/${speciesId}.png" alt="${SPECIES[speciesId]?.name ?? speciesId}" draggable="false" />`;
+
+const trainerImage = (sprite: string, className = 'trainer-img') =>
+  `<img class="${className}" src="${import.meta.env.BASE_URL}trainers/${sprite}.png" alt="" draggable="false" />`;
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
@@ -90,7 +94,7 @@ export class UIManager {
     return this.game;
   }
 
-  showTitle(hasSaveGame: boolean, onNew: () => void, onContinue: () => void): void {
+  showTitle(hasSaveGame: boolean, onNew: (character: PlayerCharacter) => void, onContinue: () => void): void {
     this.titleScreen.classList.remove('hidden');
     this.titleScreen.classList.add('show');
     this.titleScreen.innerHTML = `
@@ -138,8 +142,7 @@ export class UIManager {
     });
     document.getElementById('title-new')?.addEventListener('click', () => {
       if (!hasSaveGame) {
-        this.hideTitle();
-        onNew();
+        this.showCharacterChoice(onNew);
         return;
       }
 
@@ -161,10 +164,46 @@ export class UIManager {
       document.getElementById('confirm-new-game')?.addEventListener('click', () => {
         confirmed = true;
         this.closeModal();
-        onNew();
+        this.showCharacterChoice(onNew);
       });
       document.getElementById('cancel-new-game')?.addEventListener('click', () => {
         this.modalClose?.();
+      });
+    });
+  }
+
+  showCharacterChoice(onPick: (character: PlayerCharacter) => void): void {
+    const characters: Array<{ id: PlayerCharacter; name: string; title: string; blurb: string; trainer: string }> = [
+      { id: 'red', name: '小智', title: '真新镇的热血少年', blurb: '从真新镇出发，和皮卡丘一起成为单词大师。', trainer: 'red' },
+      { id: 'misty', name: '小霞', title: '华蓝道馆的水系训练家', blurb: '用水系宝可梦的冷静头脑，记住每一个单词。', trainer: 'misty' },
+      { id: 'may', name: '小遥', title: '丰缘地区的冒险者', blurb: '带着满满好奇心，探索关都的单词秘密。', trainer: 'may' },
+      { id: 'brendan', name: '小悠', title: '丰缘地区的稳健训练家', blurb: '一步一个脚印，把单词力量练得扎扎实实。', trainer: 'brendan' }
+    ];
+    this.titleScreen.classList.add('hidden');
+    this.openModal(`
+      <div class="modal-kicker">选择主人公</div>
+      <h2 class="modal-title">你想和谁一起冒险？</h2>
+      <p class="modal-subtitle">每位主人公都能体验完整剧情，选择后会自动保存。</p>
+      <div class="hero-grid">
+        ${characters.map((character) => `
+          <article class="hero-card ${character.id}">
+            <div class="hero-art">${trainerImage(character.trainer, 'hero-portrait')}</div>
+            <div class="hero-copy">
+              <h3>${character.name}</h3>
+              <span>${character.title}</span>
+              <p>${character.blurb}</p>
+            </div>
+            <button class="comic-button primary pick-hero" data-character="${character.id}">选择${character.name}</button>
+          </article>
+        `).join('')}
+      </div>
+    `, { wide: true, onClose: () => this.titleScreen.classList.remove('hidden') });
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('.pick-hero').forEach((button) => {
+      button.addEventListener('click', () => {
+        const character = button.dataset.character as PlayerCharacter;
+        this.closeModal();
+        this.hideTitle();
+        onPick(character);
       });
     });
   }

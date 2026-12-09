@@ -22,6 +22,7 @@ import type {
   EncounterTableEntry,
   MapId,
   NpcDefinition,
+  PlayerCharacter,
   PortalDefinition,
   WorldMapDefinition
 } from '../types';
@@ -29,6 +30,35 @@ import type {
 const TILE = 48;
 const BLOCKED = new Set(['T', 'w', 'B', 'W', 'R', '#', 'S']);
 const COLLIDE_PROPS = new Set(['sign', 'rock', 'cave']);
+const HERO_SHEET: Record<PlayerCharacter, string> = {
+  red: 'hero_red',
+  misty: 'npc_misty',
+  may: 'hero_may',
+  brendan: 'hero_brendan'
+};
+const NPC_SHEET: Record<string, string> = {
+  mom: 'npc_mom',
+  oak: 'npc_oak',
+  blue: 'npc_blue',
+  youngster: 'npc_youngster',
+  bugcatcher: 'npc_bugcatcher',
+  nurse: 'npc_nurse',
+  shopkeeper: 'npc_clerk',
+  rocket: 'npc_rocket',
+  girl: 'npc_girl',
+  brock: 'npc_brock',
+  sign: 'sign'
+};
+const TRAINER_SPRITE: Record<string, string> = {
+  blue: 'trainer_blue',
+  youngster: 'trainer_youngster',
+  bugcatcher: 'trainer_bugcatcher',
+  rocket: 'trainer_rocketgrunt',
+  brock: 'trainer_brock',
+  nurse: 'trainer_nurse',
+  girl: 'trainer_misty',
+  mom: 'trainer_mom-johto'
+};
 
 const weightedPick = (entries: EncounterTableEntry[]) => {
   const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
@@ -55,6 +85,7 @@ export class WorldScene extends Phaser.Scene {
   private encounterLock = false;
   private focusedNpc: NpcDefinition | null = null;
   private mapNameEl: Phaser.GameObjects.Text | null = null;
+  private heroSheet = 'hero_red';
 
   constructor() {
     super('WorldScene');
@@ -64,6 +95,7 @@ export class WorldScene extends Phaser.Scene {
     this.moving = false;
     this.transitioning = false;
     this.facing = state.facing;
+    this.heroSheet = HERO_SHEET[state.playerCharacter] ?? HERO_SHEET.red;
     this.encounterLock = false;
     this.npcSprites.clear();
     this.map = MAPS[state.currentMap];
@@ -200,11 +232,47 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private drawTerrain(): void {
-    const g = this.add.graphics();
-    g.setDepth(0);
+    if (this.map.isIndoor) {
+      const g = this.add.graphics().setDepth(0);
+      for (let y = 0; y < this.map.height; y += 1) {
+        for (let x = 0; x < this.map.width; x += 1) {
+          this.drawTile(g, x, y, this.tileAt(x, y));
+        }
+      }
+      return;
+    }
+    this.drawTileImages();
+  }
+
+  private drawTileImages(): void {
     for (let y = 0; y < this.map.height; y += 1) {
       for (let x = 0; x < this.map.width; x += 1) {
-        this.drawTile(g, x, y, this.tileAt(x, y));
+        const tile = this.tileAt(x, y);
+        const px = x * TILE + TILE / 2;
+        const py = y * TILE + TILE / 2;
+        let key = 'world_grass';
+        let depth = 0;
+
+        if (this.map.id === 'cave') {
+          key = tile === 'R' || tile === '#' ? 'world_cave_wall' : 'world_cave_floor';
+        } else {
+          if (tile === 'w') key = (x + y) % 2 === 0 ? 'world_water' : 'world_water_b';
+          else if (tile === 'T' || tile === '#') key = 'world_tree';
+          else if (tile === 'G') key = (x + y) % 2 === 0 ? 'world_tallgrass' : 'world_tallgrass_b';
+          else if (tile === 'p' || tile === 'D') key = (x + y) % 2 === 0 ? 'world_path' : 'world_path_b';
+          else if (tile === 'f') key = 'world_grass';
+          else if (tile === 'B' || tile === 'S') key = 'world_grass';
+          else key = (x + y) % 2 === 0 ? 'world_grass' : 'world_grass_b';
+        }
+
+        if (key === 'world_tree') depth = py + 20;
+        else if (key === 'world_tallgrass' || key === 'world_tallgrass_b') depth = py + 4;
+
+        this.add.image(px, py, key).setScale(TILE / 16).setDepth(depth).setOrigin(0.5);
+
+        if (tile === 'f' && (x * 7 + y * 11) % 3 === 0) {
+          this.add.image(px, py, 'world_flower').setScale(TILE / 16).setDepth(2).setOrigin(0.5);
+        }
       }
     }
   }
@@ -344,83 +412,30 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private drawBuildings(): void {
+    const buildingKeys: Record<string, string> = {
+      house: 'building_house_red',
+      lab: 'building_lab',
+      center: 'building_center',
+      mart: 'building_mart',
+      gym: 'building_gym_pewter',
+      museum: 'building_gym_pewter'
+    };
     this.map.buildings.forEach((building) => {
-      const g = this.add.graphics();
       const px = building.x * TILE;
       const py = building.y * TILE;
       const w = building.w * TILE;
       const h = building.h * TILE;
-      const roofH = 54;
-      g.setDepth(5 + building.y);
+      const key = buildingKeys[building.style] ?? 'building_house_red';
+      const image = this.add.image(px + w / 2, py + h - 6, key).setOrigin(0.5, 1);
+      const source = this.textures.get(key).getSourceImage() as HTMLImageElement;
+      const targetW = Math.max(130, w - 18);
+      const targetH = Math.max(110, h - 22);
+      image.setScale(Math.min(targetW / source.width, targetH / source.height));
+      image.setDepth(5 + building.y);
 
-      const palettes: Record<string, { roof: number; wall: number; trim: number }> = {
-        house: { roof: 0xc84f4a, wall: 0xf3dfb7, trim: 0x8f3534 },
-        lab: { roof: 0xd9d3c3, wall: 0xf8f0d8, trim: 0x8b8374 },
-        center: { roof: 0xe55b61, wall: 0xf8e4c8, trim: 0xb33e46 },
-        mart: { roof: 0x4d81c5, wall: 0xf4e7c6, trim: 0x355b8e },
-        gym: { roof: 0x787d86, wall: 0xc5b79a, trim: 0x4d5058 },
-        museum: { roof: 0x8565a8, wall: 0xd8c7a4, trim: 0x5e4777 }
-      };
-      const palette = palettes[building.style] ?? palettes.house;
-
-      g.fillStyle(0x171522, 0.18);
-      g.fillRect(px + 8, py + h - 8, w - 12, 12);
-      g.fillStyle(palette.wall, 1);
-      g.fillRect(px + 5, py + roofH - 2, w - 10, h - roofH - 4);
-      g.lineStyle(5, 0x171522, 1);
-      g.strokeRect(px + 5, py + roofH - 2, w - 10, h - roofH - 4);
-
-      g.fillStyle(palette.roof, 1);
-      g.beginPath();
-      g.moveTo(px - 4, py + roofH);
-      g.lineTo(px + 20, py + 6);
-      g.lineTo(px + w - 20, py + 6);
-      g.lineTo(px + w + 4, py + roofH);
-      g.closePath();
-      g.fillPath();
-      g.lineStyle(5, 0x171522, 1);
-      g.strokePath();
-
-      g.fillStyle(palette.trim, 1);
-      g.fillRect(px + 14, py + roofH + 12, w - 28, 8);
-
-      const windows = building.style === 'gym' ? 1 : 2;
-      for (let i = 0; i < windows; i += 1) {
-        const windowW = 42;
-        const gap = windows === 1 ? 0 : (w - 80) / (windows - 1);
-        const wx = px + 25 + i * gap;
-        const wy = py + roofH + 34;
-        g.fillStyle(0x9ed7e3, 1);
-        g.fillRect(wx, wy, windowW, 34);
-        g.lineStyle(4, 0x171522, 1);
-        g.strokeRect(wx, wy, windowW, 34);
-        g.lineStyle(2, 0xffffff, 0.7);
-        g.lineBetween(wx + 8, wy + 7, wx + 19, wy + 25);
-      }
-
-      const doorX = building.doorX * TILE + TILE / 2;
-      const doorY = building.doorY * TILE + TILE;
-      g.fillStyle(0x734a32, 1);
-      g.fillRect(doorX - 16, doorY - 46, 32, 46);
-      g.lineStyle(4, 0x171522, 1);
-      g.strokeRect(doorX - 16, doorY - 46, 32, 46);
-      g.fillStyle(0xf0c95a, 1);
-      g.fillCircle(doorX + 9, doorY - 22, 3);
-
-      if (building.style === 'center') {
-        const cx = px + w - 30;
-        const cy = py + 25;
-        g.fillStyle(0xffffff, 1);
-        g.fillRect(cx - 4, cy - 15, 8, 30);
-        g.fillRect(cx - 15, cy - 4, 30, 8);
-        g.lineStyle(3, 0x171522, 1);
-        g.strokeRect(cx - 4, cy - 15, 8, 30);
-        g.strokeRect(cx - 15, cy - 4, 30, 8);
-      }
-
-      const plate = this.add.text(px + w / 2, py + roofH - 18, building.label, {
+      const plate = this.add.text(px + w / 2, py + 22, building.label, {
         fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
-        fontSize: '14px',
+        fontSize: '13px',
         color: '#fff7df',
         stroke: '#171522',
         strokeThickness: 4,
@@ -488,15 +503,13 @@ export class WorldScene extends Phaser.Scene {
     this.map.npcs.forEach((npc) => {
       const px = npc.x * TILE + TILE / 2;
       const py = npc.y * TILE + TILE / 2;
-      const sprite = this.add.sprite(px, py, npc.sprite);
+      const sheet = NPC_SHEET[npc.sprite] ?? 'npc_youngster';
+      if (npc.sprite === 'sign') return;
+      const sprite = this.add.sprite(px, py, sheet, 0);
       sprite.setOrigin(0.5, 0.9);
-      sprite.setScale(1.02);
+      sprite.setScale(3);
       sprite.setDepth(py);
       this.npcSprites.set(npc.id, sprite);
-      if (npc.action === 'trainer' || npc.action === 'rocket' || npc.action === 'brock') {
-        const target = npc.action === 'brock' ? 'gym' : npc.action === 'rocket' ? 'rocket' : npc.action;
-        sprite.setTint(target === 'rocket' ? 0xffd3d3 : 0xffffff);
-      }
       const isDone = npc.setFlag ? hasFlag(npc.setFlag) : false;
       const label = this.add.text(px, py - 68, isDone ? npc.name : `${npc.name}${npc.action === 'trainer' || npc.action === 'rocket' || npc.action === 'brock' ? ' !' : ''}`, {
         fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
@@ -519,14 +532,6 @@ export class WorldScene extends Phaser.Scene {
           ui.showToast('走近一点再互动');
         }
       });
-      this.tweens.add({
-        targets: sprite,
-        y: sprite.y - 2,
-        duration: 1000 + Math.random() * 500,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.inOut'
-      });
     });
   }
 
@@ -534,17 +539,29 @@ export class WorldScene extends Phaser.Scene {
     const px = state.playerX * TILE + TILE / 2;
     const py = state.playerY * TILE + TILE / 2;
     this.playerShadow = this.add.ellipse(px, py + 15, 34, 12, 0x171522, 0.18).setDepth(py - 1);
-    this.player = this.add.sprite(px, py, 'hero').setOrigin(0.5, 0.9);
-    this.player.setScale(1.06);
+    this.player = this.add.sprite(px, py, this.heroSheet, 0).setOrigin(0.5, 0.9);
+    this.player.setScale(3);
     this.player.setDepth(py);
-    this.tweens.add({
-      targets: this.player,
-      scaleY: 1.02,
-      duration: 900,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.inOut'
-    });
+    this.playHeroFacing();
+  }
+
+  private playHeroFacing(moving = false): void {
+    const usable = this.heroSheet !== 'npc_misty';
+    if (usable) {
+      const anim = `${this.heroSheet}_${this.facing === 'right' ? 'left' : this.facing}`;
+      if (this.anims.exists(anim)) {
+        if (moving) this.player.play(anim, true);
+        else {
+          this.player.anims.stop();
+          const frame = this.facing === 'down' ? 0 : this.facing === 'up' ? 1 : 2;
+          this.player.setFrame(frame);
+        }
+      }
+    } else {
+      const frame = this.facing === 'down' ? 0 : this.facing === 'up' ? 1 : 2;
+      this.player.setFrame(frame);
+    }
+    this.player.setFlipX(this.facing === 'right');
   }
 
   private movePlayerToTile(x: number, y: number, duration = 128): Promise<void> {
@@ -593,6 +610,7 @@ export class WorldScene extends Phaser.Scene {
     state.facing = this.facing;
     if (dx < 0) this.player.setFlipX(true);
     if (dx > 0) this.player.setFlipX(false);
+    this.playHeroFacing(true);
 
     const targetX = state.playerX + dx;
     const targetY = state.playerY + dy;
@@ -600,10 +618,12 @@ export class WorldScene extends Phaser.Scene {
 
     if (!this.isWalkable(targetX, targetY)) {
       this.moving = false;
+      this.playHeroFacing(false);
       return;
     }
     if (portal?.requireFlag && !hasFlag(portal.requireFlag)) {
       this.moving = false;
+      this.playHeroFacing(false);
       await ui.showDialogue([portal.blockedMessage ?? '这条路现在过不去。']);
       return;
     }
@@ -611,6 +631,7 @@ export class WorldScene extends Phaser.Scene {
     state.playerX = targetX;
     state.playerY = targetY;
     await this.movePlayerToTile(targetX, targetY);
+    this.playHeroFacing(false);
     state.totalSteps += 1;
     state.trailProgress += 1;
     saveNow();
@@ -856,6 +877,7 @@ export class WorldScene extends Phaser.Scene {
       mode: isGym ? 'gym' : isRocket ? 'rocket' : 'trainer',
       title: `${npc.trainerTitle ?? '训练家'} · ${npc.name}`,
       trainerName: npc.name,
+      trainerSprite: TRAINER_SPRITE[npc.sprite] ?? (isGym ? 'trainer_brock' : isRocket ? 'trainer_rocketgrunt' : 'trainer_youngster'),
       enemyTeam,
       enemyIndex: 0,
       playerIndex: getFirstHealthyIndex(),

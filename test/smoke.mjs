@@ -32,6 +32,9 @@ await page.reload({ waitUntil: 'domcontentloaded' });
 await wait(1800);
 await page.click('#title-new');
 await wait(1100);
+if ((await page.locator('.hero-card').count()) !== 4) throw new Error('Character chooser missing');
+await page.click('[data-character="red"]');
+await wait(1100);
 if ((await page.locator('#hud .hud-map').textContent()) !== '真新镇') {
   throw new Error('World screen did not start in 真新镇');
 }
@@ -132,6 +135,23 @@ const restored = await page.evaluate(() => window.__wordPokemon?.state);
 if (restored?.party.length !== 1 || restored?.currentMap !== 'route1') {
   throw new Error('Save/continue did not restore progress');
 }
+
+for (const character of ['misty', 'may', 'brendan']) {
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await wait(1500);
+  await page.click('#title-new');
+  await wait(450);
+  await page.click('#confirm-new-game');
+  await wait(450);
+  await page.click(`[data-character="${character}"]`);
+  await wait(900);
+  const chosen = await page.evaluate(() => window.__wordPokemon?.state);
+  if (chosen?.playerCharacter !== character) throw new Error(`Character ${character} was not saved`);
+  if ((await page.locator('#hud .hud-map').textContent()) !== '真新镇') {
+    throw new Error(`World screen failed for ${character}`);
+  }
+}
+
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: title, starter, world, battle, question, save/continue');
+console.log('OK: title, all characters, starter, world, battle, question, save/continue');
 await browser.close();

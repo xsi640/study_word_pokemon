@@ -26,6 +26,8 @@ export type MapId =
 
 export type BattleMode = 'wild' | 'trainer' | 'rocket' | 'gym';
 
+export type PlayerCharacter = 'red' | 'misty' | 'may' | 'brendan';
+
 export interface WordEntry {
   id: string;
   word: string;
@@ -86,6 +88,7 @@ export interface BattleSnapshot {
   mode: BattleMode;
   title: string;
   trainerName?: string;
+  trainerSprite?: string;
   enemyTeam: PokemonInstance[];
   enemyIndex: number;
   playerIndex: number;
@@ -112,6 +115,7 @@ export interface GameState {
   version: number;
   started: boolean;
   playerName: string;
+  playerCharacter: PlayerCharacter;
   starterId: string | null;
   currentMap: MapId;
   playerX: number;
