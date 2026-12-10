@@ -37,7 +37,12 @@ export const MOVES = {
   bite: move('bite', '咬住', 'normal', 'meaning', 16, '看中文选英文，狠狠咬住。'),
   rockTomb: move('rock-tomb', '岩石封锁', 'rock', 'context', 25, '读懂句子，用岩石封锁退路。'),
   harden: move('harden', '变硬', 'normal', 'listen', 10, '听发音选单词，强化防御。'),
-  megaPunch: move('mega-punch', '百万吨拳击', 'normal', 'spelling', 27, '补全单词，挥出重拳。')
+  megaPunch: move('mega-punch', '百万吨拳击', 'normal', 'spelling', 27, '补全单词，挥出重拳。'),
+  petalDance: move('petal-dance', '花瓣舞', 'grass', 'context', 29, '读懂句子，让花瓣旋转飞舞。'),
+  flameWheel: move('flame-wheel', '火焰轮', 'fire', 'meaning', 28, '看中文选英文，滚出火焰车轮。'),
+  aquaJet: move('aqua-jet', '水流喷射', 'water', 'listen', 27, '听发音选单词，像喷泉一样冲出。'),
+  thunderbolt: move('thunderbolt', '十万伏特', 'electric', 'spelling', 30, '补全单词，放出强力闪电。'),
+  hyperFang: move('hyper-fang', '必杀门牙', 'normal', 'meaning', 26, '看中文选英文，亮出门牙猛咬。')
 } satisfies Record<string, MoveDefinition>;
 
 export const SPECIES: Record<string, SpeciesDefinition> = {

@@ -1,8 +1,17 @@
 import Phaser from 'phaser';
 import { MAPS } from '../data/maps';
-import { SPECIES, typeMultiplier } from '../data/species';
+import { SPECIES } from '../data/species';
 import { ALL_WORDS } from '../data/vocabulary';
 import { makeQuestion } from '../core/quiz-engine';
+import {
+  chooseEnemyMove,
+  experienceForEnemyTeam,
+  resolveCatchOutcome,
+  resolveEnemyDamage,
+  resolvePlayerDamage
+} from '../core/battle-engine';
+import { grantPartyExperience } from '../core/progression';
+import { flashCamera, shakeCamera } from '../core/effects';
 import {
   allFainted,
   getFirstHealthyIndex,
@@ -10,6 +19,7 @@ import {
   makePokemon,
   markSeen,
   recordAnswer,
+  requestSave,
   saveNow,
   setFlag,
   state
@@ -216,7 +226,7 @@ export class BattleScene extends Phaser.Scene {
     this.playerSprite.alpha = 0;
     this.tweens.add({ targets: this.enemySprite, x: enemyX, alpha: 1, duration: 420, ease: 'Back.out' });
     this.tweens.add({ targets: this.playerSprite, x: playerX, alpha: 1, duration: 420, delay: 130, ease: 'Back.out' });
-    this.cameras.main.flash(160, 255, 255, 255);
+    flashCamera(this, 160, 255, 255, 255);
   }
 
   private beginPlayerTurn(): void {
@@ -267,7 +277,7 @@ export class BattleScene extends Phaser.Scene {
     this.snapshot.turn += 1;
     recordAnswer(question.word.id, correct);
     this.snapshot.log.push(`${correct ? '✓' : '×'} ${question.word.word}`);
-    saveNow();
+    requestSave();
 
     if (correct) {
       this.playerSprite.setTint(0xfff2a6);
@@ -303,7 +313,7 @@ export class BattleScene extends Phaser.Scene {
     });
     await delay(170);
     this.drawImpact(this.enemySprite.x, this.enemySprite.y, move.type);
-    this.cameras.main.shake(150, 0.008);
+    shakeCamera(this, 150, 0.008);
     this.tweens.add({
       targets: this.enemySprite,
       x: this.enemySprite.x + 22,
@@ -316,30 +326,28 @@ export class BattleScene extends Phaser.Scene {
     this.enemySprite.setTint(0xffffff);
     this.time.delayedCall(90, () => this.enemySprite.clearTint());
 
-    const enemySpecies = SPECIES[this.enemy.speciesId];
-    const playerSpecies = SPECIES[this.player.speciesId];
-    const multiplier = typeMultiplier(move.type, enemySpecies.type);
-    const crit = Math.random() < 0.16 ? 1.5 : 1;
-    const damage = Math.max(
-      5,
-      Math.round(
-        (move.power + this.player.level * 1.4 + playerSpecies.attack * 0.4) *
-          multiplier *
-          crit *
-          (0.9 + Math.random() * 0.2)
-      )
-    );
-    this.enemy.hp = Math.max(0, this.enemy.hp - damage);
-    this.floatText(this.enemySprite.x + 60, this.enemySprite.y - 90, `-${damage}`, '#f05d45', crit > 1);
-    if (multiplier > 1.2) this.floatText(this.enemySprite.x + 40, this.enemySprite.y - 145, '效果拔群!', '#f4c84a');
+    const outcome = resolvePlayerDamage(this.player, this.enemy, move);
+    this.enemy.hp = Math.max(0, this.enemy.hp - outcome.damage);
+    this.floatText(this.enemySprite.x + 60, this.enemySprite.y - 90, `-${outcome.damage}`, '#f05d45', outcome.crit);
+    if (outcome.multiplier > 1.2) {
+      this.floatText(this.enemySprite.x + 40, this.enemySprite.y - 145, '效果拔群!', '#f4c84a');
+    } else if (outcome.multiplier < 0.9) {
+      this.floatText(this.enemySprite.x + 40, this.enemySprite.y - 145, '效果一般…', '#c9d6e2');
+    }
     ui.updateBattleHP(this.player, this.enemy);
-    saveNow();
+    requestSave();
     await delay(760);
   }
 
   private async enemyTurn(): Promise<boolean> {
     if (this.enemy.hp <= 0 || this.ended) return true;
-    const move = this.enemy.moves[Math.floor(Math.random() * this.enemy.moves.length)];
+    const move = chooseEnemyMove(
+      this.enemy,
+      this.player,
+      this.snapshot.mode,
+      this.snapshot.enemyLastMoveId
+    );
+    this.snapshot.enemyLastMoveId = move.id;
     ui.showBattleMessage(`${SPECIES[this.enemy.speciesId].name} 使用了 ${move.name}！`);
     await delay(350);
     const startX = this.enemySprite.x;
@@ -353,21 +361,19 @@ export class BattleScene extends Phaser.Scene {
     });
     await delay(170);
     this.drawImpact(this.playerSprite.x, this.playerSprite.y, move.type);
-    this.cameras.main.shake(140, 0.008);
+    shakeCamera(this, 140, 0.008);
     this.tweens.add({ targets: this.playerSprite, x: this.playerSprite.x + 18, angle: -5, duration: 55, yoyo: true, repeat: 2, onComplete: () => this.playerSprite.setAngle(0) });
     this.playerSprite.setTint(0xffb2b2);
     this.time.delayedCall(90, () => this.playerSprite.clearTint());
 
-    const playerSpecies = SPECIES[this.player.speciesId];
-    const multiplier = typeMultiplier(move.type, playerSpecies.type);
-    const damage = Math.max(
-      4,
-      Math.round((move.power * 0.45 + this.enemy.level * 0.7) * multiplier * (0.9 + Math.random() * 0.2))
-    );
-    this.player.hp = Math.max(0, this.player.hp - damage);
-    this.floatText(this.playerSprite.x + 30, this.playerSprite.y - 120, `-${damage}`, '#ef4b4b');
+    const outcome = resolveEnemyDamage(this.enemy, this.player, move);
+    this.player.hp = Math.max(0, this.player.hp - outcome.damage);
+    this.floatText(this.playerSprite.x + 30, this.playerSprite.y - 120, `-${outcome.damage}`, '#ef4b4b');
+    if (outcome.multiplier > 1.2) {
+      this.floatText(this.playerSprite.x + 20, this.playerSprite.y - 170, '效果拔群!', '#f4c84a');
+    }
     ui.updateBattleHP(this.player, this.enemy);
-    saveNow();
+    requestSave();
     await delay(760);
     if (this.player.hp <= 0) return this.handlePlayerFaint();
     return true;
@@ -525,16 +531,17 @@ export class BattleScene extends Phaser.Scene {
       if (correct) progress.correctCount += 1;
       progress.nextQuestionIndex = index + 1;
       recordAnswer(question.word.id, correct);
-      saveNow();
+      requestSave();
     }
 
     if (progress.outcome === undefined) {
-      const hpBonus = 1 - Math.max(0, this.enemy.hp / this.enemy.maxHp) * 0.22;
-      const baseChance = progress.correctCount === 3 ? 1 : progress.correctCount === 2 ? 0.74 : progress.correctCount === 1 ? 0.4 : 0.12;
-      progress.chance = progress.correctCount === progress.totalQuestions
-        ? 1
-        : Math.min(1, baseChance * hpBonus);
-      progress.outcome = Math.random() < progress.chance ? 'caught' : 'escaped';
+      const outcome = resolveCatchOutcome(
+        progress.correctCount,
+        progress.totalQuestions,
+        this.enemy.hp / this.enemy.maxHp
+      );
+      progress.chance = outcome.chance;
+      progress.outcome = outcome.caught ? 'caught' : 'escaped';
       saveNow();
     }
 
@@ -610,7 +617,7 @@ export class BattleScene extends Phaser.Scene {
         }).setDepth(22);
         this.tweens.add({ targets: star, y: star.y - 44, alpha: 0, duration: 700, delay: i * 80, onComplete: () => star.destroy() });
       }
-      this.cameras.main.flash(180, 255, 241, 150);
+      flashCamera(this, 180, 255, 241, 150);
       await delay(600);
       return;
     }
@@ -705,13 +712,24 @@ export class BattleScene extends Phaser.Scene {
     this.busy = true;
     const badge = this.snapshot.badge ?? null;
     const firstBadge = Boolean(badge && !state.badges.includes(badge));
+    const defeatedCount = caught ? 1 : this.snapshot.enemyIndex + 1;
+    const xpTotal = experienceForEnemyTeam(this.snapshot.enemyTeam, defeatedCount, this.snapshot.mode);
+    const growth = grantPartyExperience(state.party, this.snapshot.playerIndex, xpTotal);
+    const activeGrowth = growth[this.snapshot.playerIndex];
     state.coins += this.snapshot.rewardCoins;
     this.snapshot.flagsOnWin.forEach((flag) => setFlag(flag));
     if (firstBadge && badge) {
       state.badges.push(badge);
       setFlag('endingPending');
     }
-    const rewardText = detail || `${SPECIES[this.enemy.speciesId].name} 倒下了！获得 ${this.snapshot.rewardCoins} 金币。`;
+    const levelText = activeGrowth?.levelsGained
+      ? ` ${SPECIES[this.player.speciesId].name} 升到了 Lv.${this.player.level}！`
+      : '';
+    const moveText = activeGrowth?.learnedMoves.length
+      ? ` 学会了 ${activeGrowth.learnedMoves.map((move) => move.name).join('、')}！`
+      : '';
+    const xpText = `获得 ${xpTotal} 经验。${levelText}${moveText}`;
+    const rewardText = `${detail || `${SPECIES[this.enemy.speciesId].name} 倒下了！获得 ${this.snapshot.rewardCoins} 金币。`} ${xpText}`;
     const titleText = title === '战斗胜利！'
       ? this.snapshot.mode === 'gym'
         ? '道馆挑战胜利！'
@@ -723,7 +741,7 @@ export class BattleScene extends Phaser.Scene {
       ? `获得 ${badge}！新的冒险区域已记录。`
       : this.snapshot.mode === 'rocket'
         ? '火箭队逃走了，道路畅通了！'
-        : `获得 ${this.snapshot.rewardCoins} 金币`;
+        : `获得 ${this.snapshot.rewardCoins} 金币与 ${xpTotal} 经验`;
     state.activeBattle = null;
     saveNow();
     ui.updateBattleHP(this.player, this.enemy);

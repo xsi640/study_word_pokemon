@@ -3,6 +3,8 @@ import { MAPS } from '../data/maps';
 import { SPECIES, TYPE_COLORS } from '../data/species';
 import { ALL_WORDS } from '../data/vocabulary';
 import { makeQuestion } from '../core/quiz-engine';
+import { InputActions, type InputAction } from '../core/input-actions';
+import { flashCamera } from '../core/effects';
 import {
   allFainted,
   getFirstHealthyIndex,
@@ -11,6 +13,7 @@ import {
   makePokemon,
   markSeen,
   recordAnswer,
+  requestSave,
   saveNow,
   setFlag,
   state
@@ -103,8 +106,7 @@ export class WorldScene extends Phaser.Scene {
   private playerShadow!: Phaser.GameObjects.Ellipse;
   private npcSprites = new Map<string, Phaser.GameObjects.Sprite>();
   wildSpawns: WildSpawn[] = [];
-  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
-  private wasd!: Record<'W' | 'A' | 'S' | 'D', Phaser.Input.Keyboard.Key>;
+  private inputActions: InputActions | null = null;
   private moving = false;
   private transitioning = false;
   private facing: 'up' | 'down' | 'left' | 'right' = 'down';
@@ -167,13 +169,7 @@ export class WorldScene extends Phaser.Scene {
 
     ui.showHUD();
     this.refreshHud();
-    ui.showWorldControls({
-      onMove: (dx, dy) => this.tryMove(dx, dy),
-      onInteract: () => this.interact(),
-      onDex: () => ui.showDex(),
-      onParty: () => ui.showParty(),
-      onBag: () => ui.showBag()
-    });
+    ui.showWorldControls(this.controlHandlers());
 
     this.cameras.main.fadeIn(220, 17, 21, 43);
     this.time.delayedCall(180, () => {
@@ -193,13 +189,7 @@ export class WorldScene extends Phaser.Scene {
 
   private refreshHud(): void {
     ui.updateHUD(this.map.name, this.map.subtitle);
-    ui.bindHUD({
-      onMove: (dx, dy) => this.tryMove(dx, dy),
-      onInteract: () => this.interact(),
-      onDex: () => ui.showDex(),
-      onParty: () => ui.showParty(),
-      onBag: () => ui.showBag()
-    });
+    ui.bindHUD(this.controlHandlers());
   }
 
   private setupCamera(): void {
@@ -211,21 +201,40 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private setupInput(): void {
-    this.cursors = this.input.keyboard!.createCursorKeys();
-    this.wasd = this.input.keyboard!.addKeys('W,A,S,D') as Record<'W' | 'A' | 'S' | 'D', Phaser.Input.Keyboard.Key>;
-    this.input.keyboard!.on('keydown-E', () => this.interact());
-    this.input.keyboard!.on('keydown-SPACE', () => this.interact());
-    this.input.keyboard!.on('keydown-TAB', (event: KeyboardEvent) => {
-      event.preventDefault();
-      ui.showDex();
+    this.inputActions?.destroy();
+    this.inputActions = new InputActions(this, {
+      move_up: () => { void this.tryMove(0, -1); },
+      move_down: () => { void this.tryMove(0, 1); },
+      move_left: () => { void this.tryMove(-1, 0); },
+      move_right: () => { void this.tryMove(1, 0); },
+      interact: () => { void this.interact(); },
+      dex: () => this.openMenu(() => ui.showDex()),
+      party: () => this.openMenu(() => ui.showParty()),
+      bag: () => this.openMenu(() => ui.showBag()),
+      map: () => this.openMenu(() => ui.showMap()),
+      settings: () => this.openMenu(() => ui.showSettings()),
+      cancel: () => { ui.dismissTopModal(); }
+    });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.inputActions?.destroy();
+      this.inputActions = null;
     });
   }
 
+  private controlHandlers(): { onAction: (action: InputAction) => void } {
+    return { onAction: (action) => this.inputActions?.trigger(action) };
+  }
+
+  private openMenu(open: () => void): void {
+    if (this.transitioning || this.moving || ui.isAnyOverlayOpen) return;
+    open();
+  }
+
   private heldDirection(): { dx: number; dy: number } | null {
-    if (this.cursors.left.isDown || this.wasd.A.isDown) return { dx: -1, dy: 0 };
-    if (this.cursors.right.isDown || this.wasd.D.isDown) return { dx: 1, dy: 0 };
-    if (this.cursors.up.isDown || this.wasd.W.isDown) return { dx: 0, dy: -1 };
-    if (this.cursors.down.isDown || this.wasd.S.isDown) return { dx: 0, dy: 1 };
+    if (this.inputActions?.isDown('move_left')) return { dx: -1, dy: 0 };
+    if (this.inputActions?.isDown('move_right')) return { dx: 1, dy: 0 };
+    if (this.inputActions?.isDown('move_up')) return { dx: 0, dy: -1 };
+    if (this.inputActions?.isDown('move_down')) return { dx: 0, dy: 1 };
     return null;
   }
 
@@ -1010,7 +1019,7 @@ export class WorldScene extends Phaser.Scene {
     const tile = this.tileAt(targetX, targetY);
     const wasGrass = tile === 'G';
     if (wasGrass) state.trailProgress += 1;
-    saveNow();
+    requestSave();
 
     if (portal) {
       this.moving = false;
@@ -1413,7 +1422,7 @@ export class WorldScene extends Phaser.Scene {
     };
     state.activeBattle = snapshot;
     saveNow();
-    this.cameras.main.flash(120, 255, 255, 255);
+    flashCamera(this, 120, 255, 255, 255);
     this.cameras.main.fadeOut(220, 17, 21, 43);
     this.time.delayedCall(230, () => this.scene.start('BattleScene'));
   }

@@ -1,10 +1,37 @@
-import { SPECIES } from '../data/species';
-import type { GameState, MapId, PlayerCharacter, PokemonInstance, WordProgress } from '../types';
-
-const SAVE_KEY = 'word-pokemon-save-v1';
-const SAVE_VERSION = 2;
+import { MAPS } from '../data/maps';
+import { MOVES, SPECIES } from '../data/species';
+import type {
+  BattleMode,
+  BattleSnapshot,
+  CatchProgress,
+  ElementType,
+  GameState,
+  MapId,
+  MoveDefinition,
+  PlayerCharacter,
+  PokemonInstance,
+  QuizKind,
+  WordProgress
+} from '../types';
+import { maxHpForLevel, xpToNextLevel } from './progression';
+import {
+  SAVE_KEY,
+  SAVE_VERSION,
+  clearSaveHistory,
+  hasSavedState,
+  loadSavedState,
+  writeSavedState,
+  type SaveRecord
+} from './save-system';
 
 const PLAYER_CHARACTERS: PlayerCharacter[] = ['red', 'misty', 'may', 'brendan'];
+const BATTLE_MODES: BattleMode[] = ['wild', 'trainer', 'rocket', 'gym'];
+const ELEMENT_TYPES: ElementType[] = [
+  'normal', 'grass', 'fire', 'water', 'electric', 'bug', 'flying', 'poison', 'rock', 'ground'
+];
+const QUIZ_KINDS: QuizKind[] = ['listen', 'meaning', 'spelling', 'context'];
+const FACINGS: GameState['facing'][] = ['up', 'down', 'left', 'right'];
+const KNOWN_MOVES = Object.values(MOVES);
 
 export const DEFAULT_STATE: GameState = {
   version: SAVE_VERSION,
@@ -30,63 +57,231 @@ export const DEFAULT_STATE: GameState = {
   lastCenter: { map: 'centerViridian', x: 13, y: 13 },
   activeBattle: null,
   pendingToast: null,
+  settings: { reducedEffects: false },
   savedAt: 0
 };
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-function loadState(): GameState {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return clone(DEFAULT_STATE);
-    const saved = JSON.parse(raw) as Partial<GameState>;
-    if (saved.version !== 1 && saved.version !== SAVE_VERSION) return clone(DEFAULT_STATE);
-    const playerCharacter = PLAYER_CHARACTERS.includes(saved.playerCharacter as PlayerCharacter)
-      ? saved.playerCharacter as PlayerCharacter
-      : 'red';
+const isRecord = (value: unknown): value is SaveRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const finiteNumber = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+
+const integerInRange = (value: unknown, min: number, max: number, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, Math.round(value)))
+    : fallback;
+
+const isMapId = (value: unknown): value is MapId => typeof value === 'string' && value in MAPS;
+
+function normalizeMove(value: unknown): MoveDefinition | null {
+  if (!isRecord(value) || typeof value.id !== 'string') return null;
+  const known = KNOWN_MOVES.find((move) => move.id === value.id);
+  if (known) return { ...known };
+  if (
+    typeof value.name === 'string' &&
+    ELEMENT_TYPES.includes(value.type as ElementType) &&
+    QUIZ_KINDS.includes(value.quiz as QuizKind) &&
+    typeof value.power === 'number' &&
+    Number.isFinite(value.power) &&
+    typeof value.description === 'string'
+  ) {
     return {
-      ...clone(DEFAULT_STATE),
-      ...saved,
-      version: SAVE_VERSION,
-      playerCharacter,
-      inventory: { ...DEFAULT_STATE.inventory, ...(saved.inventory ?? {}) },
-      party: saved.party ?? [],
-      pc: saved.pc ?? [],
-      badges: saved.badges ?? [],
-      seenSpecies: saved.seenSpecies ?? [],
-      caughtSpecies: saved.caughtSpecies ?? [],
-      wordProgress: saved.wordProgress ?? {},
-      flags: saved.flags ?? {},
-      lastCenter: saved.lastCenter ?? DEFAULT_STATE.lastCenter
+      id: value.id,
+      name: value.name,
+      type: value.type as ElementType,
+      quiz: value.quiz as QuizKind,
+      power: Math.max(1, Math.round(value.power)),
+      description: value.description
     };
-  } catch {
-    return clone(DEFAULT_STATE);
   }
+  return null;
 }
 
-export const state: GameState = loadState();
+function normalizePokemon(value: unknown): PokemonInstance | null {
+  if (!isRecord(value) || typeof value.speciesId !== 'string') return null;
+  const species = SPECIES[value.speciesId];
+  if (!species) return null;
+  const level = integerInRange(value.level, 1, 100, 5);
+  const maxHp = integerInRange(value.maxHp, 1, 9999, maxHpForLevel(value.speciesId, level));
+  const hp = integerInRange(value.hp, 0, maxHp, maxHp);
+  const moves = Array.isArray(value.moves)
+    ? value.moves.map(normalizeMove).filter((move): move is MoveDefinition => Boolean(move)).slice(0, 4)
+    : [];
+  return {
+    uid: typeof value.uid === 'string' && value.uid ? value.uid : `${value.speciesId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    speciesId: value.speciesId,
+    nickname: typeof value.nickname === 'string' ? value.nickname : undefined,
+    level,
+    xp: integerInRange(value.xp, 0, 1_000_000, 0),
+    xpToNext: xpToNextLevel(level),
+    hp,
+    maxHp,
+    moves: moves.length > 0 ? moves : species.moves.map((move) => ({ ...move }))
+  };
+}
 
-export const hasSave = (): boolean => {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return false;
-    const saved = JSON.parse(raw) as Partial<GameState>;
-    return Boolean(saved.started);
-  } catch {
-    return false;
+function normalizeCatch(value: unknown): CatchProgress | undefined {
+  if (!isRecord(value)) return undefined;
+  const totalQuestions = integerInRange(value.totalQuestions, 1, 10, 3);
+  const nextQuestionIndex = integerInRange(value.nextQuestionIndex, 0, totalQuestions, 0);
+  const correctCount = integerInRange(value.correctCount, 0, nextQuestionIndex, 0);
+  const chance = typeof value.chance === 'number' && Number.isFinite(value.chance)
+    ? Math.min(1, Math.max(0, value.chance))
+    : undefined;
+  const outcome = value.outcome === 'caught' || value.outcome === 'escaped' ? value.outcome : undefined;
+  return {
+    active: value.active === true,
+    totalQuestions,
+    nextQuestionIndex,
+    correctCount,
+    chance,
+    outcome
+  };
+}
+
+function normalizeBattle(value: unknown): BattleSnapshot | null {
+  if (!isRecord(value) || !BATTLE_MODES.includes(value.mode as BattleMode)) return null;
+  const enemyTeam = Array.isArray(value.enemyTeam)
+    ? value.enemyTeam.map(normalizePokemon).filter((pokemon): pokemon is PokemonInstance => Boolean(pokemon))
+    : [];
+  if (enemyTeam.length === 0) return null;
+  const sourceMap = isMapId(value.sourceMap) ? value.sourceMap : 'pallet';
+  return {
+    id: typeof value.id === 'string' ? value.id : `battle-${Date.now()}`,
+    mode: value.mode as BattleMode,
+    title: typeof value.title === 'string' ? value.title : '宝可梦对战',
+    trainerName: typeof value.trainerName === 'string' ? value.trainerName : undefined,
+    trainerSprite: typeof value.trainerSprite === 'string' ? value.trainerSprite : undefined,
+    enemyTeam,
+    enemyIndex: integerInRange(value.enemyIndex, 0, enemyTeam.length - 1, 0),
+    playerIndex: integerInRange(value.playerIndex, 0, 5, 0),
+    turn: integerInRange(value.turn, 0, 100_000, 0),
+    sourceMap,
+    flagsOnWin: Array.isArray(value.flagsOnWin)
+      ? value.flagsOnWin.filter((flag): flag is string => typeof flag === 'string')
+      : [],
+    rewardCoins: integerInRange(value.rewardCoins, 0, 1_000_000, 0),
+    badge: typeof value.badge === 'string' ? value.badge : undefined,
+    catchableSpeciesId: typeof value.catchableSpeciesId === 'string' && SPECIES[value.catchableSpeciesId]
+      ? value.catchableSpeciesId
+      : undefined,
+    catch: normalizeCatch(value.catch),
+    enemyLastMoveId: typeof value.enemyLastMoveId === 'string' ? value.enemyLastMoveId : undefined,
+    log: Array.isArray(value.log) ? value.log.filter((line): line is string => typeof line === 'string').slice(-80) : []
+  };
+}
+
+function normalizeWordProgress(value: unknown): Record<string, WordProgress> {
+  if (!isRecord(value)) return {};
+  const result: Record<string, WordProgress> = {};
+  for (const [wordId, progress] of Object.entries(value)) {
+    if (!isRecord(progress)) continue;
+    result[wordId] = {
+      seen: integerInRange(progress.seen, 0, 1_000_000, 0),
+      correct: integerInRange(progress.correct, 0, 1_000_000, 0),
+      wrong: integerInRange(progress.wrong, 0, 1_000_000, 0),
+      mastery: Math.min(5, Math.max(0, finiteNumber(progress.mastery, 0))),
+      lastSeen: Math.max(0, finiteNumber(progress.lastSeen, 0))
+    };
   }
-};
+  return result;
+}
+
+function normalizeState(record: SaveRecord): GameState | null {
+  if (record.started !== true && record.started !== false && record.started !== undefined) return null;
+  const party = Array.isArray(record.party)
+    ? record.party.map(normalizePokemon).filter((pokemon): pokemon is PokemonInstance => Boolean(pokemon)).slice(0, 6)
+    : [];
+  const pc = Array.isArray(record.pc)
+    ? record.pc.map(normalizePokemon).filter((pokemon): pokemon is PokemonInstance => Boolean(pokemon))
+    : [];
+  const inventory = isRecord(record.inventory) ? record.inventory : {};
+  const lastCenter = isRecord(record.lastCenter) ? record.lastCenter : {};
+  const currentMap = isMapId(record.currentMap) ? record.currentMap : DEFAULT_STATE.currentMap;
+  const playerCharacter = PLAYER_CHARACTERS.includes(record.playerCharacter as PlayerCharacter)
+    ? record.playerCharacter as PlayerCharacter
+    : 'red';
+  const flags: Record<string, boolean> = {};
+  if (isRecord(record.flags)) {
+    for (const [flag, value] of Object.entries(record.flags)) {
+      if (typeof value === 'boolean') flags[flag] = value;
+    }
+  }
+
+  return {
+    ...clone(DEFAULT_STATE),
+    ...record,
+    version: SAVE_VERSION,
+    started: record.started === true,
+    playerName: typeof record.playerName === 'string' && record.playerName ? record.playerName : DEFAULT_STATE.playerName,
+    playerCharacter,
+    starterId: typeof record.starterId === 'string' && SPECIES[record.starterId] ? record.starterId : null,
+    currentMap,
+    playerX: integerInRange(record.playerX, 1, Math.max(1, MAPS[currentMap].width - 2), DEFAULT_STATE.playerX),
+    playerY: integerInRange(record.playerY, 1, Math.max(1, MAPS[currentMap].height - 2), DEFAULT_STATE.playerY),
+    facing: FACINGS.includes(record.facing as GameState['facing']) ? record.facing as GameState['facing'] : 'down',
+    party,
+    pc,
+    inventory: {
+      pokeballs: integerInRange(inventory.pokeballs, 0, 9999, DEFAULT_STATE.inventory.pokeballs),
+      potions: integerInRange(inventory.potions, 0, 9999, DEFAULT_STATE.inventory.potions)
+    },
+    coins: integerInRange(record.coins, 0, 9_999_999, DEFAULT_STATE.coins),
+    badges: Array.isArray(record.badges) ? record.badges.filter((badge): badge is string => typeof badge === 'string') : [],
+    seenSpecies: Array.isArray(record.seenSpecies)
+      ? record.seenSpecies.filter((id): id is string => typeof id === 'string' && Boolean(SPECIES[id]))
+      : [],
+    caughtSpecies: Array.isArray(record.caughtSpecies)
+      ? record.caughtSpecies.filter((id): id is string => typeof id === 'string' && Boolean(SPECIES[id]))
+      : [],
+    wordProgress: normalizeWordProgress(record.wordProgress),
+    flags,
+    totalSteps: integerInRange(record.totalSteps, 0, 1_000_000_000, 0),
+    trailProgress: integerInRange(record.trailProgress, 0, 11, 0),
+    lastCenter: {
+      map: isMapId(lastCenter.map) ? lastCenter.map : DEFAULT_STATE.lastCenter.map,
+      x: integerInRange(lastCenter.x, 1, 40, DEFAULT_STATE.lastCenter.x),
+      y: integerInRange(lastCenter.y, 1, 40, DEFAULT_STATE.lastCenter.y)
+    },
+    activeBattle: normalizeBattle(record.activeBattle),
+    pendingToast: typeof record.pendingToast === 'string' ? record.pendingToast : null,
+    settings: {
+      reducedEffects: isRecord(record.settings) && record.settings.reducedEffects === true
+    },
+    savedAt: Math.max(0, finiteNumber(record.savedAt, 0))
+  };
+}
+
+const loaded = loadSavedState(normalizeState);
+export const state: GameState = loaded.state ?? normalizeState(clone(DEFAULT_STATE) as unknown as SaveRecord)!;
+export const saveLoadInfo = { source: loaded.source, recovered: loaded.recovered, reason: loaded.reason };
+
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+export const hasSave = (): boolean => hasSavedState();
 
 export function saveNow(): void {
-  state.savedAt = Date.now();
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
-  } catch (error) {
-    console.warn('存档失败', error);
+  if (pendingSaveTimer) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
   }
+  state.savedAt = Date.now();
+  writeSavedState(state);
+}
+
+export function requestSave(delayMs = 900): void {
+  if (pendingSaveTimer) clearTimeout(pendingSaveTimer);
+  pendingSaveTimer = setTimeout(() => {
+    pendingSaveTimer = null;
+    saveNow();
+  }, Math.max(0, delayMs));
 }
 
 export function resetGame(): void {
+  clearSaveHistory();
   Object.assign(state, clone(DEFAULT_STATE));
   state.started = true;
   state.savedAt = Date.now();
@@ -116,11 +311,13 @@ export function hasFlag(flag: string): boolean {
 export function makePokemon(speciesId: string, level: number): PokemonInstance {
   const species = SPECIES[speciesId];
   if (!species) throw new Error(`Unknown species: ${speciesId}`);
-  const maxHp = species.baseHp + level * 3;
+  const maxHp = maxHpForLevel(speciesId, level);
   return {
     uid: `${speciesId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     speciesId,
     level,
+    xp: 0,
+    xpToNext: xpToNextLevel(level),
     hp: maxHp,
     maxHp,
     moves: species.moves.map((move) => ({ ...move }))
@@ -156,7 +353,7 @@ export function addToParty(pokemon: PokemonInstance): 'party' | 'pc' {
 export function markSeen(speciesId: string): void {
   if (!state.seenSpecies.includes(speciesId)) {
     state.seenSpecies.push(speciesId);
-    saveNow();
+    requestSave();
   }
 }
 
@@ -178,7 +375,7 @@ export function recordAnswer(wordId: string, correct: boolean): WordProgress {
     current.mastery = Math.max(0, current.mastery - 0.5);
   }
   state.wordProgress[wordId] = current;
-  saveNow();
+  requestSave();
   return current;
 }
 
@@ -214,4 +411,4 @@ export function mapModule(mapId: MapId): 1 | 2 | 'mixed' {
   return 1;
 }
 
-export { SAVE_KEY };
+export { SAVE_KEY, SAVE_VERSION };

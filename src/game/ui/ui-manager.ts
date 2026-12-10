@@ -9,6 +9,7 @@ import {
   WORD_MAP
 } from '../data/vocabulary';
 import { state, saveNow, healParty } from '../core/game-state';
+import type { InputAction } from '../core/input-actions';
 import type {
   Inventory,
   MoveDefinition,
@@ -20,11 +21,15 @@ import type {
 import { answersMatch, QUIZ_ICONS, QUIZ_LABELS } from '../core/quiz-engine';
 
 interface WorldControlHandlers {
-  onMove: (dx: number, dy: number) => void;
-  onInteract: () => void;
-  onDex: () => void;
-  onParty: () => void;
-  onBag: () => void;
+  onAction: (action: InputAction) => void;
+}
+
+interface OverlayEntry {
+  id: number;
+  kind: 'dialogue' | 'modal' | 'question';
+  layer: HTMLElement;
+  previousFocus: HTMLElement | null;
+  close: (notify?: boolean) => void;
 }
 
 interface BattleHandlers {
@@ -47,6 +52,12 @@ interface BattleView {
 
 const speciesOf = (pokemon: PokemonInstance) => SPECIES[pokemon.speciesId];
 const hpPercent = (pokemon: PokemonInstance) => Math.max(0, Math.min(100, (pokemon.hp / pokemon.maxHp) * 100));
+const hpState = (pokemon: PokemonInstance): 'healthy' | 'low' | 'critical' => {
+  const percent = hpPercent(pokemon);
+  return percent <= 25 ? 'critical' : percent <= 50 ? 'low' : 'healthy';
+};
+const xpPercent = (pokemon: PokemonInstance) =>
+  Math.max(0, Math.min(100, ((pokemon.xp ?? 0) / Math.max(1, pokemon.xpToNext ?? 1)) * 100));
 const masteryStars = (value: number) => {
   const full = Math.round(value);
   return '★'.repeat(Math.max(0, Math.min(5, full))) + '☆'.repeat(Math.max(0, 5 - full));
@@ -71,14 +82,28 @@ export class UIManager {
   private toastLayer: HTMLElement;
   private titleScreen: HTMLElement;
   private questionLayer: HTMLElement;
-  private dialogueKeyHandler: ((event: KeyboardEvent) => void) | null = null;
   private modalClose: (() => void) | null = null;
   private worldInteractLabel: '对话' | '互动' | '调查' | null = null;
+  private overlays: OverlayEntry[] = [];
+  private overlaySequence = 0;
 
-  isDialogueOpen = false;
-  isModalOpen = false;
-  isQuestionOpen = false;
   lastQuestion: QuizQuestion | null = null;
+
+  get isDialogueOpen(): boolean {
+    return this.overlays.some((overlay) => overlay.kind === 'dialogue');
+  }
+
+  get isModalOpen(): boolean {
+    return this.overlays.some((overlay) => overlay.kind === 'modal');
+  }
+
+  get isQuestionOpen(): boolean {
+    return this.overlays.some((overlay) => overlay.kind === 'question');
+  }
+
+  get isAnyOverlayOpen(): boolean {
+    return this.overlays.length > 0;
+  }
 
   constructor() {
     this.hud = document.getElementById('hud')!;
@@ -100,6 +125,60 @@ export class UIManager {
 
   getGame(): Phaser.Game | null {
     return this.game;
+  }
+
+  private pushOverlay(kind: OverlayEntry['kind'], layer: HTMLElement): OverlayEntry {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (active && active !== document.body && !layer.contains(active)) active.blur();
+    const entry: OverlayEntry = {
+      id: ++this.overlaySequence,
+      kind,
+      layer,
+      previousFocus: active && active !== document.body ? active : null,
+      close: () => this.removeOverlay(entry)
+    };
+    this.overlays.push(entry);
+    layer.classList.remove('hidden');
+    this.syncOverlayStack();
+    return entry;
+  }
+
+  private removeOverlay(entry: OverlayEntry): boolean {
+    const index = this.overlays.findIndex((candidate) => candidate.id === entry.id);
+    if (index < 0) return false;
+    const wasTop = index === this.overlays.length - 1;
+    this.overlays.splice(index, 1);
+    if (!this.overlays.some((candidate) => candidate.layer === entry.layer)) {
+      entry.layer.classList.add('hidden');
+      entry.layer.innerHTML = '';
+    }
+    this.syncOverlayStack();
+    if (wasTop) {
+      window.requestAnimationFrame(() => {
+        const target = entry.previousFocus;
+        if (target?.isConnected && target.offsetParent !== null) {
+          target.focus({ preventScroll: true });
+        }
+      });
+    }
+    return true;
+  }
+
+  private isTopOverlay(entry: OverlayEntry): boolean {
+    return this.overlays[this.overlays.length - 1]?.id === entry.id;
+  }
+
+  private syncOverlayStack(): void {
+    this.overlays.forEach((overlay, index) => {
+      overlay.layer.style.zIndex = String(50 + index * 10);
+    });
+  }
+
+  dismissTopModal(): boolean {
+    const entry = [...this.overlays].reverse().find((overlay) => overlay.kind === 'modal');
+    if (!entry) return false;
+    entry.close(false);
+    return true;
   }
 
   showTitle(hasSaveGame: boolean, onNew: (character: PlayerCharacter) => void, onContinue: () => void): void {
@@ -250,6 +329,7 @@ export class UIManager {
         <button class="hud-button" data-menu="party" title="队伍">队伍</button>
         <button class="hud-button" data-menu="bag" title="背包">背包</button>
         <button class="hud-button" data-menu="map" title="冒险地图">地图</button>
+        <button class="hud-button" data-menu="settings" title="设置">设置</button>
       </div>
     `;
   }
@@ -257,11 +337,8 @@ export class UIManager {
   bindHUD(handlers: WorldControlHandlers): void {
     this.hud.querySelectorAll<HTMLButtonElement>('[data-menu]').forEach((button) => {
       button.addEventListener('click', () => {
-        const menu = button.dataset.menu;
-        if (menu === 'dex') handlers.onDex();
-        if (menu === 'party') handlers.onParty();
-        if (menu === 'bag') handlers.onBag();
-        if (menu === 'map') this.showMap();
+        const action = button.dataset.menu as InputAction | undefined;
+        if (action) handlers.onAction(action);
       });
     });
   }
@@ -276,17 +353,14 @@ export class UIManager {
         <button class="dpad-button right" data-dir="right" aria-label="向右">▶</button>
         <button class="dpad-button down" data-dir="down" aria-label="向下">▼</button>
       </div>
-      <div class="world-hint">方向键 / WASD 移动 · E / 空格对话或互动</div>
+      <div class="world-hint">方向键 / WASD 移动 · E / 空格互动 · Tab 图鉴 · P 队伍 · B 背包 · M 地图</div>
       <button class="interact-button" id="interact-button"><span>调查</span><small>E</small></button>
     `;
     this.worldInteractLabel = '调查';
     this.worldUi.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((button) => {
       const dir = button.dataset.dir!;
       const step = () => {
-        if (dir === 'up') handlers.onMove(0, -1);
-        if (dir === 'down') handlers.onMove(0, 1);
-        if (dir === 'left') handlers.onMove(-1, 0);
-        if (dir === 'right') handlers.onMove(1, 0);
+        handlers.onAction(`move_${dir}` as InputAction);
       };
       button.addEventListener('click', step);
       button.addEventListener('touchstart', (event) => {
@@ -294,8 +368,8 @@ export class UIManager {
         step();
       }, { passive: false });
     });
-    this.worldUi.querySelector('.dpad-button.center')?.addEventListener('click', handlers.onInteract);
-    document.getElementById('interact-button')?.addEventListener('click', handlers.onInteract);
+    this.worldUi.querySelector('.dpad-button.center')?.addEventListener('click', () => handlers.onAction('interact'));
+    document.getElementById('interact-button')?.addEventListener('click', () => handlers.onAction('interact'));
   }
 
   hideWorldControls(): void {
@@ -312,14 +386,13 @@ export class UIManager {
 
   showDialogue(pages: string[], speaker?: string): Promise<void> {
     if (pages.length === 0) return Promise.resolve();
-    this.isDialogueOpen = true;
+    const entry = this.pushOverlay('dialogue', this.dialogueLayer);
     let pageIndex = 0;
     let typingTimer: number | null = null;
     let text = '';
     let shown = 0;
     let ready = false;
 
-    this.dialogueLayer.classList.remove('hidden');
     this.dialogueLayer.innerHTML = `
       <div class="dialogue-backdrop"></div>
       <div class="dialogue-box" role="dialog" aria-live="polite">
@@ -357,16 +430,18 @@ export class UIManager {
     };
 
     return new Promise<void>((resolve) => {
+      let finished = false;
       const finish = (): void => {
+        if (finished) return;
+        finished = true;
         if (typingTimer !== null) window.clearInterval(typingTimer);
-        this.dialogueKeyHandler = null;
         document.removeEventListener('keydown', keyHandler);
-        this.dialogueLayer.classList.add('hidden');
-        this.dialogueLayer.innerHTML = '';
-        this.isDialogueOpen = false;
+        this.dialogueLayer.removeEventListener('click', advance);
+        this.removeOverlay(entry);
         resolve();
       };
       const advance = (): void => {
+        if (!this.isTopOverlay(entry)) return;
         if (!ready) {
           if (typingTimer !== null) window.clearInterval(typingTimer);
           typingTimer = null;
@@ -382,13 +457,14 @@ export class UIManager {
         renderPage();
       };
       const keyHandler = (event: KeyboardEvent): void => {
-        if ((event.key === ' ' || event.key === 'Enter' || event.key.toLowerCase() === 'e') && this.isDialogueOpen) {
+        if (!this.isTopOverlay(entry)) return;
+        if (event.key === ' ' || event.key === 'Enter' || event.key.toLowerCase() === 'e') {
           event.preventDefault();
           event.stopPropagation();
           advance();
         }
       };
-      this.dialogueKeyHandler = keyHandler;
+      entry.close = finish;
       document.addEventListener('keydown', keyHandler);
       this.dialogueLayer.addEventListener('click', advance);
       nextButton.addEventListener('click', (event) => {
@@ -400,15 +476,13 @@ export class UIManager {
   }
 
   closeDialogue(): void {
-    this.dialogueLayer.classList.add('hidden');
-    this.dialogueLayer.innerHTML = '';
-    this.isDialogueOpen = false;
+    const entry = [...this.overlays].reverse().find((overlay) => overlay.kind === 'dialogue');
+    entry?.close(false);
   }
 
   openModal(content: string, options: { wide?: boolean; onClose?: () => void; closeLabel?: string } = {}): void {
     this.closeModal();
-    this.isModalOpen = true;
-    this.modalLayer.classList.remove('hidden');
+    const entry = this.pushOverlay('modal', this.modalLayer);
     this.modalLayer.innerHTML = `
       <div class="modal-backdrop"></div>
       <section class="comic-modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true">
@@ -416,23 +490,30 @@ export class UIManager {
         <div class="modal-content">${content}</div>
       </section>
     `;
-    const close = (): void => {
-      this.modalLayer.classList.add('hidden');
-      this.modalLayer.innerHTML = '';
-      this.isModalOpen = false;
-      this.modalClose = null;
-      options.onClose?.();
+    let closing = false;
+    const close = (notify = true): void => {
+      if (closing) return;
+      closing = true;
+      if (!this.removeOverlay(entry)) return;
+      if (this.modalClose === notifyClose) this.modalClose = null;
+      if (notify) options.onClose?.();
     };
-    this.modalClose = close;
-    this.modalLayer.querySelector('.modal-close')?.addEventListener('click', close);
-    this.modalLayer.querySelector('.modal-backdrop')?.addEventListener('click', close);
+    const notifyClose = (): void => close(true);
+    entry.close = close;
+    this.modalClose = notifyClose;
+    this.modalLayer.querySelector('.modal-close')?.addEventListener('click', notifyClose);
+    this.modalLayer.querySelector('.modal-backdrop')?.addEventListener('click', notifyClose);
+    window.requestAnimationFrame(() => {
+      const target = this.modalLayer.querySelector<HTMLElement>(
+        '.modal-content input:not([disabled]), .modal-content select:not([disabled]), .modal-content textarea:not([disabled]), .modal-content button.primary:not([disabled]), .modal-content button:not([disabled])'
+      );
+      target?.focus({ preventScroll: true });
+    });
   }
 
   closeModal(): void {
-    if (!this.isModalOpen) return;
-    this.modalLayer.classList.add('hidden');
-    this.modalLayer.innerHTML = '';
-    this.isModalOpen = false;
+    const modals = this.overlays.filter((overlay) => overlay.kind === 'modal');
+    for (const modal of modals) modal.close(false);
     this.modalClose = null;
   }
 
@@ -550,6 +631,8 @@ export class UIManager {
             <div class="type-pill" style="--type-color:${TYPE_COLORS[species.type]}">${TYPE_LABELS[species.type]}</div>
             <div class="mini-hp"><i style="width:${hpPercent(pokemon)}%"></i></div>
             <div class="party-hp">HP ${pokemon.hp}/${pokemon.maxHp}</div>
+            <div class="mini-xp"><i style="width:${xpPercent(pokemon)}%"></i></div>
+            <div class="party-xp">EXP ${pokemon.xp}/${pokemon.xpToNext}</div>
             <div class="party-moves">${pokemon.moves.map((move) => `<span>${QUIZ_ICONS[move.quiz]} ${move.name}</span>`).join('')}</div>
           </div>
         </article>
@@ -625,6 +708,32 @@ export class UIManager {
       </div>
       <div class="map-tip">第一章主线：击败小茂与沿路训练家，调查月见山石板，再战胜三名道馆学徒和小刚。课程已覆盖 8 册、${TOTAL_MODULE_COUNT} 个 Module、${TOTAL_WORD_COUNT} 个词条；答错不会卡关，宝可梦倒下后会回到最近的中心。</div>
     `);
+  }
+
+  showSettings(): void {
+    const reduced = state.settings.reducedEffects === true;
+    this.openModal(`
+      <div class="modal-kicker">冒险设置</div>
+      <h2 class="modal-title">画面与体验</h2>
+      <p class="modal-subtitle">设置会立即保存，对之后的战斗和野外遭遇生效。</p>
+      <div class="settings-list">
+        <label class="settings-row" for="setting-reduced-effects">
+          <input id="setting-reduced-effects" type="checkbox" ${reduced ? 'checked' : ''} />
+          <span class="settings-copy">
+            <b>减少闪光与镜头震动</b>
+            <small>关闭战斗闪光和震屏，保留场景切换需要的淡入淡出。</small>
+          </span>
+        </label>
+      </div>
+      <button class="comic-button primary" id="settings-close" type="button">返回冒险</button>
+    `);
+    const toggle = document.getElementById('setting-reduced-effects') as HTMLInputElement | null;
+    toggle?.addEventListener('change', () => {
+      state.settings.reducedEffects = toggle.checked;
+      saveNow();
+      this.showToast(toggle.checked ? '已减少闪光与镜头震动' : '已恢复完整战斗特效', 'good');
+    });
+    document.getElementById('settings-close')?.addEventListener('click', () => this.modalClose?.());
   }
 
   showShop(onBuy: (kind: 'pokeball' | 'potion') => void): void {
@@ -745,6 +854,8 @@ export class UIManager {
   ): void {
     const playerSpecies = speciesOf(player);
     const enemySpecies = speciesOf(enemy);
+    const playerState = hpState(player);
+    const enemyState = hpState(enemy);
     const enemyCard = document.getElementById('enemy-card');
     const playerCard = document.getElementById('player-card');
     if (enemyCard) {
@@ -756,9 +867,9 @@ export class UIManager {
         </div>
         <div class="battle-type-row">
           <span class="type-pill" style="--type-color:${TYPE_COLORS[enemySpecies.type]}">${TYPE_LABELS[enemySpecies.type]}</span>
-          <span class="battle-hp-text" id="enemy-hp-text">${enemy.hp}/${enemy.maxHp}</span>
+          <span class="battle-hp-text hp-${enemyState}" id="enemy-hp-text">${enemy.hp}/${enemy.maxHp}</span>
         </div>
-        <div class="hp-track"><i id="enemy-hp" style="width:${hpPercent(enemy)}%"></i></div>
+        <div class="hp-track hp-${enemyState}"><i id="enemy-hp" style="width:${hpPercent(enemy)}%"></i></div>
       `;
     }
     if (playerCard) {
@@ -770,9 +881,9 @@ export class UIManager {
         </div>
         <div class="battle-type-row">
           <span class="type-pill" style="--type-color:${TYPE_COLORS[playerSpecies.type]}">${TYPE_LABELS[playerSpecies.type]}</span>
-          <span class="battle-hp-text" id="player-hp-text">${player.hp}/${player.maxHp}</span>
+          <span class="battle-hp-text hp-${playerState}" id="player-hp-text">${player.hp}/${player.maxHp}</span>
         </div>
-        <div class="hp-track"><i id="player-hp" style="width:${hpPercent(player)}%"></i></div>
+        <div class="hp-track hp-${playerState}"><i id="player-hp" style="width:${hpPercent(player)}%"></i></div>
       `;
     }
   }
@@ -782,10 +893,26 @@ export class UIManager {
     const playerHp = document.getElementById('player-hp') as HTMLElement | null;
     const enemyText = document.getElementById('enemy-hp-text');
     const playerText = document.getElementById('player-hp-text');
-    if (enemyHp) enemyHp.style.width = `${hpPercent(enemy)}%`;
-    if (playerHp) playerHp.style.width = `${hpPercent(player)}%`;
-    if (enemyText) enemyText.textContent = `${Math.max(0, enemy.hp)}/${enemy.maxHp}`;
-    if (playerText) playerText.textContent = `${Math.max(0, player.hp)}/${player.maxHp}`;
+    const enemyState = hpState(enemy);
+    const playerState = hpState(player);
+    if (enemyHp) {
+      enemyHp.style.width = `${hpPercent(enemy)}%`;
+      enemyHp.parentElement?.classList.remove('hp-healthy', 'hp-low', 'hp-critical');
+      enemyHp.parentElement?.classList.add(`hp-${enemyState}`);
+    }
+    if (playerHp) {
+      playerHp.style.width = `${hpPercent(player)}%`;
+      playerHp.parentElement?.classList.remove('hp-healthy', 'hp-low', 'hp-critical');
+      playerHp.parentElement?.classList.add(`hp-${playerState}`);
+    }
+    if (enemyText) {
+      enemyText.textContent = `${Math.max(0, enemy.hp)}/${enemy.maxHp}`;
+      enemyText.className = `battle-hp-text hp-${enemyState}`;
+    }
+    if (playerText) {
+      playerText.textContent = `${Math.max(0, player.hp)}/${player.maxHp}`;
+      playerText.className = `battle-hp-text hp-${playerState}`;
+    }
   }
 
   showBattleBanner(title: string, text: string): void {
@@ -848,7 +975,7 @@ export class UIManager {
 
   showBattleResult(win: boolean, title: string, text: string, onContinue: () => void): void {
     const layer = this.questionLayer;
-    layer.classList.remove('hidden');
+    const entry = this.pushOverlay('question', layer);
     layer.innerHTML = `
       <div class="question-backdrop"></div>
       <section class="battle-result-panel ${win ? 'win' : 'lose'}">
@@ -859,18 +986,24 @@ export class UIManager {
         <button class="comic-button primary" id="battle-result-continue">继续冒险</button>
       </section>
     `;
+    let finished = false;
+    const finish = (notify = true): void => {
+      if (finished) return;
+      finished = true;
+      this.removeOverlay(entry);
+      if (notify) onContinue();
+    };
+    entry.close = finish;
     document.getElementById('battle-result-continue')?.addEventListener('click', () => {
-      layer.classList.add('hidden');
-      layer.innerHTML = '';
-      onContinue();
+      finish(true);
     });
   }
 
   hideBattle(): void {
     this.battleUi.classList.add('hidden');
     this.battleUi.innerHTML = '';
-    this.questionLayer.classList.add('hidden');
-    this.questionLayer.innerHTML = '';
+    const questions = this.overlays.filter((overlay) => overlay.kind === 'question');
+    for (const question of questions) question.close(false);
   }
 
   async askQuestion(
@@ -882,7 +1015,7 @@ export class UIManager {
       mode?: 'battle' | 'catch' | 'trail' | 'dialogue';
     } = {}
   ): Promise<boolean> {
-    this.isQuestionOpen = true;
+    const entry = this.pushOverlay('question', this.questionLayer);
     this.lastQuestion = question;
     const mode = opts.mode ?? 'dialogue';
     const copy = {
@@ -895,7 +1028,6 @@ export class UIManager {
     const previousPreventDefault = keyboardManager?.preventDefault ?? true;
     if (keyboardManager) keyboardManager.preventDefault = false;
     const layer = this.questionLayer;
-    layer.classList.remove('hidden');
     const speakingButton = question.speakText
       ? `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音">♪</button>`
       : '';
@@ -940,6 +1072,16 @@ export class UIManager {
 
     return new Promise<boolean>((resolve) => {
       let answered = false;
+      let settled = false;
+      const finish = (correct: boolean): void => {
+        if (settled) return;
+        settled = true;
+        if (!this.removeOverlay(entry)) return;
+        if (!this.isQuestionOpen) this.lastQuestion = null;
+        if (keyboardManager) keyboardManager.preventDefault = previousPreventDefault;
+        resolve(correct);
+      };
+      entry.close = () => finish(false);
       const submitAnswer = (): void => {
         if (answered || !input) return;
         answered = true;
@@ -961,12 +1103,7 @@ export class UIManager {
           <button class="comic-button primary" id="question-continue">${correct ? copy.next : copy.retry}</button>
         `;
         layer.querySelector('#question-continue')?.addEventListener('click', () => {
-          layer.classList.add('hidden');
-          layer.innerHTML = '';
-          this.isQuestionOpen = false;
-          this.lastQuestion = null;
-          if (keyboardManager) keyboardManager.preventDefault = previousPreventDefault;
-          resolve(correct);
+          finish(correct);
         });
         if (question.speakText) window.setTimeout(() => this.speakEnglish(question.speakText!), 120);
       };

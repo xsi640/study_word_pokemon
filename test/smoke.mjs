@@ -41,6 +41,7 @@ await wait(1800);
 
 const curriculum = await page.evaluate(async () => {
   const vocab = await import('/src/game/data/vocabulary.ts');
+  const chapters = await import('/src/game/data/chapters.ts');
   const engine = await import('/src/game/core/quiz-engine.ts');
   const { MAPS } = await import('/src/game/data/maps.ts');
   const books = new Set(vocab.CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`));
@@ -87,6 +88,14 @@ const curriculum = await page.evaluate(async () => {
     gymThreeTrainers: gymTrainerFlags.length === 3 &&
       ['gymTrainer1Defeated', 'gymTrainer2Defeated', 'gymTrainer3Defeated'].every((flag) => gymTrainerFlags.includes(flag))
   };
+  const chapterSummary = chapters.CHAPTERS.map((chapter) => ({
+    id: chapter.id,
+    status: chapter.status,
+    modules: chapter.modules.length,
+    mapCount: Object.keys(chapter.mapModules).length
+  }));
+  const chapterPoolsMatch = Object.keys(chapters.CHAPTER_ONE_MAP_MODULES)
+    .every((mapId) => JSON.stringify(chapters.wordPoolForMap(mapId)) === JSON.stringify(MAPS[mapId].wordPool));
   return {
     wordCount: vocab.WORDS.length,
     moduleCount: vocab.CURRICULUM_MODULES.length,
@@ -98,7 +107,9 @@ const curriculum = await page.evaluate(async () => {
     firstChapterMaps,
     noExampleQuestion,
     mapPoolMatches,
-    mainlineLatches
+    mainlineLatches,
+    chapterSummary,
+    chapterPoolsMatch
   };
 });
 if (curriculum.wordCount !== 677) throw new Error(`Expected 677 words, got ${curriculum.wordCount}`);
@@ -114,6 +125,14 @@ if (!curriculum.mapPoolMatches) throw new Error('Map word pools do not match cur
 if (Object.values(curriculum.mainlineLatches).some((passed) => !passed)) {
   throw new Error(`Extended mainline gate chain is incomplete: ${JSON.stringify(curriculum.mainlineLatches)}`);
 }
+if (
+  curriculum.chapterSummary.length !== 8 ||
+  curriculum.chapterSummary.some((chapter) => chapter.modules !== 10) ||
+  curriculum.chapterSummary.filter((chapter) => chapter.status === 'playable').length !== 1
+) {
+  throw new Error(`Chapter configuration is incomplete: ${JSON.stringify(curriculum.chapterSummary)}`);
+}
+if (!curriculum.chapterPoolsMatch) throw new Error('Chapter map modules do not match map word pools');
 if (curriculum.noExampleQuestion.answer !== 'naughty' || !curriculum.noExampleQuestion.prompt) {
   throw new Error(`Context fallback failed: ${JSON.stringify(curriculum.noExampleQuestion)}`);
 }
@@ -597,6 +616,25 @@ if (!trainerWin.title.includes('胜利') || !trainerWin.flag || trainerWin.activ
   throw new Error(`Trainer battle win flow failed: ${JSON.stringify(trainerWin)}`);
 }
 
+const partyXpUi = await page.evaluate(() => {
+  const { ui, state } = window.__wordPokemon;
+  ui.showParty();
+  return {
+    labels: [...document.querySelectorAll('.party-card .party-xp')].map((element) => element.textContent ?? ''),
+    bars: [...document.querySelectorAll('.party-card .mini-xp i')].map((element) => element.getAttribute('style') ?? ''),
+    party: state.party.map((pokemon) => ({ xp: pokemon.xp, xpToNext: pokemon.xpToNext }))
+  };
+});
+if (partyXpUi.labels.length === 0 || partyXpUi.labels.some((label) => !label.startsWith('EXP '))) {
+  throw new Error(`Party XP labels are missing: ${JSON.stringify(partyXpUi)}`);
+}
+if (partyXpUi.bars.some((style) => !style.includes('width:'))) {
+  throw new Error(`Party XP bars are missing: ${JSON.stringify(partyXpUi)}`);
+}
+if (partyXpUi.party.some((pokemon) => !Number.isFinite(pokemon.xpToNext) || pokemon.xpToNext <= 0)) {
+  throw new Error(`Party XP thresholds are invalid: ${JSON.stringify(partyXpUi.party)}`);
+}
+
 for (const character of ['misty', 'may', 'brendan']) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await wait(1500);
@@ -613,6 +651,202 @@ for (const character of ['misty', 'may', 'brendan']) {
   }
 }
 
+const overlayContext = await browser.newContext();
+const overlayPage = await overlayContext.newPage({ viewport: { width: 1280, height: 720 } });
+overlayPage.on('console', (message) => {
+  if (message.type() === 'error') errors.push(`overlay console: ${message.text()}`);
+});
+overlayPage.on('pageerror', (error) => errors.push(`overlay pageerror: ${error.message}`));
+const overlayWait = (ms) => overlayPage.waitForTimeout(ms);
+await overlayPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await overlayWait(1200);
+await overlayPage.evaluate(() => localStorage.clear());
+await overlayPage.reload({ waitUntil: 'domcontentloaded' });
+await overlayWait(1400);
+await overlayPage.click('#title-new');
+await overlayWait(900);
+await overlayPage.click('[data-character="red"]');
+await overlayWait(1000);
+
+await overlayPage.click('[data-menu="settings"]');
+await overlayWait(250);
+await overlayPage.locator('#setting-reduced-effects').check();
+await overlayWait(200);
+const reducedSetting = await overlayPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  return {
+    live: window.__wordPokemon.state.settings.reducedEffects,
+    stored: saved.settings?.reducedEffects,
+    checked: document.querySelector('#setting-reduced-effects')?.checked ?? false
+  };
+});
+if (reducedSetting.live !== true || reducedSetting.stored !== true || !reducedSetting.checked) {
+  throw new Error(`Reduced-effects setting was not saved: ${JSON.stringify(reducedSetting)}`);
+}
+await overlayPage.keyboard.press('Escape');
+await overlayWait(250);
+if ((await overlayPage.locator('.comic-modal').count()) !== 0) {
+  throw new Error('Escape did not close the settings modal');
+}
+
+await overlayPage.evaluate(() => {
+  window.__overlayDialogue = window.__wordPokemon.ui.showDialogue(['测试：对话层保持最上', '测试：菜单不应覆盖']);
+});
+await overlayWait(250);
+await overlayPage.keyboard.press('m');
+await overlayPage.locator('[data-menu="map"]').click({ force: true });
+await overlayWait(300);
+const layeredDialogue = await overlayPage.evaluate(() => ({
+  dialogue: Boolean(document.querySelector('#dialogue-layer:not(.hidden)')),
+  modal: Boolean(document.querySelector('.comic-modal'))
+}));
+if (!layeredDialogue.dialogue || layeredDialogue.modal) {
+  throw new Error(`Dialogue overlay was covered by a menu: ${JSON.stringify(layeredDialogue)}`);
+}
+await overlayPage.evaluate(() => window.__wordPokemon.ui.closeDialogue());
+await overlayWait(200);
+
+await overlayPage.evaluate(async () => {
+  const engine = await import('/src/game/core/quiz-engine.ts');
+  window.__overlayQuestion = window.__wordPokemon.ui.askQuestion(engine.makeQuestion(['g3a-m3-naughty'], 'context'));
+});
+await overlayPage.waitForSelector('#question-input');
+await overlayPage.keyboard.press('b');
+await overlayWait(250);
+const layeredQuestion = await overlayPage.evaluate(() => ({
+  question: Boolean(document.querySelector('#question-layer:not(.hidden)')),
+  modal: Boolean(document.querySelector('.comic-modal'))
+}));
+if (!layeredQuestion.question || layeredQuestion.modal) {
+  throw new Error(`Question overlay was covered by a menu: ${JSON.stringify(layeredQuestion)}`);
+}
+const overlayQuestion = await overlayPage.evaluate(() => window.__wordPokemon.ui.lastQuestion);
+await overlayPage.locator('#question-input').fill(overlayQuestion.answer);
+await overlayPage.locator('#question-input').press('Enter');
+await overlayPage.waitForSelector('.question-feedback.show', { timeout: 5000 });
+await overlayPage.locator('#question-continue').click();
+await overlayWait(250);
+
+await overlayPage.reload({ waitUntil: 'domcontentloaded' });
+await overlayWait(1400);
+const persistedSetting = await overlayPage.evaluate(() => window.__wordPokemon.state.settings.reducedEffects);
+if (persistedSetting !== true) throw new Error('Reduced-effects setting did not survive reload');
+await overlayContext.close();
+
+const saveContext = await browser.newContext();
+const savePage = await saveContext.newPage();
+await savePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await wait(1200);
+
+await savePage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  localStorage.clear();
+  localStorage.setItem(SAVE_KEY, JSON.stringify({
+    version: 2,
+    started: true,
+    playerName: '迁移训练家',
+    playerCharacter: 'red',
+    starterId: 'bulbasaur',
+    currentMap: 'route1',
+    playerX: 12,
+    playerY: 13,
+    facing: 'down',
+    party: [{
+      uid: 'legacy-starter',
+      speciesId: 'bulbasaur',
+      level: 8,
+      hp: 30,
+      maxHp: 30,
+      moves: []
+    }],
+    pc: [],
+    inventory: { pokeballs: 3, potions: 2 },
+    coins: 45,
+    badges: [],
+    seenSpecies: ['bulbasaur'],
+    caughtSpecies: ['bulbasaur'],
+    wordProgress: { use: { seen: 1, correct: 1, wrong: 0, mastery: 1, lastSeen: 1 } },
+    flags: { hasStarter: true },
+    totalSteps: 7,
+    trailProgress: 0,
+    lastCenter: { map: 'centerViridian', x: 13, y: 13 },
+    activeBattle: null,
+    pendingToast: null,
+    savedAt: 1
+  }));
+});
+await savePage.reload({ waitUntil: 'domcontentloaded' });
+await wait(1400);
+const migration = await savePage.evaluate(async () => {
+  const state = window.__wordPokemon.state;
+  const { saveLoadInfo } = await import('/src/game/core/game-state.ts');
+  return {
+    version: state.version,
+    playerName: state.playerName,
+    xp: state.party[0]?.xp,
+    xpToNext: state.party[0]?.xpToNext,
+    settings: state.settings,
+    source: saveLoadInfo.source,
+    reason: saveLoadInfo.reason
+  };
+});
+if (migration.version !== 3 || migration.playerName !== '迁移训练家' || migration.source !== 'primary') {
+  throw new Error(`v2 save did not migrate on the primary slot: ${JSON.stringify(migration)}`);
+}
+if (migration.xp !== 0 || !Number.isFinite(migration.xpToNext) || migration.xpToNext <= 0) {
+  throw new Error(`Migrated Pokemon is missing XP defaults: ${JSON.stringify(migration)}`);
+}
+if (!migration.settings || migration.settings.reducedEffects !== false) {
+  throw new Error(`Migrated save is missing settings defaults: ${JSON.stringify(migration)}`);
+}
+
+await saveContext.close();
+
+const recoveryContext = await browser.newContext();
+await recoveryContext.addInitScript(({ primary, backup }) => {
+  localStorage.clear();
+  localStorage.setItem('word-pokemon-save-v1', primary);
+  localStorage.setItem('word-pokemon-save-v1-backup', backup);
+}, {
+  primary: '{broken-json',
+  backup: JSON.stringify({
+    version: 3,
+    started: true,
+    playerName: '备份训练家',
+    playerCharacter: 'red',
+    currentMap: 'pallet',
+    playerX: 13,
+    playerY: 12,
+    party: [],
+    pc: [],
+    inventory: { pokeballs: 1, potions: 1 },
+    flags: {},
+    settings: { reducedEffects: false }
+  })
+});
+const savePageRecovered = await recoveryContext.newPage();
+await savePageRecovered.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await wait(1400);
+const backupRecovery = await savePageRecovered.evaluate(async () => {
+  const { saveLoadInfo, hasSave } = await import('/src/game/core/game-state.ts');
+  return {
+    playerName: window.__wordPokemon.state.playerName,
+    source: saveLoadInfo.source,
+    recovered: saveLoadInfo.recovered,
+    hasSave: hasSave()
+  };
+});
+if (
+  backupRecovery.playerName !== '备份训练家' ||
+  backupRecovery.source !== 'backup' ||
+  !backupRecovery.recovered ||
+  !backupRecovery.hasSave
+) {
+  throw new Error(`Corrupt primary save did not recover from backup: ${JSON.stringify(backupRecovery)}`);
+}
+await recoveryContext.close();
+
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, save/continue');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, settings/overlay stack, save migration/backup recovery');
 await browser.close();

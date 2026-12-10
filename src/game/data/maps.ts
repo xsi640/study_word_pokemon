@@ -5,7 +5,7 @@ import type {
   PortalDefinition,
   WorldMapDefinition
 } from '../types';
-import { idsForModules } from './vocabulary';
+import { wordPoolForMap } from './chapters';
 
 const W = 26;
 const H = 16;
@@ -221,7 +221,7 @@ function route1(): WorldMapDefinition {
       { speciesId: 'rattata', minLevel: 3, maxLevel: 5, weight: 55 },
       { speciesId: 'pidgey', minLevel: 3, maxLevel: 5, weight: 45 }
     ],
-    wordPool: idsForModules(3, '上', [1]),
+    wordPool: wordPoolForMap('route1'),
     encounterChance: 0.2
   };
 }
@@ -291,7 +291,7 @@ function viridianCity(): WorldMapDefinition {
       portal(4, 6, 'centerViridian', 13, 14)
     ],
     encounters: [],
-    wordPool: idsForModules(3, '上', [2]),
+    wordPool: wordPoolForMap('viridian'),
     encounterChance: 0
   };
 }
@@ -353,7 +353,7 @@ function route2(): WorldMapDefinition {
       { speciesId: 'pidgey', minLevel: 4, maxLevel: 7, weight: 35 },
       { speciesId: 'caterpie', minLevel: 4, maxLevel: 6, weight: 30 }
     ],
-    wordPool: idsForModules(3, '上', [3]),
+    wordPool: wordPoolForMap('route2'),
     encounterChance: 0.2
   };
 }
@@ -447,7 +447,7 @@ function viridianForest(): WorldMapDefinition {
       { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 35 },
       { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 25, requireFlag: 'forestRocketDefeated' }
     ],
-    wordPool: idsForModules(3, '上', [5]),
+    wordPool: wordPoolForMap('forest'),
     encounterChance: 0.24
   };
 }
@@ -517,7 +517,7 @@ function cave(): WorldMapDefinition {
       { speciesId: 'zubat', minLevel: 6, maxLevel: 9, weight: 60 },
       { speciesId: 'geodude', minLevel: 6, maxLevel: 9, weight: 40 }
     ],
-    wordPool: idsForModules(3, '上', [4]),
+    wordPool: wordPoolForMap('cave'),
     encounterChance: 0.26
   };
 }
@@ -571,7 +571,7 @@ function pewterCity(): WorldMapDefinition {
       portal(20, 5, 'centerPewter', 13, 14)
     ],
     encounters: [],
-    wordPool: idsForModules(3, '上', [6, 7, 8]),
+    wordPool: wordPoolForMap('pewter'),
     encounterChance: 0
   };
 }
@@ -638,7 +638,7 @@ function gym(): WorldMapDefinition {
     ],
     portals: [portal(13, 15, 'pewter', 5, 6)],
     encounters: [],
-    wordPool: idsForModules(3, '上', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+    wordPool: wordPoolForMap('gym'),
     encounterChance: 0,
     isIndoor: true
   };
@@ -671,7 +671,7 @@ function pokemonCenter(id: MapId, name: string, returnMap: MapId, returnX: numbe
     ],
     portals: [portal(13, 15, returnMap, returnX, returnY)],
     encounters: [],
-    wordPool: id === 'centerPewter' ? idsForModules(3, '上', [9, 10]) : [],
+    wordPool: wordPoolForMap(id),
     encounterChance: 0,
     isIndoor: true
   };

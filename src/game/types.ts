@@ -100,6 +100,8 @@ export interface PokemonInstance {
   speciesId: string;
   nickname?: string;
   level: number;
+  xp: number;
+  xpToNext: number;
   hp: number;
   maxHp: number;
   moves: MoveDefinition[];
@@ -134,6 +136,7 @@ export interface BattleSnapshot {
   badge?: string;
   catchableSpeciesId?: string;
   catch?: CatchProgress;
+  enemyLastMoveId?: string;
   log: string[];
 }
 
@@ -170,6 +173,9 @@ export interface GameState {
   lastCenter: { map: MapId; x: number; y: number };
   activeBattle: BattleSnapshot | null;
   pendingToast: string | null;
+  settings: {
+    reducedEffects: boolean;
+  };
   savedAt: number;
 }
 
