@@ -1647,6 +1647,18 @@ button {
   pointer-events: auto;
 }
 
+.battle-rule {
+  display: inline-block;
+  margin: 0 0 6px;
+  padding: 3px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--yellow);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
 .battle-message {
   min-height: 24px;
   margin-bottom: 8px;
@@ -1754,6 +1766,15 @@ button {
   background: #ef6d5c;
   color: #fff;
   text-shadow: 1px 1px 0 var(--ink);
+}
+
+.battle-action:disabled {
+  border-color: rgba(23, 21, 34, 0.45);
+  background: #d9ccb1;
+  color: rgba(23, 21, 34, 0.55);
+  box-shadow: 2px 2px 0 rgba(23, 21, 34, 0.35);
+  cursor: not-allowed;
+  text-shadow: none;
 }
 
 .battle-action:active {

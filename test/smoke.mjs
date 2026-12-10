@@ -133,6 +133,50 @@ await wait(500);
 const stepsAfter = await page.evaluate(() => window.__wordPokemon.state.totalSteps);
 if (stepsAfter <= stepsBefore) throw new Error('D-pad movement did not update steps');
 await page.evaluate(() => {
+  const { state, game } = window.__wordPokemon;
+  const scene = game.scene.getScene('WorldScene');
+  state.playerX = 8;
+  state.playerY = 8;
+  state.facing = 'right';
+  scene.facing = 'right';
+  scene.player.setPosition(8 * 48 + 24, 8 * 48 + 24);
+  scene.playerShadow.setPosition(8 * 48 + 24, 8 * 48 + 24 + 15);
+  scene.player.setDepth(8 * 48 + 24);
+  window.__walkStepsBefore = state.totalSteps;
+  window.__walkAnimationStops = 0;
+  const stop = scene.player.anims.stop.bind(scene.player.anims);
+  scene.player.anims.stop = (...args) => {
+    window.__walkAnimationStops += 1;
+    return stop(...args);
+  };
+});
+await page.keyboard.down('ArrowRight');
+await wait(900);
+const continuousWalk = await page.evaluate(() => {
+  const { state, game } = window.__wordPokemon;
+  const scene = game.scene.getScene('WorldScene');
+  return {
+    moved: state.totalSteps - window.__walkStepsBefore,
+    animationStops: window.__walkAnimationStops,
+    animationPlaying: scene.player.anims.isPlaying
+  };
+});
+await page.keyboard.up('ArrowRight');
+await wait(220);
+const walkStopped = await page.evaluate(() => {
+  const scene = window.__wordPokemon.game.scene.getScene('WorldScene');
+  return { animationPlaying: scene.player.anims.isPlaying, moving: scene.moving };
+});
+if (continuousWalk.moved < 3) {
+  throw new Error(`Held direction should walk continuously: ${JSON.stringify(continuousWalk)}`);
+}
+if (continuousWalk.animationStops !== 0 || !continuousWalk.animationPlaying) {
+  throw new Error(`Walking animation should continue between tiles: ${JSON.stringify(continuousWalk)}`);
+}
+if (walkStopped.animationPlaying || walkStopped.moving) {
+  throw new Error(`Walking animation should settle after key release: ${JSON.stringify(walkStopped)}`);
+}
+await page.evaluate(() => {
   const state = window.__wordPokemon.state;
   state.playerX = 8;
   state.playerY = 7;
@@ -332,7 +376,7 @@ const afterNormalWin = await page.evaluate((species) => {
 if (afterNormalWin.caught || afterNormalWin.party !== 1 || afterNormalWin.pc !== 0) {
   throw new Error(`Normal attack win should not catch: ${JSON.stringify(afterNormalWin)}`);
 }
-if (!afterNormalWin.resultTitle.includes('逃走')) {
+if (!afterNormalWin.resultTitle.includes('无法收服')) {
   throw new Error(`Unexpected normal win title: ${afterNormalWin.resultTitle}`);
 }
 await page.locator('#battle-result-continue').click();
@@ -352,7 +396,7 @@ if (restored?.party.length !== 1 || restored?.currentMap !== 'route1') {
 
 await page.evaluate(() => {
   const { state, save, game } = window.__wordPokemon;
-  state.inventory.pokeballs = 3;
+  state.inventory.pokeballs = 0;
   state.activeBattle = {
     id: 'smoke-catch',
     mode: 'wild',
@@ -379,6 +423,51 @@ await page.evaluate(() => {
   game.scene.start('BattleScene');
 });
 await wait(1800);
+const emptyBallState = await page.evaluate(async () => {
+  const { state, game } = window.__wordPokemon;
+  const scene = game.scene.getScene('BattleScene');
+  const button = document.querySelector('#battle-catch');
+  const before = {
+    party: state.party.length,
+    pc: state.pc.length,
+    pokeballs: state.inventory.pokeballs
+  };
+  if (!(button instanceof HTMLButtonElement)) return { error: 'catch button missing' };
+  const disabled = button.disabled;
+  const text = button.textContent ?? '';
+  button.click();
+  await scene.tryCatch();
+  return {
+    disabled,
+    text,
+    before,
+    after: {
+      party: state.party.length,
+      pc: state.pc.length,
+      pokeballs: state.inventory.pokeballs,
+      catching: Boolean(state.activeBattle?.catch)
+    }
+  };
+});
+if (emptyBallState.error) throw new Error(emptyBallState.error);
+if (!emptyBallState.disabled || !emptyBallState.text.includes('精灵球不足')) {
+  throw new Error(`Empty pokeball button should be disabled: ${JSON.stringify(emptyBallState)}`);
+}
+if (
+  emptyBallState.after.party !== emptyBallState.before.party ||
+  emptyBallState.after.pc !== emptyBallState.before.pc ||
+  emptyBallState.after.pokeballs !== 0 ||
+  emptyBallState.after.catching
+) {
+  throw new Error(`Empty pokeballs must not start a catch: ${JSON.stringify(emptyBallState)}`);
+}
+await page.evaluate(() => {
+  const { state, game, save } = window.__wordPokemon;
+  state.inventory.pokeballs = 3;
+  save();
+  game.scene.getScene('BattleScene').beginPlayerTurn();
+});
+await wait(120);
 await page.locator('#battle-catch').click();
 await wait(700);
 for (let i = 0; i < 3; i += 1) {
@@ -404,6 +493,110 @@ if (catchState.title !== '收服成功！' || !catchState.caught || catchState.p
   throw new Error(`Pokeball catch flow failed: ${JSON.stringify(catchState)}`);
 }
 
+await page.locator('#battle-result-continue').click();
+await wait(1200);
+const trainerSetup = await page.evaluate(async () => {
+  const { state, save, game } = window.__wordPokemon;
+  const { makePokemon } = await import('/src/game/core/game-state.ts');
+  const { SPECIES } = await import('/src/game/data/species.ts');
+  const lead = state.party[0];
+  const partner = makePokemon('pikachu', 8);
+  lead.hp = 0;
+  partner.hp = partner.maxHp;
+  state.party = [lead, partner];
+  state.inventory.pokeballs = 2;
+  save();
+  const scene = game.scene.getScene('WorldScene');
+  await scene.startTrainerBattle({
+    id: 'smoke-trainer',
+    name: '测试训练家',
+    sprite: 'youngster',
+    x: 0,
+    y: 0,
+    dialogue: [],
+    action: 'trainer',
+    trainerTitle: '短裤小子',
+    setFlag: 'smokeTrainerDefeated',
+    enemyTeam: [
+      { speciesId: 'caterpie', level: 4 },
+      { speciesId: 'pidgey', level: 5 }
+    ]
+  });
+  return {
+    playerIndex: state.activeBattle?.playerIndex,
+    partnerName: SPECIES[partner.speciesId].name
+  };
+});
+await wait(1000);
+const trainerStart = await page.evaluate(() => {
+  const { state, game } = window.__wordPokemon;
+  const battle = state.activeBattle;
+  return {
+    active: game.scene.isActive('BattleScene'),
+    mode: battle?.mode ?? null,
+    playerIndex: battle?.playerIndex ?? null,
+    enemyCount: battle?.enemyTeam.length ?? 0,
+    playerCard: document.querySelector('#player-card .battle-name')?.textContent ?? '',
+    playerCount: document.querySelector('#player-card .battle-count')?.textContent ?? '',
+    enemyCountLabel: document.querySelector('#enemy-card .battle-count')?.textContent ?? '',
+    rule: document.querySelector('#battle-rule')?.textContent ?? '',
+    catchButtons: document.querySelectorAll('#battle-catch').length,
+    runButtons: document.querySelectorAll('#battle-run').length,
+    pokeballs: state.inventory.pokeballs
+  };
+});
+if (!trainerStart.active || trainerStart.mode !== 'trainer') {
+  throw new Error(`Trainer battle did not start: ${JSON.stringify(trainerStart)}`);
+}
+if (trainerStart.playerIndex !== 1 || trainerStart.playerCard !== trainerSetup.partnerName) {
+  throw new Error(`Trainer battle must use the player's healthy party member: ${JSON.stringify({ trainerSetup, trainerStart })}`);
+}
+if (trainerStart.enemyCount !== 2 || trainerStart.enemyCountLabel !== '1/2' || trainerStart.playerCount !== '2/2') {
+  throw new Error(`Trainer battle teams were not rendered: ${JSON.stringify(trainerStart)}`);
+}
+if (!trainerStart.rule.includes('使用你的队伍') || trainerStart.catchButtons !== 0 || trainerStart.runButtons !== 0) {
+  throw new Error(`Trainer battle must not expose catch or run: ${JSON.stringify(trainerStart)}`);
+}
+
+await page.evaluate(() => {
+  window.__wordPokemon.state.activeBattle.enemyTeam[0].hp = 1;
+  window.__wordPokemon.save();
+});
+await page.locator('.move-button').first().click();
+await wait(800);
+await answerCurrent();
+await wait(2800);
+const afterEnemyOne = await page.evaluate(() => ({
+  enemyIndex: window.__wordPokemon.state.activeBattle?.enemyIndex ?? null,
+  enemyCard: document.querySelector('#enemy-card .battle-name')?.textContent ?? '',
+  enemyCount: document.querySelector('#enemy-card .battle-count')?.textContent ?? '',
+  resultOpen: Boolean(document.querySelector('.battle-result-panel'))
+}));
+if (afterEnemyOne.enemyIndex !== 1 || afterEnemyOne.enemyCard !== '波波' || afterEnemyOne.enemyCount !== '2/2' || afterEnemyOne.resultOpen) {
+  throw new Error(`Trainer's second Pokemon did not enter: ${JSON.stringify(afterEnemyOne)}`);
+}
+
+await page.evaluate(() => {
+  window.__wordPokemon.state.activeBattle.enemyTeam[1].hp = 1;
+  window.__wordPokemon.save();
+});
+await page.locator('.move-button').first().click();
+await wait(800);
+await answerCurrent();
+await wait(2600);
+const trainerWin = await page.evaluate(() => {
+  const state = window.__wordPokemon.state;
+  return {
+    title: document.querySelector('.battle-result-panel h2')?.textContent ?? '',
+    flag: Boolean(state.flags.smokeTrainerDefeated),
+    activeBattle: state.activeBattle,
+    pokeballs: state.inventory.pokeballs
+  };
+});
+if (!trainerWin.title.includes('胜利') || !trainerWin.flag || trainerWin.activeBattle !== null || trainerWin.pokeballs !== 2) {
+  throw new Error(`Trainer battle win flow failed: ${JSON.stringify(trainerWin)}`);
+}
+
 for (const character of ['misty', 'may', 'brendan']) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await wait(1500);
@@ -421,5 +614,5 @@ for (const character of ['misty', 'may', 'brendan']) {
 }
 
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, save/continue');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, save/continue');
 await browser.close();

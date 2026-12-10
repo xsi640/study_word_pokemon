@@ -70,7 +70,9 @@ export class BattleScene extends Phaser.Scene {
       enemy: this.enemy,
       mode: this.snapshot.mode,
       enemyIndex: this.snapshot.enemyIndex,
-      enemyTotal: this.snapshot.enemyTeam.length
+      enemyTotal: this.snapshot.enemyTeam.length,
+      playerIndex: this.snapshot.playerIndex,
+      playerTotal: state.party.length
     });
     this.animateEntrance();
     this.cameras.main.fadeIn(240, 17, 21, 43);
@@ -225,15 +227,25 @@ export class BattleScene extends Phaser.Scene {
     }
     this.busy = false;
     ui.showBattleCommand();
-    ui.updateBattleCards(this.player, this.enemy, this.snapshot.enemyIndex, this.snapshot.enemyTeam.length);
+    ui.updateBattleCards(
+      this.player,
+      this.enemy,
+      this.snapshot.enemyIndex,
+      this.snapshot.enemyTeam.length,
+      this.snapshot.playerIndex,
+      state.party.length
+    );
     ui.updateBattleHP(this.player, this.enemy);
-    ui.showBattleMessage('选择招式。正确填写单词，招式才会命中！');
+    const wildBattle = this.snapshot.mode === 'wild';
+    ui.showBattleMessage(wildBattle
+      ? '野外交战：先削弱对手，再投出精灵球；普通攻击无法收服。'
+      : '训练家对战：你的队伍已经出战，击败对方全部宝可梦才能获胜。');
     ui.showMoves(this.player, {
       onMove: (move) => void this.useMove(move),
       onCatch: () => void this.tryCatch(),
       onBag: () => void this.usePotion(),
       onRun: () => void this.tryRun()
-    }, { catchable: this.snapshot.mode === 'wild' });
+    }, { catchable: wildBattle, pokeballs: state.inventory.pokeballs });
   }
 
   private wordPool(): string[] {
@@ -381,14 +393,21 @@ export class BattleScene extends Phaser.Scene {
       this.tweens.add({ targets: this.enemySprite, y: 220, alpha: 1, duration: 380, ease: 'Back.out' });
       this.tweens.add({ targets: this.enemySprite, y: '+=8', duration: 1200, delay: 380, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       ui.showBattleBanner('对手派出宝可梦', SPECIES[this.enemy.speciesId].name);
-      ui.updateBattleCards(this.player, this.enemy, this.snapshot.enemyIndex, this.snapshot.enemyTeam.length);
+      ui.updateBattleCards(
+        this.player,
+        this.enemy,
+        this.snapshot.enemyIndex,
+        this.snapshot.enemyTeam.length,
+        this.snapshot.playerIndex,
+        state.party.length
+      );
       saveNow();
       await delay(900);
       return true;
     }
     if (this.snapshot.mode === 'wild') {
       this.finishWin(
-        '野生宝可梦逃走了',
+        '无法收服',
         `${SPECIES[this.enemy.speciesId].name} 逃走了。普通攻击无法收服它；请先购买精灵球，并在战斗中选择“球 收服”。`,
         false
       );
@@ -417,14 +436,25 @@ export class BattleScene extends Phaser.Scene {
     this.tweens.add({ targets: this.playerSprite, y: 410, alpha: 1, duration: 380, ease: 'Back.out' });
     this.tweens.add({ targets: this.playerSprite, y: '+=6', duration: 1100, delay: 380, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     ui.showBattleBanner('派出下一位伙伴', SPECIES[this.player.speciesId].name);
-    ui.updateBattleCards(this.player, this.enemy, this.snapshot.enemyIndex, this.snapshot.enemyTeam.length);
+    ui.updateBattleCards(
+      this.player,
+      this.enemy,
+      this.snapshot.enemyIndex,
+      this.snapshot.enemyTeam.length,
+      this.snapshot.playerIndex,
+      state.party.length
+    );
     saveNow();
     await delay(900);
     return true;
   }
 
   private async tryCatch(): Promise<void> {
-    if (this.busy || this.ended || this.snapshot.mode !== 'wild') return;
+    if (this.busy || this.ended) return;
+    if (this.snapshot.mode !== 'wild') {
+      ui.showBattleMessage('只有野生宝可梦可以收服；训练家对战中必须使用自己的队伍。');
+      return;
+    }
     if (this.snapshot.catch) return;
     if (state.inventory.pokeballs <= 0) {
       ui.showToast('没有精灵球了，去友好商店买一些吧', 'warn');
@@ -501,7 +531,9 @@ export class BattleScene extends Phaser.Scene {
     if (progress.outcome === undefined) {
       const hpBonus = 1 - Math.max(0, this.enemy.hp / this.enemy.maxHp) * 0.22;
       const baseChance = progress.correctCount === 3 ? 1 : progress.correctCount === 2 ? 0.74 : progress.correctCount === 1 ? 0.4 : 0.12;
-      progress.chance = Math.min(1, baseChance * hpBonus);
+      progress.chance = progress.correctCount === progress.totalQuestions
+        ? 1
+        : Math.min(1, baseChance * hpBonus);
       progress.outcome = Math.random() < progress.chance ? 'caught' : 'escaped';
       saveNow();
     }
@@ -610,6 +642,10 @@ export class BattleScene extends Phaser.Scene {
 
   private async tryRun(): Promise<void> {
     if (this.busy || this.ended) return;
+    if (this.snapshot.mode !== 'wild') {
+      ui.showBattleMessage('训练家对战中不能逃跑，必须用你的队伍战斗到底。');
+      return;
+    }
     this.busy = true;
     ui.hideBattleCommand();
     ui.showBattleMessage('正在逃跑……');

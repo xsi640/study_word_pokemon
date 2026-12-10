@@ -41,6 +41,8 @@ interface BattleView {
   mode: string;
   enemyIndex?: number;
   enemyTotal?: number;
+  playerIndex?: number;
+  playerTotal?: number;
 }
 
 const speciesOf = (pokemon: PokemonInstance) => SPECIES[pokemon.speciesId];
@@ -697,27 +699,50 @@ export class UIManager {
     this.hideHUD();
     this.hideWorldControls();
     this.battleUi.classList.remove('hidden');
+    this.battleUi.dataset.battleMode = view.mode;
+    const rule = view.mode === 'wild'
+      ? '野外交战 · 先削弱对手，再投出精灵球收服'
+      : view.mode === 'gym'
+        ? '道馆战 · 使用你的队伍，击败馆主全部宝可梦'
+        : view.mode === 'rocket'
+          ? '火箭队战 · 使用你的队伍，击退对手'
+          : '训练家对战 · 使用你的队伍，击败对方全部宝可梦';
     this.battleUi.innerHTML = `
       <div class="battle-speedlines"></div>
       <div class="battle-banner" id="battle-banner">
         <span class="battle-banner-kicker">${escapeHtml(view.title)}</span>
-        <b>单词对战！</b>
+        <b>${view.mode === 'wild' ? '精灵球收服！' : '队伍对战！'}</b>
       </div>
       <div class="battle-cards">
         <div class="battle-card enemy-card" id="enemy-card"></div>
         <div class="battle-card player-card" id="player-card"></div>
       </div>
       <div class="battle-command" id="battle-command">
+        <div class="battle-rule" id="battle-rule">${escapeHtml(rule)}</div>
         <div class="battle-message" id="battle-message">选择招式，正确填写单词才能命中。</div>
         <div class="move-grid" id="move-grid"></div>
         <div class="battle-actions" id="battle-actions"></div>
       </div>
     `;
-    this.updateBattleCards(view.player, view.enemy, view.enemyIndex, view.enemyTotal);
-    this.showBattleBanner(view.title, '单词对战！');
+    this.updateBattleCards(
+      view.player,
+      view.enemy,
+      view.enemyIndex,
+      view.enemyTotal,
+      view.playerIndex,
+      view.playerTotal
+    );
+    this.showBattleBanner(view.title, view.mode === 'wild' ? '精灵球收服！' : '队伍对战！');
   }
 
-  updateBattleCards(player: PokemonInstance, enemy: PokemonInstance, enemyIndex = 0, enemyTotal = 1): void {
+  updateBattleCards(
+    player: PokemonInstance,
+    enemy: PokemonInstance,
+    enemyIndex = 0,
+    enemyTotal = 1,
+    playerIndex = 0,
+    playerTotal = 1
+  ): void {
     const playerSpecies = speciesOf(player);
     const enemySpecies = speciesOf(enemy);
     const enemyCard = document.getElementById('enemy-card');
@@ -741,6 +766,7 @@ export class UIManager {
         <div class="battle-name-row">
           <span class="battle-name">${playerSpecies.name}</span>
           <span class="battle-level">Lv.${player.level}</span>
+          ${playerTotal > 1 ? `<span class="battle-count">${playerIndex + 1}/${playerTotal}</span>` : ''}
         </div>
         <div class="battle-type-row">
           <span class="type-pill" style="--type-color:${TYPE_COLORS[playerSpecies.type]}">${TYPE_LABELS[playerSpecies.type]}</span>
@@ -775,7 +801,11 @@ export class UIManager {
     if (message) message.textContent = text;
   }
 
-  showMoves(player: PokemonInstance, handlers: BattleHandlers, options: { catchable: boolean }): void {
+  showMoves(
+    player: PokemonInstance,
+    handlers: BattleHandlers,
+    options: { catchable: boolean; pokeballs: number }
+  ): void {
     const moveGrid = document.getElementById('move-grid');
     const actions = document.getElementById('battle-actions');
     if (moveGrid) {
@@ -794,12 +824,15 @@ export class UIManager {
       });
     }
     if (actions) {
+      const hasPokeballs = options.pokeballs > 0;
       actions.innerHTML = `
-        ${options.catchable ? `<button class="battle-action catch" id="battle-catch">球 收服 ×${state.inventory.pokeballs}</button>` : ''}
+        ${options.catchable ? `<button class="battle-action catch" id="battle-catch" type="button" ${hasPokeballs ? '' : 'disabled aria-disabled="true"'} title="${hasPokeballs ? '投出精灵球收服野生宝可梦' : '没有精灵球，请先去友好商店购买'}">球 ${hasPokeballs ? `收服 ×${options.pokeballs}` : '精灵球不足'}</button>` : ''}
         <button class="battle-action" id="battle-bag">药 背包</button>
         ${options.catchable ? '<button class="battle-action" id="battle-run">逃 逃跑</button>' : ''}
       `;
-      document.getElementById('battle-catch')?.addEventListener('click', handlers.onCatch);
+      if (hasPokeballs) {
+        document.getElementById('battle-catch')?.addEventListener('click', handlers.onCatch);
+      }
       document.getElementById('battle-bag')?.addEventListener('click', handlers.onBag);
       document.getElementById('battle-run')?.addEventListener('click', handlers.onRun);
     }

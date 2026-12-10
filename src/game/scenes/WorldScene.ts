@@ -27,6 +27,7 @@ import type {
 } from '../types';
 
 const TILE = 48;
+const WALK_STEP_MS = 150;
 const BLOCKED = new Set(['T', 'w', 'B', 'W', 'R', '#', 'S']);
 const COLLIDE_PROPS = new Set(['sign', 'rock', 'cave']);
 const HERO_SHEET: Record<PlayerCharacter, string> = {
@@ -107,7 +108,6 @@ export class WorldScene extends Phaser.Scene {
   private moving = false;
   private transitioning = false;
   private facing: 'up' | 'down' | 'left' | 'right' = 'down';
-  private lastMoveAt = 0;
   private focusedNpc: NpcDefinition | null = null;
   private mapNameEl: Phaser.GameObjects.Text | null = null;
   private heroSheet = 'hero_red';
@@ -219,6 +219,23 @@ export class WorldScene extends Phaser.Scene {
       event.preventDefault();
       ui.showDex();
     });
+  }
+
+  private heldDirection(): { dx: number; dy: number } | null {
+    if (this.cursors.left.isDown || this.wasd.A.isDown) return { dx: -1, dy: 0 };
+    if (this.cursors.right.isDown || this.wasd.D.isDown) return { dx: 1, dy: 0 };
+    if (this.cursors.up.isDown || this.wasd.W.isDown) return { dx: 0, dy: -1 };
+    if (this.cursors.down.isDown || this.wasd.S.isDown) return { dx: 0, dy: 1 };
+    return null;
+  }
+
+  private continueWalkingIfHeld(): void {
+    const direction = this.heldDirection();
+    if (!direction) {
+      this.playHeroFacing(false);
+      return;
+    }
+    void this.tryMove(direction.dx, direction.dy);
   }
 
   private tileAt(x: number, y: number): string {
@@ -924,7 +941,7 @@ export class WorldScene extends Phaser.Scene {
     this.player.setFlipX(this.facing === 'right');
   }
 
-  private movePlayerToTile(x: number, y: number, duration = 128): Promise<void> {
+  private movePlayerToTile(x: number, y: number, duration = WALK_STEP_MS): Promise<void> {
     return new Promise((resolve) => {
       const targetX = x * TILE + TILE / 2;
       const targetY = y * TILE + TILE / 2;
@@ -933,7 +950,7 @@ export class WorldScene extends Phaser.Scene {
         x: targetX,
         y: targetY + 15,
         duration,
-        ease: 'Sine.out',
+        ease: 'Linear',
         onUpdate: () => this.playerShadow.setDepth(this.playerShadow.y - 1)
       });
       this.tweens.add({
@@ -941,7 +958,7 @@ export class WorldScene extends Phaser.Scene {
         x: targetX,
         y: targetY,
         duration,
-        ease: 'Sine.out',
+        ease: 'Linear',
         onUpdate: () => this.player.setDepth(this.player.y),
         onComplete: () => resolve()
       });
@@ -954,17 +971,8 @@ export class WorldScene extends Phaser.Scene {
     this.updateNpcLabels();
     this.updateWorldInteractLabel();
     if (this.transitioning || this.moving || ui.isDialogueOpen || ui.isModalOpen || ui.isQuestionOpen) return;
-    if (time - this.lastMoveAt < 145) return;
-    let dx = 0;
-    let dy = 0;
-    if (this.cursors.left.isDown || this.wasd.A.isDown) dx = -1;
-    else if (this.cursors.right.isDown || this.wasd.D.isDown) dx = 1;
-    else if (this.cursors.up.isDown || this.wasd.W.isDown) dy = -1;
-    else if (this.cursors.down.isDown || this.wasd.S.isDown) dy = 1;
-    if (dx !== 0 || dy !== 0) {
-      this.lastMoveAt = time;
-      void this.tryMove(dx, dy);
-    }
+    const direction = this.heldDirection();
+    if (direction) void this.tryMove(direction.dx, direction.dy);
   }
 
   private async tryMove(dx: number, dy: number): Promise<void> {
@@ -974,7 +982,6 @@ export class WorldScene extends Phaser.Scene {
     state.facing = this.facing;
     if (dx < 0) this.player.setFlipX(true);
     if (dx > 0) this.player.setFlipX(false);
-    this.playHeroFacing(true);
 
     const targetX = state.playerX + dx;
     const targetY = state.playerY + dy;
@@ -995,10 +1002,10 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    this.playHeroFacing(true);
     state.playerX = targetX;
     state.playerY = targetY;
     await this.movePlayerToTile(targetX, targetY);
-    this.playHeroFacing(false);
     state.totalSteps += 1;
     const tile = this.tileAt(targetX, targetY);
     const wasGrass = tile === 'G';
@@ -1007,6 +1014,7 @@ export class WorldScene extends Phaser.Scene {
 
     if (portal) {
       this.moving = false;
+      this.playHeroFacing(false);
       this.transitioning = true;
       this.goToMap(portal);
       return;
@@ -1021,12 +1029,14 @@ export class WorldScene extends Phaser.Scene {
     this.refreshHud();
 
     if (wasGrass && state.trailProgress >= 12) {
+      this.playHeroFacing(false);
       state.trailProgress = 0;
       saveNow();
       this.refreshHud();
       await this.showTrailChallenge();
       return;
     }
+    this.continueWalkingIfHeld();
   }
 
   private updateGrassVisuals(time: number): void {
