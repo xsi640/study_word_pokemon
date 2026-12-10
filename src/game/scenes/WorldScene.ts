@@ -4,7 +4,6 @@ import { SPECIES, TYPE_COLORS } from '../data/species';
 import { ALL_WORDS } from '../data/vocabulary';
 import { makeQuestion } from '../core/quiz-engine';
 import {
-  addToParty,
   allFainted,
   getFirstHealthyIndex,
   goToCenter,
@@ -60,29 +59,55 @@ const TRAINER_SPRITE: Record<string, string> = {
   mom: 'trainer_mom-johto'
 };
 
-const weightedPick = (entries: EncounterTableEntry[]) => {
-  const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
-  let roll = Math.random() * total;
-  for (const entry of entries) {
-    roll -= entry.weight;
-    if (roll <= 0) return entry;
-  }
-  return entries[entries.length - 1];
-};
+export interface WildSpawn {
+  id: string;
+  x: number;
+  y: number;
+  entry: EncounterTableEntry;
+  level: number;
+  sprite?: Phaser.GameObjects.Sprite;
+  label?: Phaser.GameObjects.Text;
+  shadow?: Phaser.GameObjects.Ellipse;
+}
+
+interface GrassBlade {
+  front: boolean;
+  x: number;
+  y: number;
+  height: number;
+  width: number;
+  lean: number;
+  shade: number;
+  sway: number;
+}
+
+interface GrassTileVisual {
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  back: Phaser.GameObjects.Graphics;
+  front: Phaser.GameObjects.Graphics;
+  blades: GrassBlade[];
+  bendX: number;
+  bendY: number;
+  impactUntil: number;
+  phase: number;
+  lastDrawnAt: number;
+}
 
 export class WorldScene extends Phaser.Scene {
   private map!: WorldMapDefinition;
   private player!: Phaser.GameObjects.Sprite;
   private playerShadow!: Phaser.GameObjects.Ellipse;
   private npcSprites = new Map<string, Phaser.GameObjects.Sprite>();
+  wildSpawns: WildSpawn[] = [];
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: Record<'W' | 'A' | 'S' | 'D', Phaser.Input.Keyboard.Key>;
   private moving = false;
   private transitioning = false;
   private facing: 'up' | 'down' | 'left' | 'right' = 'down';
   private lastMoveAt = 0;
-  private grassSteps = 0;
-  private encounterLock = false;
   private focusedNpc: NpcDefinition | null = null;
   private mapNameEl: Phaser.GameObjects.Text | null = null;
   private heroSheet = 'hero_red';
@@ -93,6 +118,15 @@ export class WorldScene extends Phaser.Scene {
     belowY: number;
     span: number;
   }> = [];
+  private npcLabels: Array<{
+    text: Phaser.GameObjects.Text;
+    worldX: number;
+    aboveY: number;
+    belowY: number;
+    span: number;
+  }> = [];
+  private grassTiles: GrassTileVisual[] = [];
+  private grassTileByKey = new Map<string, GrassTileVisual>();
 
   constructor() {
     super('WorldScene');
@@ -103,8 +137,12 @@ export class WorldScene extends Phaser.Scene {
     this.transitioning = false;
     this.facing = state.facing;
     this.heroSheet = HERO_SHEET[state.playerCharacter] ?? HERO_SHEET.red;
-    this.encounterLock = false;
+    this.wildSpawns.length = 0;
     this.npcSprites.clear();
+    this.buildingPlates.length = 0;
+    this.npcLabels.length = 0;
+    this.grassTiles.length = 0;
+    this.grassTileByKey.clear();
     this.map = MAPS[state.currentMap];
     if (!this.map) {
       state.currentMap = 'pallet';
@@ -122,6 +160,7 @@ export class WorldScene extends Phaser.Scene {
     this.drawBuildings();
     this.drawProps();
     this.createNpcs();
+    this.createWildSpawns();
     this.createPlayer();
     this.setupCamera();
     this.setupInput();
@@ -198,10 +237,15 @@ export class WorldScene extends Phaser.Scene {
     return this.map.portals.find((portal) => portal.x === x && portal.y === y);
   }
 
+  private wildSpawnAt(x: number, y: number): WildSpawn | undefined {
+    return this.wildSpawns.find((spawn) => spawn.x === x && spawn.y === y);
+  }
+
   private isWalkable(x: number, y: number): boolean {
     if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return false;
     if (BLOCKED.has(this.tileAt(x, y))) return false;
     if (this.npcAt(x, y)) return false;
+    if (this.wildSpawnAt(x, y)) return false;
     const prop = this.propAt(x, y);
     if (prop && COLLIDE_PROPS.has(prop.kind)) return false;
     return true;
@@ -313,7 +357,6 @@ export class WorldScene extends Phaser.Scene {
     const waterKeys = ['world_water', 'world_water_b', 'world_water_c', 'world_water_d'];
     const pathKeys = ['world_path', 'world_path_b'];
     const treeKeys = ['world_tree', 'world_tree_c'];
-    const tallgrassKeys = ['world_tallgrass', 'world_tallgrass_b', 'world_tallgrass_c', 'world_tallgrass_d'];
 
     for (let y = 0; y < this.map.height; y += 1) {
       for (let x = 0; x < this.map.width; x += 1) {
@@ -334,9 +377,6 @@ export class WorldScene extends Phaser.Scene {
         } else if (tile === 'T' || tile === '#') {
           key = this.pickTile(x, y, treeKeys);
           depth = py + 20;
-        } else if (tile === 'G') {
-          key = this.pickTile(x, y, tallgrassKeys);
-          depth = py + 4;
         } else if (tile === 'p' || tile === 'D') {
           key = this.pickTile(x, y, pathKeys);
         }
@@ -349,6 +389,8 @@ export class WorldScene extends Phaser.Scene {
 
         if (tile === 'w') {
           this.drawWaterEdge(shore, x, y, px, py);
+        } else if (tile === 'G' && this.map.id !== 'cave') {
+          this.createGrassTilePatch(x, y, px, py, hash);
         } else if ((tile === 'T' || tile === '#') && !this.isTreeAt(x, y + 1)) {
           shades.fillStyle(0x12301c, 0.16);
           shades.fillEllipse(px, py + TILE * 0.38, TILE * 0.9, 14);
@@ -360,6 +402,82 @@ export class WorldScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  private createGrassTilePatch(x: number, y: number, px: number, py: number, hash: number): void {
+    let seed = (hash ^ 0x9e3779b9) >>> 0;
+    const random = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const blades: GrassBlade[] = [];
+    for (let index = 0; index < 14; index += 1) {
+      const front = index >= 7;
+      blades.push({
+        front,
+        x: -23 + random() * 46,
+        y: front ? -2 + random() * 23 : -19 + random() * 25,
+        height: 12 + random() * 16,
+        width: 2 + Math.floor(random() * 2),
+        lean: -4 + random() * 8,
+        shade: Math.floor(random() * 4),
+        sway: random() * Math.PI * 2
+      });
+    }
+    const tile: GrassTileVisual = {
+      x,
+      y,
+      px,
+      py,
+      back: this.add.graphics().setDepth(py - 2),
+      front: this.add.graphics().setDepth(py + 12),
+      blades,
+      bendX: 0,
+      bendY: 0,
+      impactUntil: 0,
+      phase: random() * Math.PI * 2,
+      lastDrawnAt: -1000
+    };
+    this.grassTiles.push(tile);
+    this.grassTileByKey.set(`${x},${y}`, tile);
+    this.drawGrassTile(tile, this.time.now);
+  }
+
+  private drawGrassTile(tile: GrassTileVisual, time: number): void {
+    const shades = [0x2f7429, 0x389030, 0x4ca44e, 0x70c8a0];
+    const impact = Phaser.Math.Clamp((tile.impactUntil - time) / 420, 0, 1);
+    const playerInTile = state.playerX === tile.x && state.playerY === tile.y;
+    tile.back.clear();
+    tile.front.clear();
+
+    tile.blades.forEach((blade) => {
+      const graphics = blade.front ? tile.front : tile.back;
+      const ease = Math.pow(impact, 1.5) * (0.55 + blade.height / 42);
+      const idle = Math.sin(time * 0.0022 + tile.phase + blade.sway) * (playerInTile ? 1.4 : 0.55);
+      const bendX = tile.bendX * ease + idle;
+      const bendY = tile.bendY * ease;
+      const baseX = tile.px + blade.x;
+      const baseY = tile.py + blade.y;
+      const midX = baseX + blade.lean * 0.45 + bendX * 0.38;
+      const midY = baseY - blade.height * 0.56 + bendY * 0.35;
+      const tipX = baseX + blade.lean + bendX;
+      const tipY = baseY - blade.height + bendY;
+      const color = shades[blade.shade];
+
+      graphics.lineStyle(blade.width + 1, 0x246624, 0.26);
+      graphics.beginPath();
+      graphics.moveTo(baseX, baseY);
+      graphics.lineTo(midX, midY);
+      graphics.lineTo(tipX, tipY);
+      graphics.strokePath();
+      graphics.lineStyle(blade.width, color, 1);
+      graphics.beginPath();
+      graphics.moveTo(baseX, baseY);
+      graphics.lineTo(midX, midY);
+      graphics.lineTo(tipX, tipY);
+      graphics.strokePath();
+    });
+    tile.lastDrawnAt = time;
   }
 
   private drawTile(g: Phaser.GameObjects.Graphics, x: number, y: number, tile: string): void {
@@ -560,6 +678,25 @@ export class WorldScene extends Phaser.Scene {
     });
   }
 
+  private updateNpcLabels(): void {
+    const cam = this.cameras.main;
+    const top = 84;
+    const bottom = cam.height - 96;
+    this.npcLabels.forEach(({ text, worldX, aboveY, belowY, span }) => {
+      const screenX = worldX - cam.scrollX;
+      const aboveScreenY = aboveY - cam.scrollY;
+      const belowScreenY = belowY - cam.scrollY;
+      const anchorY = aboveScreenY >= top ? aboveScreenY : belowScreenY;
+      const visible = screenX > -span - 80 && screenX < cam.width + span + 80 && anchorY > -160 && anchorY < cam.height + 160;
+      text.setVisible(visible);
+      if (!visible) return;
+      text.setPosition(
+        Phaser.Math.Clamp(screenX, 50, cam.width - 50),
+        Phaser.Math.Clamp(anchorY, top, bottom)
+      );
+    });
+  }
+
   private drawProps(): void {
     this.map.props.forEach((prop) => {
       const px = prop.x * TILE + TILE / 2;
@@ -628,7 +765,7 @@ export class WorldScene extends Phaser.Scene {
       sprite.setData('shadow', shadow);
       this.npcSprites.set(npc.id, sprite);
       const isDone = npc.setFlag ? hasFlag(npc.setFlag) : false;
-      const label = this.add.text(px, py - 68, isDone ? npc.name : `${npc.name}${npc.action === 'trainer' || npc.action === 'rocket' || npc.action === 'brock' ? ' !' : ''}`, {
+      const label = this.add.text(0, 0, isDone ? npc.name : `${npc.name}${npc.action === 'trainer' || npc.action === 'rocket' || npc.action === 'brock' ? ' !' : ''}`, {
         fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
         fontSize: '11px',
         color: '#171522',
@@ -636,8 +773,15 @@ export class WorldScene extends Phaser.Scene {
         padding: { x: 4, y: 2 },
         stroke: '#fff4da',
         strokeThickness: 1
-      }).setOrigin(0.5).setDepth(py + 1);
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(2000);
       label.setAlpha(0.92);
+      this.npcLabels.push({
+        text: label,
+        worldX: px,
+        aboveY: py - 68,
+        belowY: py + 38,
+        span: Math.max(48, label.width / 2 + 16)
+      });
       sprite.setInteractive({ useHandCursor: true });
       sprite.on('pointerdown', () => {
         if (this.transitioning) return;
@@ -650,6 +794,105 @@ export class WorldScene extends Phaser.Scene {
         }
       });
     });
+  }
+
+  private createWildSpawns(): void {
+    this.wildSpawns.length = 0;
+    if (this.map.encounters.length === 0) return;
+    const available = this.map.encounters.filter((entry) => !entry.requireFlag || hasFlag(entry.requireFlag));
+    if (available.length === 0) return;
+
+    const candidates: Array<{ x: number; y: number }> = [];
+    for (let y = 0; y < this.map.height; y += 1) {
+      for (let x = 0; x < this.map.width; x += 1) {
+        const tile = this.tileAt(x, y);
+        if (tile !== 'G' && tile !== 'c') continue;
+        if (!this.isWalkable(x, y) || this.portalAt(x, y)) continue;
+        if (x === state.playerX && y === state.playerY) continue;
+        candidates.push({ x, y });
+      }
+    }
+    candidates.sort((a, b) => {
+      const hashA = this.tileHash(a.x, a.y, 0x51);
+      const hashB = this.tileHash(b.x, b.y, 0x51);
+      return hashA - hashB || a.y - b.y || a.x - b.x;
+    });
+
+    const limit = 2 + (this.tileHash(this.map.width, this.map.height, 0x9e37) % 2);
+    const selected: Array<{ x: number; y: number }> = [];
+    for (const minDistance of [3, 2]) {
+      for (const candidate of candidates) {
+        if (selected.length >= limit) break;
+        if (selected.some((other) => Math.abs(other.x - candidate.x) + Math.abs(other.y - candidate.y) < minDistance)) continue;
+        const id = `wild-${this.map.id}-${candidate.x}-${candidate.y}`;
+        if (hasFlag(id)) continue;
+        const entry = this.pickWildEntry(available, candidate.x, candidate.y);
+        const levelSpan = Math.max(0, entry.maxLevel - entry.minLevel);
+        const level = entry.minLevel + (levelSpan > 0 ? this.tileHash(candidate.x, candidate.y, 0x93) % (levelSpan + 1) : 0);
+        const spawn: WildSpawn = { id, x: candidate.x, y: candidate.y, entry, level };
+        this.createWildSprite(spawn);
+        selected.push(candidate);
+        this.wildSpawns.push(spawn);
+      }
+    }
+  }
+
+  private pickWildEntry(entries: EncounterTableEntry[], x: number, y: number): EncounterTableEntry {
+    const total = entries.reduce((sum, entry) => sum + Math.max(0, entry.weight), 0);
+    if (total <= 0) return entries[0];
+    let roll = this.tileHash(x, y, 0x7f4a) % total;
+    for (const entry of entries) {
+      roll -= Math.max(0, entry.weight);
+      if (roll < 0) return entry;
+    }
+    return entries[entries.length - 1];
+  }
+
+  private createWildSprite(spawn: WildSpawn): void {
+    const px = spawn.x * TILE + TILE / 2;
+    const py = spawn.y * TILE + TILE / 2;
+    const species = SPECIES[spawn.entry.speciesId];
+    const shadow = this.add.ellipse(px, py + 14, 26, 9, 0x171522, 0.2).setDepth(py - 1);
+    const label = this.add.text(0, 0, `Lv.${spawn.level} ${species.name}`, {
+      fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+      fontSize: '11px',
+      color: '#173f27',
+      backgroundColor: 'rgba(255, 244, 218, 0.88)',
+      padding: { x: 4, y: 2 },
+      stroke: '#fff4da',
+      strokeThickness: 1
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(2001);
+    label.setAlpha(0.95);
+    this.npcLabels.push({
+      text: label,
+      worldX: px,
+      aboveY: py - 46,
+      belowY: py + 36,
+      span: Math.max(58, label.width / 2 + 18)
+    });
+
+    const sprite = this.add.sprite(px, py, spawn.entry.speciesId, 0)
+      .setOrigin(0.5, 0.9)
+      .setScale(0.11)
+      .setDepth(py);
+    sprite.setInteractive({ useHandCursor: true });
+    this.tweens.add({
+      targets: sprite,
+      y: py - 4,
+      duration: 700 + (this.tileHash(spawn.x, spawn.y, 0x2b) % 400),
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.inOut'
+    });
+    sprite.on('pointerdown', () => {
+      if (this.transitioning || this.moving || ui.isDialogueOpen || ui.isModalOpen || ui.isQuestionOpen) return;
+      const distance = Math.abs(state.playerX - spawn.x) + Math.abs(state.playerY - spawn.y);
+      if (distance <= 1) void this.startWildEncounter(spawn);
+      else ui.showToast('走近一点再互动');
+    });
+    spawn.sprite = sprite;
+    spawn.label = label;
+    spawn.shadow = shadow;
   }
 
   private createPlayer(): void {
@@ -706,7 +949,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   update(time: number): void {
+    this.updateGrassVisuals(time);
     this.updateBuildingPlates();
+    this.updateNpcLabels();
+    this.updateWorldInteractLabel();
     if (this.transitioning || this.moving || ui.isDialogueOpen || ui.isModalOpen || ui.isQuestionOpen) return;
     if (time - this.lastMoveAt < 145) return;
     let dx = 0;
@@ -739,7 +985,10 @@ export class WorldScene extends Phaser.Scene {
       this.playHeroFacing(false);
       return;
     }
-    if (portal?.requireFlag && !hasFlag(portal.requireFlag)) {
+    if (
+      (portal?.requireFlag && !hasFlag(portal.requireFlag)) ||
+      portal?.requireFlags?.some((flag) => !hasFlag(flag))
+    ) {
       this.moving = false;
       this.playHeroFacing(false);
       await ui.showDialogue([portal.blockedMessage ?? '这条路现在过不去。']);
@@ -751,7 +1000,9 @@ export class WorldScene extends Phaser.Scene {
     await this.movePlayerToTile(targetX, targetY);
     this.playHeroFacing(false);
     state.totalSteps += 1;
-    state.trailProgress += 1;
+    const tile = this.tileAt(targetX, targetY);
+    const wasGrass = tile === 'G';
+    if (wasGrass) state.trailProgress += 1;
     saveNow();
 
     if (portal) {
@@ -761,63 +1012,171 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
-    const tile = this.tileAt(targetX, targetY);
-    const wasGrass = tile === 'G';
     if (wasGrass) {
-      this.grassSteps += 1;
-      this.rustleGrass(targetX, targetY);
+      this.rustleGrass(targetX, targetY, dx, dy);
+      this.pressGrassStep(targetX, targetY, dx, dy);
     }
 
     this.moving = false;
     this.refreshHud();
 
-    if (state.trailProgress >= 15) {
+    if (wasGrass && state.trailProgress >= 12) {
       state.trailProgress = 0;
       saveNow();
       this.refreshHud();
       await this.showTrailChallenge();
       return;
     }
+  }
 
-    if (
-      wasGrass &&
-      this.grassSteps >= 3 &&
-      !this.encounterLock &&
-      Math.random() < this.map.encounterChance
-    ) {
-      await this.startWildEncounter();
+  private updateGrassVisuals(time: number): void {
+    if (!this.map || this.grassTiles.length === 0) return;
+    for (const tile of this.grassTiles) {
+      const distance = Math.abs(tile.x - state.playerX) + Math.abs(tile.y - state.playerY);
+      const active = time < tile.impactUntil;
+      const near = distance <= 2;
+      const interval = active ? 38 : near ? 68 : 220;
+      if (time - tile.lastDrawnAt < interval) continue;
+      if (!active) {
+        tile.bendX = 0;
+        tile.bendY = 0;
+      }
+      this.drawGrassTile(tile, time);
     }
   }
 
-  private rustleGrass(x: number, y: number): void {
+  private rustleGrass(x: number, y: number, dx: number, dy: number): void {
+    const tile = this.grassTileByKey.get(`${x},${y}`);
+    if (!tile) return;
+    tile.bendX = dx * 7;
+    tile.bendY = dy * 4;
+    tile.impactUntil = this.time.now + 420;
+    this.drawGrassTile(tile, this.time.now);
+    this.spawnGrassCuttings(x, y, dx, dy);
+  }
+
+  private spawnGrassCuttings(x: number, y: number, dx: number, dy: number): void {
     const px = x * TILE + TILE / 2;
     const py = y * TILE + TILE / 2;
-    const rustle = this.add.graphics().setDepth(py + 2);
-    rustle.lineStyle(3, 0x173f27, 1);
-    rustle.lineBetween(px - 15, py + 8, px - 9, py - 2);
-    rustle.lineBetween(px + 10, py + 8, px + 15, py - 2);
-    rustle.lineBetween(px - 2, py + 9, px + 3, py - 4);
-    this.tweens.add({ targets: rustle, alpha: 0, y: py - 10, duration: 300, onComplete: () => rustle.destroy() });
+    const colors = [0x389030, 0x4ca44e, 0x70c8a0];
+    const count = Phaser.Math.Between(3, 5);
+    for (let index = 0; index < count; index += 1) {
+      const size = Phaser.Math.Between(2, 4);
+      const shard = this.add.rectangle(
+        px + Phaser.Math.Between(-16, 16),
+        py + Phaser.Math.Between(2, 15),
+        size,
+        Phaser.Math.Between(4, 8),
+        Phaser.Utils.Array.GetRandom(colors)
+      ).setDepth(py + 26).setAngle(Phaser.Math.Between(-35, 35));
+      this.tweens.add({
+        targets: shard,
+        x: shard.x - dx * Phaser.Math.Between(8, 22) + Phaser.Math.Between(-8, 8),
+        y: shard.y - Phaser.Math.Between(10, 24) + dy * 4,
+        angle: shard.angle + Phaser.Math.Between(-90, 90),
+        alpha: 0,
+        scale: 0.55,
+        duration: Phaser.Math.Between(260, 390),
+        ease: 'Cubic.out',
+        onComplete: () => shard.destroy()
+      });
+    }
+  }
+
+  private pressGrassStep(x: number, y: number, dx: number, dy: number): void {
+    const px = x * TILE + TILE / 2;
+    const py = y * TILE + TILE / 2;
+    const print = this.add.graphics().setDepth(py - 2);
+    print.lineStyle(3, 0x2f7429, 0.58);
+    if (dx !== 0) {
+      print.lineBetween(px - dx * 13, py - 5, px - dx * 4, py - 8);
+      print.lineBetween(px - dx * 13, py + 7, px - dx * 4, py + 5);
+    } else {
+      print.lineBetween(px - 7, py - dy * 12, px - 10, py - dy * 4);
+      print.lineBetween(px + 7, py - dy * 12, px + 9, py - dy * 4);
+    }
+    this.tweens.add({
+      targets: print,
+      alpha: 0,
+      delay: 160,
+      duration: 720,
+      onComplete: () => print.destroy()
+    });
   }
 
   private async showTrailChallenge(): Promise<void> {
     const pool = this.map.wordPool.length > 0 ? this.map.wordPool : ALL_WORDS.map((word) => word.id);
     const question = makeQuestion(pool, Math.random() < 0.5 ? 'meaning' : 'context');
-    ui.showToast('单词足迹满了！回答一道复习题', 'normal');
-    const correct = await ui.askQuestion(question, { label: '单词足迹', progress: '奖励挑战' });
+    ui.showToast('草丛足迹满了！回答一道复习题', 'normal');
+    const correct = await ui.askQuestion(question, { label: '单词足迹', progress: '奖励挑战', mode: 'trail' });
     recordAnswer(question.word.id, correct);
     if (correct) {
-      state.coins += 15;
+      const rewardIndex = Math.floor((state.totalSteps - 1) / 12) % 3;
+      let rewardText = '15 金币';
+      if (rewardIndex === 0) {
+        state.coins += 15;
+      } else if (rewardIndex === 1) {
+        state.inventory.potions += 1;
+        rewardText = '1 瓶伤药';
+      } else {
+        state.inventory.pokeballs += 1;
+        rewardText = '1 个精灵球';
+      }
       saveNow();
       this.refreshHud();
-      ui.showToast('答对！获得 15 金币，单词掌握度提升', 'good');
+      ui.showToast(`答对！获得 ${rewardText}，单词掌握度提升`, 'good');
     } else {
       ui.showToast(`记住 ${question.word.word} = ${question.word.meaning}`, 'warn');
     }
   }
 
+  private wildSpawnNearby(): WildSpawn | undefined {
+    const facingOffsets: Record<string, [number, number]> = {
+      up: [0, -1],
+      down: [0, 1],
+      left: [-1, 0],
+      right: [1, 0]
+    };
+    const [facingX, facingY] = facingOffsets[state.facing] ?? [0, 1];
+    return this.wildSpawnAt(state.playerX + facingX, state.playerY + facingY) ??
+      this.wildSpawnAt(state.playerX - 1, state.playerY) ??
+      this.wildSpawnAt(state.playerX + 1, state.playerY) ??
+      this.wildSpawnAt(state.playerX, state.playerY - 1) ??
+      this.wildSpawnAt(state.playerX, state.playerY + 1);
+  }
+
+  private nearbyNpc(): NpcDefinition | undefined {
+    const facingOffsets: Record<string, [number, number]> = {
+      up: [0, -1],
+      down: [0, 1],
+      left: [-1, 0],
+      right: [1, 0]
+    };
+    const [facingX, facingY] = facingOffsets[state.facing] ?? [0, 1];
+    return this.npcAt(state.playerX + facingX, state.playerY + facingY) ??
+      this.npcAt(state.playerX - 1, state.playerY) ??
+      this.npcAt(state.playerX + 1, state.playerY) ??
+      this.npcAt(state.playerX, state.playerY - 1) ??
+      this.npcAt(state.playerX, state.playerY + 1);
+  }
+
+  private updateWorldInteractLabel(): void {
+    ui.setWorldInteractLabel(this.nearbyNpc() ? '对话' : this.wildSpawnNearby() ? '互动' : '调查');
+  }
+
   private async interact(): Promise<void> {
     if (this.transitioning || this.moving || ui.isDialogueOpen || ui.isModalOpen || ui.isQuestionOpen) return;
+    const npc = this.nearbyNpc();
+    if (npc) {
+      this.focusedNpc = npc;
+      await this.interactWithNpc(npc);
+      return;
+    }
+    const wild = this.wildSpawnNearby();
+    if (wild) {
+      await this.startWildEncounter(wild);
+      return;
+    }
     const facingOffsets: Record<string, [number, number]> = {
       up: [0, -1],
       down: [0, 1],
@@ -825,22 +1184,20 @@ export class WorldScene extends Phaser.Scene {
       right: [1, 0]
     };
     const [dx, dy] = facingOffsets[state.facing] ?? [0, 1];
-    let npc = this.npcAt(state.playerX + dx, state.playerY + dy);
-    if (!npc) {
-      npc =
-        this.npcAt(state.playerX - 1, state.playerY) ??
-        this.npcAt(state.playerX + 1, state.playerY) ??
-        this.npcAt(state.playerX, state.playerY - 1) ??
-        this.npcAt(state.playerX, state.playerY + 1);
-    }
     const prop = this.propAt(state.playerX + dx, state.playerY + dy);
-    if (npc) {
-      this.focusedNpc = npc;
-      await this.interactWithNpc(npc);
-      return;
-    }
     if (prop?.text) {
+      const blocked =
+        (prop.requireFlag && !hasFlag(prop.requireFlag)) ||
+        prop.requireFlags?.some((flag) => !hasFlag(flag));
+      if (blocked) {
+        await ui.showDialogue([prop.blockedMessage ?? '现在还不能调查这里。']);
+        return;
+      }
       await ui.showDialogue([prop.text]);
+      if (prop.setFlag && !hasFlag(prop.setFlag)) {
+        setFlag(prop.setFlag);
+        ui.showToast('单词石板的内容已经记录到图鉴！', 'good');
+      }
       return;
     }
     ui.showToast('这里没有可以调查的东西');
@@ -866,7 +1223,8 @@ export class WorldScene extends Phaser.Scene {
           ui.showToast(`你选择了 ${SPECIES[speciesId].name}！`, 'good');
           void ui.showDialogue([
             `大木博士：${SPECIES[speciesId].name} 是你的第一个单词伙伴！`,
-            '大木博士：在草丛里遇到宝可梦时，选择招式和答题吧。',
+            '大木博士：靠近草丛里显眼的野生宝可梦，按 E 或点击互动。',
+            '大木博士：想收服它们，需要先买精灵球，并在战斗中选择“球 收服”。',
             '大木博士：别忘了，答错的单词会进入图鉴的重点复习。'
           ]);
         });
@@ -913,10 +1271,21 @@ export class WorldScene extends Phaser.Scene {
         ], npc.name);
         return;
       }
-      if (!hasFlag('gymTrainer1Defeated') || !hasFlag('gymTrainer2Defeated')) {
+      if (!hasFlag('caveTabletRead')) {
         await ui.showDialogue([
-          '小刚：先战胜我的两位学徒吧。',
-          '小刚：他们就在道馆两侧。'
+          '小刚：你还没有读懂月见山的单词石板。',
+          '小刚：先去洞窟调查石板，再回来挑战我。'
+        ], npc.name);
+        return;
+      }
+      if (
+        !hasFlag('gymTrainer1Defeated') ||
+        !hasFlag('gymTrainer2Defeated') ||
+        !hasFlag('gymTrainer3Defeated')
+      ) {
+        await ui.showDialogue([
+          '小刚：先战胜我的三位学徒吧。',
+          '小刚：一位在左侧，一位在右侧，还有一位在中央检查单词耐力。'
         ], npc.name);
         return;
       }
@@ -1012,30 +1381,24 @@ export class WorldScene extends Phaser.Scene {
     this.time.delayedCall(190, () => this.scene.start('BattleScene'));
   }
 
-  private async startWildEncounter(): Promise<void> {
+  private async startWildEncounter(spawn: WildSpawn): Promise<void> {
     if (!this.ensureBattleReady()) return;
-    const available = this.map.encounters.filter((entry) => !entry.requireFlag || hasFlag(entry.requireFlag));
-    if (available.length === 0) return;
     this.transitioning = true;
     this.moving = false;
-    this.encounterLock = true;
-    this.grassSteps = 0;
-    const entry = weightedPick(available);
-    const level = Phaser.Math.Between(entry.minLevel, entry.maxLevel);
-    const enemy = makePokemon(entry.speciesId, level);
-    markSeen(entry.speciesId);
+    const enemy = makePokemon(spawn.entry.speciesId, spawn.level);
+    markSeen(spawn.entry.speciesId);
     const snapshot: BattleSnapshot = {
-      id: `wild-${entry.speciesId}-${Date.now()}`,
+      id: spawn.id,
       mode: 'wild',
-      title: `野生的 ${SPECIES[entry.speciesId].name} 出现了！`,
+      title: `野生的 ${SPECIES[spawn.entry.speciesId].name} 出现了！`,
       enemyTeam: [enemy],
       enemyIndex: 0,
       playerIndex: getFirstHealthyIndex(),
       turn: 0,
       sourceMap: state.currentMap,
-      flagsOnWin: [],
+      flagsOnWin: [spawn.id],
       rewardCoins: 10,
-      catchableSpeciesId: entry.speciesId,
+      catchableSpeciesId: spawn.entry.speciesId,
       log: []
     };
     state.activeBattle = snapshot;

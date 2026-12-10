@@ -1,6 +1,13 @@
 import Phaser from 'phaser';
 import { SPECIES, TYPE_COLORS, TYPE_LABELS } from '../data/species';
-import { WORDS, WORD_MAP } from '../data/vocabulary';
+import {
+  CURRICULUM_MODULES,
+  CURRICULUM_STAGES,
+  TOTAL_MODULE_COUNT,
+  TOTAL_WORD_COUNT,
+  WORDS,
+  WORD_MAP
+} from '../data/vocabulary';
 import { state, saveNow, healParty } from '../core/game-state';
 import type {
   Inventory,
@@ -10,7 +17,7 @@ import type {
   QuizQuestion,
   WordEntry
 } from '../types';
-import { QUIZ_ICONS, QUIZ_LABELS } from '../core/quiz-engine';
+import { answersMatch, QUIZ_ICONS, QUIZ_LABELS } from '../core/quiz-engine';
 
 interface WorldControlHandlers {
   onMove: (dx: number, dy: number) => void;
@@ -43,8 +50,6 @@ const masteryStars = (value: number) => {
   return '★'.repeat(Math.max(0, Math.min(5, full))) + '☆'.repeat(Math.max(0, 5 - full));
 };
 
-const schoolHeading = (module: 1 | 2) => (module === 1 ? 'Module 1 · 食物与餐具' : 'Module 2 · 家人与蛋糕');
-
 const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
   `<img class="${className}" src="${import.meta.env.BASE_URL}sprites/${speciesId}.png" alt="${SPECIES[speciesId]?.name ?? speciesId}" draggable="false" />`;
 
@@ -66,6 +71,7 @@ export class UIManager {
   private questionLayer: HTMLElement;
   private dialogueKeyHandler: ((event: KeyboardEvent) => void) | null = null;
   private modalClose: (() => void) | null = null;
+  private worldInteractLabel: '对话' | '互动' | '调查' | null = null;
 
   isDialogueOpen = false;
   isModalOpen = false;
@@ -124,8 +130,9 @@ export class UIManager {
         </h1>
         <p class="title-sub">用单词出招，收服伙伴，挑战尼比道馆！</p>
         <div class="title-chips">
-          <span>外研社三年级上册</span>
-          <span>Module 1–2</span>
+          <span>外研社 3–6 年级</span>
+          <span>8 册 · ${TOTAL_MODULE_COUNT} Module</span>
+          <span>${TOTAL_WORD_COUNT} 个课程词</span>
           <span>自动存档</span>
         </div>
         <div class="title-actions">
@@ -267,9 +274,10 @@ export class UIManager {
         <button class="dpad-button right" data-dir="right" aria-label="向右">▶</button>
         <button class="dpad-button down" data-dir="down" aria-label="向下">▼</button>
       </div>
-      <div class="world-hint">方向键 / WASD 移动 · E / 空格互动</div>
+      <div class="world-hint">方向键 / WASD 移动 · E / 空格对话或互动</div>
       <button class="interact-button" id="interact-button"><span>调查</span><small>E</small></button>
     `;
+    this.worldInteractLabel = '调查';
     this.worldUi.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((button) => {
       const dir = button.dataset.dir!;
       const step = () => {
@@ -290,6 +298,14 @@ export class UIManager {
 
   hideWorldControls(): void {
     this.worldUi.classList.add('hidden');
+  }
+
+  setWorldInteractLabel(label: '对话' | '互动' | '调查'): void {
+    if (this.worldInteractLabel === label) return;
+    const text = document.querySelector<HTMLElement>('#interact-button span');
+    if (!text) return;
+    text.textContent = label;
+    this.worldInteractLabel = label;
   }
 
   showDialogue(pages: string[], speaker?: string): Promise<void> {
@@ -441,7 +457,7 @@ export class UIManager {
     this.openModal(`
       <div class="modal-kicker">大木博士的研究所</div>
       <h2 class="modal-title">选择你的单词伙伴</h2>
-      <p class="modal-subtitle">三只宝可梦都拥有四种“单词招式”。答对题目，招式才会命中。</p>
+      <p class="modal-subtitle">三只宝可梦都拥有四种“单词招式”。正确填写单词，招式才会命中。</p>
       <div class="starter-grid">${cards}</div>
     `, { wide: true });
     this.modalLayer.querySelectorAll<HTMLButtonElement>('.pick-starter').forEach((button) => {
@@ -455,38 +471,57 @@ export class UIManager {
 
   showDex(): void {
     const learned = Object.values(state.wordProgress).filter((progress) => progress.mastery > 0).length;
-    const sections = ([1, 2] as const)
-      .map((module) => {
-        const words = WORDS.filter((word) => word.module === module);
+    const bookKeys = [...new Set(CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`))];
+    const sections = bookKeys
+      .map((bookKey) => {
+        const modules = CURRICULUM_MODULES.filter((module) => `${module.grade}${module.term}` === bookKey);
+        const bookLabel = modules[0]?.bookLabel ?? '课程';
+        const bookWords = modules.flatMap((module) => module.wordIds);
+        const bookLearned = bookWords.filter((id) => (state.wordProgress[id]?.mastery ?? 0) > 0).length;
         return `
-          <section class="dex-section">
-            <div class="dex-section-head">
-              <h3>${schoolHeading(module)}</h3>
-              <span>${words.filter((word) => (state.wordProgress[word.id]?.mastery ?? 0) > 0).length}/${words.length}</span>
+          <section class="dex-book">
+            <div class="dex-book-head">
+              <h3>${escapeHtml(bookLabel)}</h3>
+              <span>${bookLearned}/${bookWords.length}</span>
             </div>
-            <div class="dex-grid">
-              ${words.map((word) => {
-                const progress = state.wordProgress[word.id];
-                return `
-                  <button class="dex-card ${progress?.mastery ? 'learned' : ''}" data-word="${word.id}">
-                    <span class="dex-word">${escapeHtml(word.word)}</span>
-                    <span class="dex-phonetic">${escapeHtml(word.phonetic)}</span>
-                    <span class="dex-meaning">${escapeHtml(word.meaning)}</span>
-                    <span class="dex-stars">${masteryStars(progress?.mastery ?? 0)}</span>
-                    <span class="dex-stats">✓${progress?.correct ?? 0} ×${progress?.wrong ?? 0}</span>
-                  </button>
-                `;
-              }).join('')}
-            </div>
+            ${modules.map((module) => {
+              const words = module.wordIds.map((id) => WORD_MAP[id]).filter(Boolean);
+              const moduleLearned = words.filter((word) => (state.wordProgress[word.id]?.mastery ?? 0) > 0).length;
+              return `
+                <section class="dex-section">
+                  <div class="dex-section-head">
+                    <div>
+                      <h3>${escapeHtml(module.bookLabel)} · Module ${module.module}</h3>
+                      <p class="dex-units">Unit 1：${escapeHtml(module.unitTitles[0])} · Unit 2：${escapeHtml(module.unitTitles[1])}</p>
+                    </div>
+                    <span>${moduleLearned}/${words.length}</span>
+                  </div>
+                  <div class="dex-grid">
+                    ${words.map((word) => {
+                      const progress = state.wordProgress[word.id];
+                      return `
+                        <button class="dex-card ${progress?.mastery ? 'learned' : ''}" data-word="${word.id}">
+                          <span class="dex-word">${escapeHtml(word.word)}</span>
+                          ${word.phonetic ? `<span class="dex-phonetic">${escapeHtml(word.phonetic)}</span>` : ''}
+                          <span class="dex-meaning">${escapeHtml(word.meaning)}</span>
+                          <span class="dex-stars">${masteryStars(progress?.mastery ?? 0)}</span>
+                          <span class="dex-stats">✓${progress?.correct ?? 0} ×${progress?.wrong ?? 0}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </section>
+              `;
+            }).join('')}
           </section>
         `;
       })
       .join('');
     this.openModal(`
-      <div class="modal-kicker">单词图鉴 · ${learned}/${WORDS.length} 已点亮</div>
+      <div class="modal-kicker">单词图鉴 · ${learned}/${TOTAL_WORD_COUNT} 已点亮</div>
       <h2 class="modal-title">关都单词图鉴</h2>
-      <p class="modal-subtitle">点击单词可以听发音。答对会提升掌握度，答错会被记入重点复习。</p>
-      <div class="dex-progress"><i style="width:${(learned / WORDS.length) * 100}%"></i></div>
+      <p class="modal-subtitle">按年级、学期和 Module 整理，共 8 册 ${TOTAL_MODULE_COUNT} 个 Module。点击单词可以听发音，答错会被记入重点复习。</p>
+      <div class="dex-progress"><i style="width:${(learned / TOTAL_WORD_COUNT) * 100}%"></i></div>
       <div class="dex-body">${sections}</div>
     `, { wide: true });
     this.modalLayer.querySelectorAll<HTMLButtonElement>('.dex-card').forEach((button) => {
@@ -540,18 +575,27 @@ export class UIManager {
   }
 
   showMap(): void {
+    const forestComplete = [
+      'forestBugDefeated',
+      'forestScoutDefeated',
+      'forestRangerDefeated',
+      'forestRocketDefeated'
+    ].every((flag) => Boolean(state.flags[flag]));
     const stages = [
       { id: 'pallet', label: '真新镇', done: state.flags.hasStarter },
       { id: 'route1', label: '1 号道路', done: state.flags.rivalDefeated },
       { id: 'viridian', label: '常磐市', done: state.flags.rocketViridianDefeated },
-      { id: 'route2', label: '2 号道路', done: state.flags.rocketCaveDefeated },
-      { id: 'forest', label: '常磐森林', done: state.flags.forestRocketDefeated },
-      { id: 'pewter', label: '尼比市', done: state.flags.brockDefeated },
+      { id: 'route2', label: '2 号道路', done: state.flags.route2GuardDefeated },
+      { id: 'forest', label: '常磐森林', done: forestComplete },
+      { id: 'cave', label: '月见山洞窟', done: state.flags.caveTabletRead },
+      { id: 'pewter', label: '尼比市', done: forestComplete },
       { id: 'gym', label: '尼比道馆', done: state.badges.includes('灰色徽章') }
     ];
+    const planned = CURRICULUM_STAGES.filter((chapter) => chapter.status === 'planned');
     this.openModal(`
       <div class="modal-kicker">冒险进度</div>
       <h2 class="modal-title">关都地图</h2>
+      <h3 class="map-section-title">当前可玩 · 第一章 · 尼比篇</h3>
       <div class="route-map">
         ${stages.map((stage, index) => `
           <div class="route-node ${stage.done ? 'done' : ''}">
@@ -561,7 +605,23 @@ export class UIManager {
           ${index < stages.length - 1 ? '<span class="route-line"></span>' : ''}
         `).join('')}
       </div>
-      <div class="map-tip">答错不会卡关；宝可梦倒下后会回到最近的中心。</div>
+      <h3 class="map-section-title">后续课程规划</h3>
+      <div class="chapter-plan">
+        ${planned.map((chapter) => `
+          <article class="chapter-card planned">
+            <div class="chapter-card-head">
+              <div>
+                <b>${escapeHtml(chapter.title)}</b>
+                <span>${escapeHtml(chapter.bookLabel)}</span>
+              </div>
+              <em>待制作</em>
+            </div>
+            <p>${chapter.locations.map((location) => escapeHtml(location)).join(' · ')}</p>
+            <small>${escapeHtml(chapter.note)}</small>
+          </article>
+        `).join('')}
+      </div>
+      <div class="map-tip">第一章主线：击败小茂与沿路训练家，调查月见山石板，再战胜三名道馆学徒和小刚。课程已覆盖 8 册、${TOTAL_MODULE_COUNT} 个 Module、${TOTAL_WORD_COUNT} 个词条；答错不会卡关，宝可梦倒下后会回到最近的中心。</div>
     `);
   }
 
@@ -624,7 +684,7 @@ export class UIManager {
       <div class="modal-kicker">第一章完成</div>
       <h2 class="ending-title">灰色徽章 GET!</h2>
       <div class="badge-art">⬟</div>
-      <p class="ending-copy">你击败了小刚，证明单词和宝可梦都能成为真正的力量。</p>
+      <p class="ending-copy">你闯过森林训练家的考验，读懂了月见山石板，并在三位学徒之后击败小刚。单词和宝可梦都成为了真正的力量。</p>
       <p class="ending-copy small">火箭队的阴谋还没有结束。月见山洞窟深处，似乎还有新的单词石板……</p>
       <button class="comic-button primary" id="ending-continue">继续探索</button>
     `, { wide: true, onClose: finish });
@@ -648,7 +708,7 @@ export class UIManager {
         <div class="battle-card player-card" id="player-card"></div>
       </div>
       <div class="battle-command" id="battle-command">
-        <div class="battle-message" id="battle-message">选择招式，答对题目才能命中。</div>
+        <div class="battle-message" id="battle-message">选择招式，正确填写单词才能命中。</div>
         <div class="move-grid" id="move-grid"></div>
         <div class="battle-actions" id="battle-actions"></div>
       </div>
@@ -735,7 +795,7 @@ export class UIManager {
     }
     if (actions) {
       actions.innerHTML = `
-        ${options.catchable ? '<button class="battle-action catch" id="battle-catch">球 收服</button>' : ''}
+        ${options.catchable ? `<button class="battle-action catch" id="battle-catch">球 收服 ×${state.inventory.pokeballs}</button>` : ''}
         <button class="battle-action" id="battle-bag">药 背包</button>
         ${options.catchable ? '<button class="battle-action" id="battle-run">逃 逃跑</button>' : ''}
       `;
@@ -780,9 +840,27 @@ export class UIManager {
     this.questionLayer.innerHTML = '';
   }
 
-  async askQuestion(question: QuizQuestion, opts: { label?: string; progress?: string; index?: number } = {}): Promise<boolean> {
+  async askQuestion(
+    question: QuizQuestion,
+    opts: {
+      label?: string;
+      progress?: string;
+      index?: number;
+      mode?: 'battle' | 'catch' | 'trail' | 'dialogue';
+    } = {}
+  ): Promise<boolean> {
     this.isQuestionOpen = true;
     this.lastQuestion = question;
+    const mode = opts.mode ?? 'dialogue';
+    const copy = {
+      battle: { correct: '命中！', wrong: '招式落空', next: '继续攻击', retry: '记住它，继续' },
+      catch: { correct: '答对了！', wrong: '再想想', next: '继续收服', retry: '记住它，继续收服' },
+      trail: { correct: '答对了！', wrong: '再想想', next: '继续', retry: '记住它，继续' },
+      dialogue: { correct: '答对了！', wrong: '再想想', next: '继续对话', retry: '记住它，继续对话' }
+    }[mode];
+    const keyboardManager = this.game?.input.keyboard;
+    const previousPreventDefault = keyboardManager?.preventDefault ?? true;
+    if (keyboardManager) keyboardManager.preventDefault = false;
     const layer = this.questionLayer;
     layer.classList.remove('hidden');
     const speakingButton = question.speakText
@@ -790,7 +868,7 @@ export class UIManager {
       : '';
     layer.innerHTML = `
       <div class="question-backdrop"></div>
-      <section class="question-panel kind-${question.kind}">
+      <section class="question-panel kind-${question.kind}" data-question-mode="${mode}">
         <div class="question-head">
           <span class="question-kind">${QUIZ_ICONS[question.kind]} ${opts.label ?? QUIZ_LABELS[question.kind]}</span>
           ${opts.progress ? `<span class="question-progress">${escapeHtml(opts.progress)}</span>` : ''}
@@ -802,8 +880,10 @@ export class UIManager {
             ${question.promptZh ? `<p>${escapeHtml(question.promptZh)}</p>` : ''}
           </div>
         </div>
-        <div class="question-options">
-          ${question.options.map((option, index) => `<button class="answer-button" data-option="${escapeHtml(option)}"><span>${String.fromCharCode(65 + index)}</span>${escapeHtml(option)}</button>`).join('')}
+        <div class="question-fill-hint">填空 · 输入完整英文</div>
+        <div class="question-input-wrap">
+          <input id="question-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填写英文单词或短语" aria-label="填写英文答案" />
+          <button id="question-submit" type="button">提交</button>
         </div>
         <div class="question-feedback" id="question-feedback"></div>
       </section>
@@ -815,39 +895,53 @@ export class UIManager {
       if (question.speakText) this.speakEnglish(question.speakText);
     });
 
+    const input = layer.querySelector<HTMLInputElement>('#question-input');
+    const submit = layer.querySelector<HTMLButtonElement>('#question-submit');
+    const stopGameKeys = (event: KeyboardEvent) => event.stopPropagation();
+    input?.addEventListener('keydown', stopGameKeys);
+    input?.addEventListener('keyup', stopGameKeys);
+    input?.addEventListener('pointerdown', (event) => event.stopPropagation());
+    submit?.addEventListener('keydown', stopGameKeys);
+    input?.focus({ preventScroll: true });
+    window.setTimeout(() => input?.focus({ preventScroll: true }), 0);
+
     return new Promise<boolean>((resolve) => {
       let answered = false;
-      layer.querySelectorAll<HTMLButtonElement>('.answer-button').forEach((button) => {
-        button.addEventListener('click', () => {
-          if (answered) return;
-          answered = true;
-          const chosen = button.dataset.option ?? '';
-          const correct = chosen === question.answer;
-          layer.querySelectorAll<HTMLButtonElement>('.answer-button').forEach((candidate) => {
-            candidate.disabled = true;
-            if (candidate.dataset.option === question.answer) candidate.classList.add('correct');
-            if (candidate === button && !correct) candidate.classList.add('wrong');
-          });
-          const feedback = layer.querySelector<HTMLElement>('#question-feedback')!;
-          feedback.classList.add('show', correct ? 'good' : 'bad');
-          feedback.innerHTML = `
-            <div class="feedback-stamp">${correct ? '命中！' : '招式落空'}</div>
-            <div class="feedback-answer">
-              <b>${escapeHtml(question.word.word)}</b>
-              <span>${escapeHtml(question.word.phonetic)} · ${escapeHtml(question.word.meaning)}</span>
-              <small>${escapeHtml(question.word.example)}  ${escapeHtml(question.word.exampleZh)}</small>
-            </div>
-            <button class="comic-button primary" id="question-continue">${correct ? '继续攻击' : '记住它，继续'}</button>
-          `;
-          layer.querySelector('#question-continue')?.addEventListener('click', () => {
-            layer.classList.add('hidden');
-            layer.innerHTML = '';
-            this.isQuestionOpen = false;
-            this.lastQuestion = null;
-            resolve(correct);
-          });
-          if (question.speakText) window.setTimeout(() => this.speakEnglish(question.speakText!), 120);
+      const submitAnswer = (): void => {
+        if (answered || !input) return;
+        answered = true;
+        const correct = answersMatch(input.value, question.answer);
+        input.disabled = true;
+        input.classList.add(correct ? 'correct' : 'wrong');
+        if (submit) submit.disabled = true;
+        const feedback = layer.querySelector<HTMLElement>('#question-feedback')!;
+        feedback.classList.add('show', correct ? 'good' : 'bad');
+        feedback.innerHTML = `
+          <div class="feedback-stamp">${correct ? copy.correct : copy.wrong}</div>
+          <div class="feedback-answer">
+            <b>${escapeHtml(question.word.word)}</b>
+            <span>${escapeHtml([question.word.phonetic, question.word.meaning].filter(Boolean).join(' · '))}</span>
+            ${question.word.example
+              ? `<small>${escapeHtml(question.word.example)}${question.word.exampleZh ? `  ${escapeHtml(question.word.exampleZh)}` : ''}</small>`
+              : ''}
+          </div>
+          <button class="comic-button primary" id="question-continue">${correct ? copy.next : copy.retry}</button>
+        `;
+        layer.querySelector('#question-continue')?.addEventListener('click', () => {
+          layer.classList.add('hidden');
+          layer.innerHTML = '';
+          this.isQuestionOpen = false;
+          this.lastQuestion = null;
+          if (keyboardManager) keyboardManager.preventDefault = previousPreventDefault;
+          resolve(correct);
         });
+        if (question.speakText) window.setTimeout(() => this.speakEnglish(question.speakText!), 120);
+      };
+      submit?.addEventListener('click', submitAnswer);
+      input?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        submitAnswer();
       });
     });
   }

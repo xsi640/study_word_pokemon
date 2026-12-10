@@ -227,7 +227,7 @@ export class BattleScene extends Phaser.Scene {
     ui.showBattleCommand();
     ui.updateBattleCards(this.player, this.enemy, this.snapshot.enemyIndex, this.snapshot.enemyTeam.length);
     ui.updateBattleHP(this.player, this.enemy);
-    ui.showBattleMessage('选择招式。答对单词题，招式才会命中！');
+    ui.showBattleMessage('选择招式。正确填写单词，招式才会命中！');
     ui.showMoves(this.player, {
       onMove: (move) => void this.useMove(move),
       onCatch: () => void this.tryCatch(),
@@ -248,7 +248,8 @@ export class BattleScene extends Phaser.Scene {
     const question = makeQuestion(this.wordPool(), move.quiz);
     const correct = await ui.askQuestion(question, {
       label: `${move.name} · 答题出招`,
-      progress: `回合 ${this.snapshot.turn + 1}`
+      progress: `回合 ${this.snapshot.turn + 1}`,
+      mode: 'battle'
     });
     if (this.ended) return;
     this.snapshot.turn += 1;
@@ -385,6 +386,15 @@ export class BattleScene extends Phaser.Scene {
       await delay(900);
       return true;
     }
+    if (this.snapshot.mode === 'wild') {
+      this.finishWin(
+        '野生宝可梦逃走了',
+        `${SPECIES[this.enemy.speciesId].name} 逃走了。普通攻击无法收服它；请先购买精灵球，并在战斗中选择“球 收服”。`,
+        false
+      );
+      return false;
+    }
+
     this.finishWin();
     return false;
   }
@@ -478,7 +488,8 @@ export class BattleScene extends Phaser.Scene {
       const question = makeQuestion(this.wordPool(), CATCH_QUIZ_KINDS[index]);
       const correct = await ui.askQuestion(question, {
         label: `收服检定 ${index + 1}/${progress.totalQuestions}`,
-        progress: `${SPECIES[this.enemy.speciesId].name} 的单词`
+        progress: `${SPECIES[this.enemy.speciesId].name} 的单词`,
+        mode: 'catch'
       });
       if (this.ended) return;
       if (correct) progress.correctCount += 1;

@@ -1,4 +1,7 @@
 export type QuizKind = 'listen' | 'meaning' | 'spelling' | 'context';
+export type Grade = 3 | 4 | 5 | 6;
+export type Term = '上' | '下';
+export type ModuleNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 export type ElementType =
   | 'normal'
   | 'grass'
@@ -33,10 +36,42 @@ export interface WordEntry {
   word: string;
   meaning: string;
   phonetic: string;
-  module: 1 | 2;
-  example: string;
-  exampleZh: string;
+  grade: Grade;
+  term: Term;
+  module: ModuleNumber;
+  unitTitles: [string, string];
+  order: number;
+  bookLabel: string;
+  chapterId: string;
   kind: 'word' | 'phrase';
+  example?: string;
+  exampleZh?: string;
+  marked?: 'outside_core';
+}
+
+export interface CurriculumModule {
+  id: string;
+  grade: Grade;
+  term: Term;
+  module: ModuleNumber;
+  unitTitles: [string, string];
+  wordIds: string[];
+  order: number;
+  bookLabel: string;
+  chapterId: string;
+  storyMap?: MapId;
+}
+
+export interface CurriculumStage {
+  id: string;
+  title: string;
+  grade: Grade;
+  term: Term;
+  bookLabel: string;
+  order: number;
+  status: 'playable' | 'planned';
+  locations: string[];
+  note: string;
 }
 
 export interface MoveDefinition {
@@ -163,6 +198,17 @@ export interface NpcDefinition {
   patrol?: boolean;
 }
 
+export interface PropDefinition {
+  x: number;
+  y: number;
+  kind: 'sign' | 'flower' | 'rock' | 'lamp' | 'cave';
+  text?: string;
+  requireFlag?: string;
+  requireFlags?: string[];
+  blockedMessage?: string;
+  setFlag?: string;
+}
+
 export interface BuildingDefinition {
   x: number;
   y: number;
@@ -181,6 +227,7 @@ export interface PortalDefinition {
   targetX: number;
   targetY: number;
   requireFlag?: string;
+  requireFlags?: string[];
   blockedMessage?: string;
 }
 
@@ -192,7 +239,7 @@ export interface WorldMapDefinition {
   height: number;
   terrain: string[][];
   buildings: BuildingDefinition[];
-  props: { x: number; y: number; kind: 'sign' | 'flower' | 'rock' | 'lamp' | 'cave'; text?: string }[];
+  props: PropDefinition[];
   npcs: NpcDefinition[];
   portals: PortalDefinition[];
   encounters: EncounterTableEntry[];
@@ -207,7 +254,6 @@ export interface QuizQuestion {
   prompt: string;
   promptZh?: string;
   hint?: string;
-  options: string[];
   answer: string;
   speakText?: string;
 }

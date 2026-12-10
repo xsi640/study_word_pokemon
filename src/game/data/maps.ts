@@ -5,6 +5,7 @@ import type {
   PortalDefinition,
   WorldMapDefinition
 } from '../types';
+import { idsForModules } from './vocabulary';
 
 const W = 26;
 const H = 16;
@@ -52,8 +53,9 @@ const portal = (
   targetX: number,
   targetY: number,
   requireFlag?: string,
-  blockedMessage?: string
-): PortalDefinition => ({ x, y, targetMap, targetX, targetY, requireFlag, blockedMessage });
+  blockedMessage?: string,
+  requireFlags?: string[]
+): PortalDefinition => ({ x, y, targetMap, targetX, targetY, requireFlag, requireFlags, blockedMessage });
 
 const npc = (
   id: string,
@@ -127,7 +129,7 @@ function palletTown(): WorldMapDefinition {
     portals: [
       portal(12, 0, 'route1', 12, 14, 'hasStarter', '大木博士还在等你选伙伴呢。'),
       portal(13, 0, 'route1', 13, 14, 'hasStarter', '大木博士还在等你选伙伴呢。'),
-      portal(5, 5, 'lab', 13, 13)
+      portal(5, 5, 'lab', 13, 14)
     ],
     encounters: [],
     wordPool: [],
@@ -205,21 +207,21 @@ function route1(): WorldMapDefinition {
         setFlag: 'rivalDefeated'
       }),
       npc('route1-bug', '短裤小子', 'youngster', 8, 8, [
-        '短裤小子：草丛里的宝可梦会考你单词哦！',
-        '短裤小子：答对招式题，攻击才会命中。'
+        '短裤小子：靠近草丛里显眼的野生宝可梦，按 E 或点击互动。',
+        '短裤小子：想收服它们，需要先买精灵球，并在战斗中选择“球 收服”。'
       ], { action: 'hint' })
     ],
     portals: [
       portal(12, 15, 'pallet', 12, 1),
       portal(13, 15, 'pallet', 13, 1),
-      portal(12, 0, 'viridian', 12, 14),
-      portal(13, 0, 'viridian', 13, 14)
+      portal(12, 0, 'viridian', 12, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！'),
+      portal(13, 0, 'viridian', 13, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！')
     ],
     encounters: [
       { speciesId: 'rattata', minLevel: 3, maxLevel: 5, weight: 55 },
       { speciesId: 'pidgey', minLevel: 3, maxLevel: 5, weight: 45 }
     ],
-    wordPool: ['use', 'chopsticks', 'want', 'hungry', 'mess', 'hard', 'knife', 'fork', 'easy', 'hamburger', 'chips', 'grass', 'food'],
+    wordPool: idsForModules(3, '上', [1]),
     encounterChance: 0.2
   };
 }
@@ -286,10 +288,10 @@ function viridianCity(): WorldMapDefinition {
       portal(13, 15, 'route1', 13, 1),
       portal(12, 0, 'route2', 12, 14, 'rocketViridianDefeated', '火箭队小兵堵住了北边的路！'),
       portal(13, 0, 'route2', 13, 14, 'rocketViridianDefeated', '火箭队小兵堵住了北边的路！'),
-      portal(4, 6, 'centerViridian', 13, 13)
+      portal(4, 6, 'centerViridian', 13, 14)
     ],
     encounters: [],
-    wordPool: ['use', 'chopsticks', 'want', 'hungry', 'mess', 'hard', 'knife', 'fork', 'easy', 'hamburger', 'chips', 'grass', 'food', 'fast-food'],
+    wordPool: idsForModules(3, '上', [2]),
     encounterChance: 0
   };
 }
@@ -325,24 +327,33 @@ function route2(): WorldMapDefinition {
         '露营少年：常磐森林里有个火箭队小兵，拦着出口不放行。',
         '露营少年：他好像特别怕拼写题。'
       ], { action: 'hint' }),
+      npc('route2-guard', '捕虫少年阿武', 'bugcatcher', 12, 2, [
+        '捕虫少年阿武：想进常磐森林？先证明你能听懂草丛里的单词！',
+        '捕虫少年阿武：我的绿毛虫可不会手下留情。'
+      ], {
+        action: 'trainer',
+        trainerTitle: '森林入口守卫',
+        enemyTeam: [{ speciesId: 'caterpie', level: 6 }, { speciesId: 'caterpie', level: 7 }],
+        setFlag: 'route2GuardDefeated'
+      }),
       npc('route2-girl', '采花少女', 'girl', 4, 8, [
-        '采花少女：山洞里有超音蝠。',
-        '采花少女：听说深处还藏着火箭队的单词石板。'
+        '采花少女：山洞里有超音蝠，深处还藏着火箭队的单词石板。',
+        '采花少女：听说小刚只接受读过月见山石板的训练家挑战。'
       ], { action: 'hint' })
     ],
     portals: [
       portal(12, 15, 'viridian', 12, 1),
       portal(13, 15, 'viridian', 13, 1),
-      portal(12, 0, 'forest', 13, 14),
-      portal(13, 0, 'forest', 13, 14),
-      portal(21, 7, 'cave', 13, 13)
+      portal(12, 0, 'forest', 13, 14, 'route2GuardDefeated', '捕虫少年阿武守在森林入口，先和他对话并完成对战。'),
+      portal(13, 0, 'forest', 13, 14, 'route2GuardDefeated', '捕虫少年阿武守在森林入口，先和他对话并完成对战。'),
+      portal(21, 7, 'cave', 13, 14)
     ],
     encounters: [
       { speciesId: 'rattata', minLevel: 4, maxLevel: 7, weight: 35 },
       { speciesId: 'pidgey', minLevel: 4, maxLevel: 7, weight: 35 },
       { speciesId: 'caterpie', minLevel: 4, maxLevel: 6, weight: 30 }
     ],
-    wordPool: ['use', 'chopsticks', 'want', 'hungry', 'mess', 'hard', 'knife', 'fork', 'easy', 'hamburger', 'chips', 'grass', 'food', 'fast-food', 'a-knife-and-fork'],
+    wordPool: idsForModules(3, '上', [3]),
     encounterChance: 0.2
   };
 }
@@ -374,7 +385,7 @@ function viridianForest(): WorldMapDefinition {
     props: [
       { x: 12, y: 13, kind: 'sign', text: '常磐森林 · 小心迷路' },
       { x: 6, y: 8, kind: 'rock' },
-      { x: 20, y: 9, kind: 'rock' }
+      { x: 20, y: 13, kind: 'rock' }
     ],
     npcs: [
       npc('forest-bugcatcher', '捕虫少年', 'bugcatcher', 8, 4, [
@@ -386,6 +397,24 @@ function viridianForest(): WorldMapDefinition {
         enemyTeam: [{ speciesId: 'caterpie', level: 7 }, { speciesId: 'caterpie', level: 7 }],
         setFlag: 'forestBugDefeated'
       }),
+      npc('forest-scout', '捕虫少年小林', 'bugcatcher', 4, 7, [
+        '捕虫少年小林：森林西边的单词回声最清楚。',
+        '捕虫少年小林：你能在我的虫鸣里拼出答案吗？'
+      ], {
+        action: 'trainer',
+        trainerTitle: '森林侦察员',
+        enemyTeam: [{ speciesId: 'caterpie', level: 6 }, { speciesId: 'zubat', level: 7 }],
+        setFlag: 'forestScoutDefeated'
+      }),
+      npc('forest-ranger', '短裤小子阿健', 'youngster', 20, 6, [
+        '短裤小子阿健：从东边绕过来也算你有胆量。',
+        '短裤小子阿健：接下我的快速单词挑战吧！'
+      ], {
+        action: 'trainer',
+        trainerTitle: '森林巡逻员',
+        enemyTeam: [{ speciesId: 'rattata', level: 7 }, { speciesId: 'pidgey', level: 8 }],
+        setFlag: 'forestRangerDefeated'
+      }),
       npc('forest-rocket', '火箭队小兵', 'rocket', 13, 3, [
         '火箭队小兵：站住！这片森林的稀有宝可梦归火箭队了。',
         '火箭队小兵：想过去？先答对我们的单词暗号！'
@@ -396,20 +425,29 @@ function viridianForest(): WorldMapDefinition {
         setFlag: 'forestRocketDefeated'
       }),
       npc('forest-hint', '迷路的孩子', 'girl', 7, 11, [
-        '迷路的孩子：出口被火箭队小兵挡住了。',
-        '迷路的孩子：战胜他，森林北边就能去尼比市。'
+        '迷路的孩子：森林里还有两位训练家在考验路过的孩子。',
+        '迷路的孩子：全部通过后，再战胜火箭队，北边才会放行。'
       ], { action: 'hint' })
     ],
     portals: [
       portal(13, 15, 'route2', 12, 1),
-      portal(13, 0, 'pewter', 13, 14, 'forestRocketDefeated', '火箭队小兵挡住了去尼比市的路。')
+      portal(
+        13,
+        0,
+        'pewter',
+        13,
+        14,
+        undefined,
+        '森林里的训练家和火箭队还在考验你，先完成所有对战！',
+        ['forestBugDefeated', 'forestScoutDefeated', 'forestRangerDefeated', 'forestRocketDefeated']
+      )
     ],
     encounters: [
       { speciesId: 'caterpie', minLevel: 5, maxLevel: 8, weight: 40 },
       { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 35 },
       { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 25, requireFlag: 'forestRocketDefeated' }
     ],
-    wordPool: ['make', 'cake', 'mum', 'dad', 'quiet', 'water', 'lovely'],
+    wordPool: idsForModules(3, '上', [5]),
     encounterChance: 0.24
   };
 }
@@ -437,12 +475,29 @@ function cave(): WorldMapDefinition {
     terrain,
     buildings: [],
     props: [
-      { x: 13, y: 1, kind: 'rock', text: '石板：chopsticks = 筷子' },
+      {
+        x: 13,
+        y: 1,
+        kind: 'rock',
+        text: '石板上刻着：chopsticks = 筷子。旁边的英文闪闪发亮。',
+        requireFlags: ['caveScoutDefeated', 'rocketCaveDefeated'],
+        blockedMessage: '石板被火箭队的力量封住了，先清掉洞窟里的火箭队。',
+        setFlag: 'caveTabletRead'
+      },
       { x: 6, y: 7, kind: 'rock' },
       { x: 20, y: 7, kind: 'rock' },
       { x: 13, y: 12, kind: 'lamp' }
     ],
     npcs: [
+      npc('cave-scout', '火箭队侦察兵', 'rocket', 12, 13, [
+        '火箭队侦察兵：洞口由我守着！',
+        '火箭队侦察兵：没有拼写实力，别想靠近石板！'
+      ], {
+        action: 'rocket',
+        trainerTitle: '火箭队侦察兵',
+        enemyTeam: [{ speciesId: 'zubat', level: 7 }, { speciesId: 'rattata', level: 8 }],
+        setFlag: 'caveScoutDefeated'
+      }),
       npc('cave-rocket', '火箭队小兵', 'rocket', 13, 3, [
         '火箭队小兵：这块单词石板是我们火箭队的！',
         '火箭队小兵：没有单词实力，就别想拿走它！'
@@ -454,7 +509,7 @@ function cave(): WorldMapDefinition {
       }),
       npc('cave-archaeologist', '考古学家', 'girl', 7, 11, [
         '考古学家：这块石板记录着古代人的单词。',
-        '考古学家：答对单词，石板就会发出亮光。'
+        '考古学家：清掉火箭队后调查石板，小刚才会接受你的挑战。'
       ], { action: 'hint' })
     ],
     portals: [portal(13, 15, 'route2', 21, 8)],
@@ -462,7 +517,7 @@ function cave(): WorldMapDefinition {
       { speciesId: 'zubat', minLevel: 6, maxLevel: 9, weight: 60 },
       { speciesId: 'geodude', minLevel: 6, maxLevel: 9, weight: 40 }
     ],
-    wordPool: ['use', 'chopsticks', 'want', 'hungry', 'mess', 'hard', 'knife', 'fork', 'easy', 'hamburger', 'chips', 'grass', 'food', 'make', 'cake', 'mum', 'dad', 'quiet', 'water', 'lovely'],
+    wordPool: idsForModules(3, '上', [4]),
     encounterChance: 0.26
   };
 }
@@ -491,16 +546,16 @@ function pewterCity(): WorldMapDefinition {
     terrain,
     buildings,
     props: [
-      { x: 11, y: 12, kind: 'sign', text: '尼比市 · 尼比道馆' },
+      { x: 8, y: 12, kind: 'sign', text: '尼比市 · 尼比道馆' },
       { x: 16, y: 7, kind: 'lamp' },
       { x: 8, y: 9, kind: 'lamp' }
     ],
     npcs: [
       npc('pewter-guide', '道馆向导', 'youngster', 6, 7, [
-        '道馆向导：小刚使用岩石系宝可梦。',
-        '道馆向导：草系和水系招式更有效！'
+        '道馆向导：小刚使用岩石系宝可梦，草系和水系招式更有效！',
+        '道馆向导：不过挑战前，你最好先去月见山调查那块单词石板。'
       ], { action: 'hint' }),
-      npc('pewter-museum', '博物馆讲解员', 'girl', 13, 12, [
+      npc('pewter-museum', '博物馆讲解员', 'girl', 14, 14, [
         '讲解员：博物馆里收藏着月见山的化石。',
         '讲解员：单词石板上的符号，和宝可梦图鉴很像。'
       ], { action: 'hint' }),
@@ -512,11 +567,11 @@ function pewterCity(): WorldMapDefinition {
     portals: [
       portal(12, 15, 'forest', 13, 1),
       portal(13, 15, 'forest', 13, 1),
-      portal(5, 5, 'gym', 13, 13),
-      portal(20, 5, 'centerPewter', 13, 13)
+      portal(5, 5, 'gym', 13, 14, 'caveTabletRead', '道馆守卫：先去月见山洞窟调查单词石板，再来挑战小刚。'),
+      portal(20, 5, 'centerPewter', 13, 14)
     ],
     encounters: [],
-    wordPool: ['make', 'cake', 'mum', 'dad', 'quiet', 'water', 'lovely', 'use', 'chopsticks', 'want', 'hungry', 'mess', 'hard', 'knife', 'fork', 'easy', 'hamburger', 'chips', 'grass', 'food'],
+    wordPool: idsForModules(3, '上', [6, 7, 8]),
     encounterChance: 0
   };
 }
@@ -561,6 +616,15 @@ function gym(): WorldMapDefinition {
         enemyTeam: [{ speciesId: 'geodude', level: 9 }],
         setFlag: 'gymTrainer2Defeated'
       }),
+      npc('gym-trainer-3', '道馆研究员', 'youngster', 13, 11, [
+        '道馆研究员：小刚让我检查挑战者的单词耐力。',
+        '道馆研究员：连续答对，才算真正准备好了！'
+      ], {
+        action: 'trainer',
+        trainerTitle: '岩石研究员',
+        enemyTeam: [{ speciesId: 'geodude', level: 9 }, { speciesId: 'onix', level: 10 }],
+        setFlag: 'gymTrainer3Defeated'
+      }),
       npc('brock', '小刚', 'brock', 13, 4, [
         '小刚：我是尼比道馆馆主小刚。',
         '小刚：我的岩石宝可梦坚如磐石。',
@@ -574,7 +638,7 @@ function gym(): WorldMapDefinition {
     ],
     portals: [portal(13, 15, 'pewter', 5, 6)],
     encounters: [],
-    wordPool: ['use', 'chopsticks', 'want', 'hungry', 'mess', 'hard', 'knife', 'fork', 'easy', 'hamburger', 'chips', 'grass', 'food', 'make', 'cake', 'mum', 'dad', 'quiet', 'water', 'lovely'],
+    wordPool: idsForModules(3, '上', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
     encounterChance: 0,
     isIndoor: true
   };
@@ -607,7 +671,7 @@ function pokemonCenter(id: MapId, name: string, returnMap: MapId, returnX: numbe
     ],
     portals: [portal(13, 15, returnMap, returnX, returnY)],
     encounters: [],
-    wordPool: [],
+    wordPool: id === 'centerPewter' ? idsForModules(3, '上', [9, 10]) : [],
     encounterChance: 0,
     isIndoor: true
   };

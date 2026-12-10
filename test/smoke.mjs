@@ -19,10 +19,18 @@ const press = async (key, count) => {
 const answerCurrent = async () => {
   const question = await page.evaluate(() => window.__wordPokemon?.ui.lastQuestion);
   if (!question) throw new Error('No active question');
-  await page.locator(`.answer-button[data-option="${question.answer.replace(/"/g, '&quot;')}"]`).click();
-  await wait(250);
-  await page.click('#question-continue');
-  await wait(300);
+  await page.waitForSelector('#question-input', { timeout: 5000 });
+  const fillHint = (await page.locator('.question-fill-hint').textContent()) ?? '';
+  if (!fillHint.includes('填空')) throw new Error('Fill-in-the-blank hint is missing');
+  if ((await page.locator('.answer-button, .question-options').count()) !== 0) {
+    throw new Error('Choice buttons should not exist in question UI');
+  }
+  const typed = `  ${question.answer.toUpperCase().replace(/\s+/g, '  ')}  `;
+  await page.locator('#question-input').fill(typed);
+  await page.locator('#question-input').press('Enter');
+  await page.waitForSelector('.question-feedback.show', { timeout: 5000 });
+  await page.locator('#question-continue').click();
+  await wait(320);
 };
 
 await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
@@ -30,6 +38,86 @@ await wait(1800);
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'domcontentloaded' });
 await wait(1800);
+
+const curriculum = await page.evaluate(async () => {
+  const vocab = await import('/src/game/data/vocabulary.ts');
+  const engine = await import('/src/game/core/quiz-engine.ts');
+  const { MAPS } = await import('/src/game/data/maps.ts');
+  const books = new Set(vocab.CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`));
+  const modulesPerBook = [...books].map((book) => vocab.CURRICULUM_MODULES.filter((module) => `${module.grade}${module.term}` === book).length);
+  const missingWordIds = vocab.CURRICULUM_MODULES.flatMap((module) => module.wordIds.filter((id) => !vocab.WORD_MAP[id]));
+  const ids = vocab.WORDS.map((word) => word.id);
+  const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
+  const invalidModules = vocab.CURRICULUM_MODULES.filter((module) =>
+    module.unitTitles.length !== 2 || !module.unitTitles[0] || !module.unitTitles[1] || module.wordIds.length === 0
+  ).map((module) => module.id);
+  const firstChapterMaps = vocab.CURRICULUM_MODULES
+    .filter((module) => module.grade === 3 && module.term === '上')
+    .map((module) => module.storyMap);
+  const noExampleQuestion = engine.makeQuestion(['g3a-m3-naughty'], 'context');
+  const expectedPools = {
+    route1: vocab.idsForModules(3, '上', [1]),
+    viridian: vocab.idsForModules(3, '上', [2]),
+    route2: vocab.idsForModules(3, '上', [3]),
+    cave: vocab.idsForModules(3, '上', [4]),
+    forest: vocab.idsForModules(3, '上', [5]),
+    pewter: vocab.idsForModules(3, '上', [6, 7, 8]),
+    centerPewter: vocab.idsForModules(3, '上', [9, 10]),
+    gym: vocab.idsForModules(3, '上', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  };
+  const mapPoolMatches = Object.entries(expectedPools).every(([mapId, expected]) =>
+    JSON.stringify(MAPS[mapId].wordPool) === JSON.stringify(expected)
+  );
+  const route2ForestPortals = MAPS.route2.portals.filter((portal) => portal.targetMap === 'forest');
+  const forestExit = MAPS.forest.portals.find((portal) => portal.targetMap === 'pewter');
+  const caveTablet = MAPS.cave.props.find((prop) => prop.setFlag === 'caveTabletRead');
+  const gymEntrance = MAPS.pewter.portals.find((portal) => portal.targetMap === 'gym');
+  const gymTrainerFlags = MAPS.gym.npcs
+    .filter((npc) => npc.setFlag?.startsWith('gymTrainer'))
+    .map((npc) => npc.setFlag);
+  const mainlineLatches = {
+    route1Rival: MAPS.route1.portals.some((portal) => portal.targetMap === 'viridian' && portal.requireFlag === 'rivalDefeated'),
+    route2Guard: route2ForestPortals.length > 0 && route2ForestPortals.every((portal) => portal.requireFlag === 'route2GuardDefeated'),
+    forestAllTrainers: forestExit?.requireFlags?.length === 4 &&
+      ['forestBugDefeated', 'forestScoutDefeated', 'forestRangerDefeated', 'forestRocketDefeated']
+        .every((flag) => forestExit.requireFlags.includes(flag)),
+    caveTabletGate: caveTablet?.requireFlags?.length === 2 &&
+      ['caveScoutDefeated', 'rocketCaveDefeated'].every((flag) => caveTablet.requireFlags.includes(flag)),
+    gymTabletGate: gymEntrance?.requireFlag === 'caveTabletRead',
+    gymThreeTrainers: gymTrainerFlags.length === 3 &&
+      ['gymTrainer1Defeated', 'gymTrainer2Defeated', 'gymTrainer3Defeated'].every((flag) => gymTrainerFlags.includes(flag))
+  };
+  return {
+    wordCount: vocab.WORDS.length,
+    moduleCount: vocab.CURRICULUM_MODULES.length,
+    bookCount: books.size,
+    modulesPerBook,
+    missingWordIds,
+    duplicateIds,
+    invalidModules,
+    firstChapterMaps,
+    noExampleQuestion,
+    mapPoolMatches,
+    mainlineLatches
+  };
+});
+if (curriculum.wordCount !== 677) throw new Error(`Expected 677 words, got ${curriculum.wordCount}`);
+if (curriculum.moduleCount !== 80) throw new Error(`Expected 80 modules, got ${curriculum.moduleCount}`);
+if (curriculum.bookCount !== 8 || curriculum.modulesPerBook.some((count) => count !== 10)) {
+  throw new Error(`Expected 8 books with 10 modules each: ${JSON.stringify(curriculum)}`);
+}
+if (curriculum.missingWordIds.length > 0) throw new Error(`Missing word IDs: ${curriculum.missingWordIds.join(', ')}`);
+if (curriculum.duplicateIds.length > 0) throw new Error(`Duplicate word IDs: ${curriculum.duplicateIds.join(', ')}`);
+if (curriculum.invalidModules.length > 0) throw new Error(`Invalid modules: ${curriculum.invalidModules.join(', ')}`);
+if (curriculum.firstChapterMaps.some((mapId) => !mapId)) throw new Error('Every 三年级上册 module needs a story map');
+if (!curriculum.mapPoolMatches) throw new Error('Map word pools do not match curriculum Modules');
+if (Object.values(curriculum.mainlineLatches).some((passed) => !passed)) {
+  throw new Error(`Extended mainline gate chain is incomplete: ${JSON.stringify(curriculum.mainlineLatches)}`);
+}
+if (curriculum.noExampleQuestion.answer !== 'naughty' || !curriculum.noExampleQuestion.prompt) {
+  throw new Error(`Context fallback failed: ${JSON.stringify(curriculum.noExampleQuestion)}`);
+}
+
 await page.click('#title-new');
 await wait(1100);
 if ((await page.locator('.hero-card').count()) !== 4) throw new Error('Character chooser missing');
@@ -54,8 +142,18 @@ await page.evaluate(() => {
   window.__wordPokemon.game.scene.start('WorldScene');
 });
 await wait(900);
+if ((await page.locator('#interact-button span').textContent()) !== '对话') {
+  throw new Error('NPC interaction button should say 对话');
+}
 await page.keyboard.press('e');
 await wait(700);
+const npcInteraction = await page.evaluate(() => ({
+  dialogue: Boolean(document.querySelector('#dialogue-layer:not(.hidden)')),
+  battle: window.__wordPokemon.game.scene.isActive('BattleScene')
+}));
+if (!npcInteraction.dialogue || npcInteraction.battle) {
+  throw new Error(`NPC interaction should open dialogue, not battle: ${JSON.stringify(npcInteraction)}`);
+}
 for (let i = 0; i < 10; i += 1) {
   if (!(await page.locator('#dialogue-layer:not(.hidden)').count())) break;
   await page.locator('.dialogue-box').click();
@@ -90,18 +188,180 @@ await wait(1000);
 if ((await page.locator('#hud .hud-map').textContent()) !== '1 号道路') {
   throw new Error('Route 1 map did not load');
 }
+if ((await page.locator('.answer-button, .question-options').count()) !== 0) {
+  throw new Error('Choice buttons should not exist anymore');
+}
+
+const normalization = await page.evaluate(async () => {
+  const engine = await import('/src/game/core/quiz-engine.ts');
+  return [
+    engine.answersMatch('  FAST-FOOD ', 'fast food'),
+    engine.answersMatch('a  knife  and fork', 'a knife and fork'),
+    engine.answersMatch('use', 'used')
+  ];
+});
+if (!normalization[0] || !normalization[1] || normalization[2]) {
+  throw new Error(`Answer normalization is wrong: ${JSON.stringify(normalization)}`);
+}
+
+const spawns = await page.evaluate(() => {
+  const scene = window.__wordPokemon.game.scene.getScene('WorldScene');
+  return (scene.wildSpawns ?? []).map((spawn) => ({
+    id: spawn.id,
+    x: spawn.x,
+    y: spawn.y,
+    species: spawn.entry.speciesId,
+    level: spawn.level
+  }));
+});
+if (spawns.length < 2) throw new Error(`Expected visible wild spawns, got ${spawns.length}`);
+
+const grassWalk = await page.evaluate(async () => {
+  const { game, state } = window.__wordPokemon;
+  const scene = game.scene.getScene('WorldScene');
+  const tile = 48;
+  let start = null;
+  for (let y = 0; y < scene.map.height && !start; y += 1) {
+    for (let x = 0; x < scene.map.width; x += 1) {
+      if (scene.tileAt(x, y) !== 'G' || !scene.isWalkable(x, y) || scene.portalAt(x, y)) continue;
+      const walkableNeighbors = [[1, 0], [0, 1], [-1, 0], [0, -1]].filter(([dx, dy]) =>
+        scene.isWalkable(x + dx, y + dy) && !scene.portalAt(x + dx, y + dy)
+      );
+      if (walkableNeighbors.length >= 2) {
+        start = { x, y, directions: walkableNeighbors };
+        break;
+      }
+    }
+  }
+  if (!start) return { error: 'no walkable grass tile' };
+  state.playerX = start.x;
+  state.playerY = start.y;
+  scene.player.setPosition(start.x * tile + tile / 2, start.y * tile + tile / 2);
+  scene.playerShadow.setPosition(start.x * tile + tile / 2, start.y * tile + tile / 2 + 15);
+  scene.player.setDepth(start.y * tile + tile / 2);
+  const beforeSteps = state.totalSteps;
+  for (const [dx, dy] of start.directions) {
+    await scene.tryMove(dx, dy);
+    await new Promise((resolve) => window.setTimeout(resolve, 260));
+  }
+  const grassTiles = scene.grassTiles ?? [];
+  return {
+    moved: state.totalSteps - beforeSteps,
+    battle: game.scene.isActive('BattleScene'),
+    world: game.scene.isActive('WorldScene'),
+    grassTileCount: grassTiles.length,
+    bladesPerTile: grassTiles.map((tile) => tile.blades.length),
+    twoLayerBlades: grassTiles.every((tile) =>
+      tile.blades.some((blade) => blade.front) && tile.blades.some((blade) => !blade.front)
+    ),
+    bentTiles: grassTiles.filter((tile) => tile.bendX !== 0 || tile.bendY !== 0).length
+  };
+});
+if (grassWalk.error) throw new Error(grassWalk.error);
+if (grassWalk.battle || !grassWalk.world) throw new Error('Walking in grass started a random battle');
+if (grassWalk.moved < 1) throw new Error('Grass walk did not move the player');
+if (grassWalk.grassTileCount < 10) throw new Error(`Expected procedural grass patches, got ${grassWalk.grassTileCount}`);
+if (grassWalk.bladesPerTile.some((count) => count !== 14)) {
+  throw new Error(`Every grass tile should have 14 blades: ${JSON.stringify(grassWalk.bladesPerTile.slice(0, 8))}`);
+}
+if (!grassWalk.twoLayerBlades) throw new Error('Grass blades should be split into front and back layers');
+if (grassWalk.bentTiles < 1) throw new Error('Walking through grass did not bend any blades');
+
+const encounter = await page.evaluate(() => {
+  const { game, state } = window.__wordPokemon;
+  const scene = game.scene.getScene('WorldScene');
+  const spawn = scene.wildSpawns[0];
+  if (!spawn) return { error: 'no spawn to interact with' };
+  const tile = 48;
+  const directions = [[0, -1, 'up'], [0, 1, 'down'], [-1, 0, 'left'], [1, 0, 'right']];
+  const spot = directions.find(([dx, dy]) => scene.isWalkable(spawn.x + dx, spawn.y + dy));
+  if (!spot) return { error: 'spawn has no reachable neighbor' };
+  const [dx, dy, facing] = spot;
+  const x = spawn.x + dx;
+  const y = spawn.y + dy;
+  state.playerX = x;
+  state.playerY = y;
+  state.facing = facing;
+  scene.facing = facing;
+  scene.player.setPosition(x * tile + tile / 2, y * tile + tile / 2);
+  scene.playerShadow.setPosition(x * tile + tile / 2, y * tile + tile / 2 + 15);
+  scene.player.setDepth(y * tile + tile / 2);
+  return { id: spawn.id, species: spawn.entry.speciesId, level: spawn.level };
+});
+if (encounter.error) throw new Error(encounter.error);
+await wait(220);
+if ((await page.locator('#interact-button span').textContent()) !== '互动') {
+  throw new Error('Wild spawn interaction button should say 互动');
+}
+await page.keyboard.press('e');
+await wait(1800);
+const battleStarted = await page.evaluate(() => {
+  const { game, state } = window.__wordPokemon;
+  return {
+    active: game.scene.isActive('BattleScene'),
+    id: state.activeBattle?.id ?? null,
+    mode: state.activeBattle?.mode ?? null
+  };
+});
+if (!battleStarted.active || battleStarted.mode !== 'wild' || battleStarted.id !== encounter.id) {
+  throw new Error(`Interacting did not start the expected wild battle: ${JSON.stringify(battleStarted)}`);
+}
 
 await page.evaluate(() => {
+  const battle = window.__wordPokemon.state.activeBattle;
+  battle.enemyTeam[0].hp = 1;
+  window.__wordPokemon.save();
+});
+await page.locator('.move-button').first().click();
+await wait(800);
+if ((await page.locator('.question-panel').getAttribute('data-question-mode')) !== 'battle') {
+  throw new Error('Move question should use battle feedback mode');
+}
+await answerCurrent();
+await wait(2200);
+if (!(await page.locator('.battle-result-panel').count())) throw new Error('Battle result did not render');
+const afterNormalWin = await page.evaluate((species) => {
   const state = window.__wordPokemon.state;
+  return {
+    caught: state.caughtSpecies.includes(species),
+    party: state.party.length,
+    pc: state.pc.length,
+    resultTitle: document.querySelector('.battle-result-panel h2')?.textContent ?? ''
+  };
+}, encounter.species);
+if (afterNormalWin.caught || afterNormalWin.party !== 1 || afterNormalWin.pc !== 0) {
+  throw new Error(`Normal attack win should not catch: ${JSON.stringify(afterNormalWin)}`);
+}
+if (!afterNormalWin.resultTitle.includes('逃走')) {
+  throw new Error(`Unexpected normal win title: ${afterNormalWin.resultTitle}`);
+}
+await page.locator('#battle-result-continue').click();
+await wait(1200);
+const spawnFlag = await page.evaluate((id) => Boolean(window.__wordPokemon.state.flags[id]), encounter.id);
+if (!spawnFlag) throw new Error('Defeated wild spawn flag was not set');
+
+await page.reload({ waitUntil: 'domcontentloaded' });
+await wait(1800);
+if (!(await page.locator('#title-continue').count())) throw new Error('Continue button missing after reload');
+await page.click('#title-continue');
+await wait(1300);
+const restored = await page.evaluate(() => window.__wordPokemon?.state);
+if (restored?.party.length !== 1 || restored?.currentMap !== 'route1') {
+  throw new Error('Save/continue did not restore progress');
+}
+
+await page.evaluate(() => {
+  const { state, save, game } = window.__wordPokemon;
+  state.inventory.pokeballs = 3;
   state.activeBattle = {
-    id: 'smoke-battle',
+    id: 'smoke-catch',
     mode: 'wild',
     title: '野生的波波出现了！',
     enemyTeam: [{
-      uid: 'enemy',
+      uid: 'catch-enemy',
       speciesId: 'pidgey',
       level: 4,
-      hp: 1,
+      hp: 40,
       maxHp: 40,
       moves: [{ id: 'gust', name: '起风', type: 'flying', quiz: 'listen', power: 8, description: '' }]
     }],
@@ -114,26 +374,34 @@ await page.evaluate(() => {
     catchableSpeciesId: 'pidgey',
     log: []
   };
-  window.__wordPokemon.save();
-  window.__wordPokemon.game.scene.stop('WorldScene');
-  window.__wordPokemon.game.scene.start('BattleScene');
+  save();
+  game.scene.stop('WorldScene');
+  game.scene.start('BattleScene');
 });
 await wait(1800);
-if ((await page.locator('.move-button').count()) !== 4) throw new Error('Battle moves did not render');
-await page.locator('.move-button').first().click();
-await wait(800);
-await answerCurrent();
-await wait(1800);
-if (!(await page.locator('.battle-result-panel').count())) throw new Error('Battle result did not render');
-
-await page.reload({ waitUntil: 'domcontentloaded' });
-await wait(1800);
-if (!(await page.locator('#title-continue').count())) throw new Error('Continue button missing after reload');
-await page.click('#title-continue');
-await wait(1300);
-const restored = await page.evaluate(() => window.__wordPokemon?.state);
-if (restored?.party.length !== 1 || restored?.currentMap !== 'route1') {
-  throw new Error('Save/continue did not restore progress');
+await page.locator('#battle-catch').click();
+await wait(700);
+for (let i = 0; i < 3; i += 1) {
+  await page.waitForSelector('#question-input', { timeout: 5000 });
+  if (i === 0 && (await page.locator('.question-panel').getAttribute('data-question-mode')) !== 'catch') {
+    throw new Error('Catch check question should use catch feedback mode');
+  }
+  await answerCurrent();
+  await wait(260);
+}
+await page.waitForSelector('.battle-result-panel', { timeout: 8000 });
+const catchState = await page.evaluate(() => {
+  const state = window.__wordPokemon.state;
+  return {
+    title: document.querySelector('.battle-result-panel h2')?.textContent ?? '',
+    caught: state.caughtSpecies.includes('pidgey'),
+    party: state.party.length,
+    pc: state.pc.length,
+    pokeballs: state.inventory.pokeballs
+  };
+});
+if (catchState.title !== '收服成功！' || !catchState.caught || catchState.party + catchState.pc !== 2 || catchState.pokeballs !== 2) {
+  throw new Error(`Pokeball catch flow failed: ${JSON.stringify(catchState)}`);
 }
 
 for (const character of ['misty', 'may', 'brendan']) {
@@ -153,5 +421,5 @@ for (const character of ['misty', 'may', 'brendan']) {
 }
 
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: title, all characters, starter, world, battle, question, save/continue');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, save/continue');
 await browser.close();
