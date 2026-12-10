@@ -5,6 +5,7 @@ import { ALL_WORDS } from '../data/vocabulary';
 import { makeQuestion } from '../core/quiz-engine';
 import { InputActions, type InputAction } from '../core/input-actions';
 import { flashCamera } from '../core/effects';
+import { audio, musicTrackForMap } from '../core/audio-manager';
 import {
   allFainted,
   getFirstHealthyIndex,
@@ -129,12 +130,16 @@ export class WorldScene extends Phaser.Scene {
   }> = [];
   private grassTiles: GrassTileVisual[] = [];
   private grassTileByKey = new Map<string, GrassTileVisual>();
+  private challengersEngaged = new Set<string>();
+  private challengePending = false;
+  private challengeWatcher: Phaser.Time.TimerEvent | null = null;
 
   constructor() {
     super('WorldScene');
   }
 
   create(): void {
+    audio.syncFromSettings();
     this.moving = false;
     this.transitioning = false;
     this.facing = state.facing;
@@ -145,6 +150,10 @@ export class WorldScene extends Phaser.Scene {
     this.npcLabels.length = 0;
     this.grassTiles.length = 0;
     this.grassTileByKey.clear();
+    this.challengersEngaged.clear();
+    this.challengePending = false;
+    this.challengeWatcher?.remove(false);
+    this.challengeWatcher = null;
     this.map = MAPS[state.currentMap];
     if (!this.map) {
       state.currentMap = 'pallet';
@@ -152,6 +161,7 @@ export class WorldScene extends Phaser.Scene {
       state.playerY = 12;
       this.map = MAPS.pallet;
     }
+    audio.play(musicTrackForMap(state.currentMap));
 
     state.playerX = Phaser.Math.Clamp(state.playerX, 1, this.map.width - 2);
     state.playerY = Phaser.Math.Clamp(state.playerY, 1, this.map.height - 2);
@@ -182,6 +192,13 @@ export class WorldScene extends Phaser.Scene {
     this.time.delayedCall(320, () => {
       if (state.flags.endingPending && !ui.isModalOpen) {
         ui.showEnding(() => undefined);
+      }
+    });
+    this.challengeWatcher = this.time.addEvent({
+      delay: 600,
+      loop: true,
+      callback: () => {
+        void this.maybeTriggerTrainerChallenge();
       }
     });
     saveNow();
@@ -999,6 +1016,7 @@ export class WorldScene extends Phaser.Scene {
     if (!this.isWalkable(targetX, targetY)) {
       this.moving = false;
       this.playHeroFacing(false);
+      audio.playSfx('bump');
       return;
     }
     if (
@@ -1007,6 +1025,7 @@ export class WorldScene extends Phaser.Scene {
     ) {
       this.moving = false;
       this.playHeroFacing(false);
+      audio.playSfx('warning');
       await ui.showDialogue([portal.blockedMessage ?? '这条路现在过不去。']);
       return;
     }
@@ -1018,7 +1037,11 @@ export class WorldScene extends Phaser.Scene {
     state.totalSteps += 1;
     const tile = this.tileAt(targetX, targetY);
     const wasGrass = tile === 'G';
-    if (wasGrass) state.trailProgress += 1;
+    audio.playSfx('step');
+    if (wasGrass) {
+      state.trailProgress += 1;
+      audio.playSfx('grass');
+    }
     requestSave();
 
     if (portal) {
@@ -1036,6 +1059,8 @@ export class WorldScene extends Phaser.Scene {
 
     this.moving = false;
     this.refreshHud();
+
+    if (await this.maybeTriggerTrainerChallenge()) return;
 
     if (wasGrass && state.trailProgress >= 12) {
       this.playHeroFacing(false);
@@ -1180,7 +1205,89 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private updateWorldInteractLabel(): void {
-    ui.setWorldInteractLabel(this.nearbyNpc() ? '对话' : this.wildSpawnNearby() ? '互动' : '调查');
+    ui.setWorldInteractMode(this.nearbyNpc() ? 'talk' : this.wildSpawnNearby() ? 'interact' : 'inspect');
+  }
+
+  private isEligibleChallenger(npc: NpcDefinition): boolean {
+    if (npc.action !== 'trainer' && npc.action !== 'rocket' && npc.action !== 'brock') return false;
+    if (!npc.enemyTeam || npc.enemyTeam.length === 0) return false;
+    if (state.party.length === 0 || allFainted()) return false;
+    if (this.challengersEngaged.has(npc.id)) return false;
+    if (npc.setFlag && hasFlag(npc.setFlag)) return false;
+    if (npc.action === 'brock') {
+      if (state.badges.includes('灰色徽章')) return false;
+      if (
+        !hasFlag('caveTabletRead') ||
+        !hasFlag('gymTrainer1Defeated') ||
+        !hasFlag('gymTrainer2Defeated') ||
+        !hasFlag('gymTrainer3Defeated')
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private trainerCanSpotPlayer(npc: NpcDefinition): boolean {
+    const dx = npc.x - state.playerX;
+    const dy = npc.y - state.playerY;
+    const distance = Math.abs(dx) + Math.abs(dy);
+    if (distance === 0) return false;
+    if (dx !== 0 && dy !== 0) return distance <= 2;
+    if (distance > 4) return false;
+
+    const stepX = Math.sign(dx);
+    const stepY = Math.sign(dy);
+    for (let step = 1; step < distance; step += 1) {
+      const x = state.playerX + stepX * step;
+      const y = state.playerY + stepY * step;
+      if (BLOCKED.has(this.tileAt(x, y)) || this.npcAt(x, y)) return false;
+      const prop = this.propAt(x, y);
+      if (prop && COLLIDE_PROPS.has(prop.kind)) return false;
+    }
+    return true;
+  }
+
+  private findChallenger(): NpcDefinition | undefined {
+    let nearest: NpcDefinition | undefined;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (const npc of this.map.npcs) {
+      if (!this.isEligibleChallenger(npc) || !this.trainerCanSpotPlayer(npc)) continue;
+      const distance = Math.abs(npc.x - state.playerX) + Math.abs(npc.y - state.playerY);
+      if (distance < nearestDistance) {
+        nearest = npc;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  private async maybeTriggerTrainerChallenge(): Promise<boolean> {
+    if (
+      this.challengePending ||
+      this.transitioning ||
+      this.moving ||
+      ui.isAnyOverlayOpen
+    ) {
+      return false;
+    }
+    const challenger = this.findChallenger();
+    if (!challenger) return false;
+
+    this.challengePending = true;
+    this.challengersEngaged.add(challenger.id);
+    this.moving = true;
+    this.playHeroFacing(false);
+    try {
+      const intro = challenger.action === 'rocket'
+        ? '火箭队拦住了去路，这场对战无法回避！'
+        : `${challenger.name} 主动发起了单词对战！`;
+      await ui.showDialogue([intro, ...challenger.dialogue], challenger.name);
+      await this.startTrainerBattle(challenger);
+    } finally {
+      this.challengePending = false;
+    }
+    return true;
   }
 
   private async interact(): Promise<void> {
@@ -1340,10 +1447,12 @@ export class WorldScene extends Phaser.Scene {
     ui.showShop((kind) => {
       const price = kind === 'pokeball' ? 100 : 40;
       if (state.coins < price) {
+        audio.playSfx('warning');
         ui.showToast('金币不够，再赢几场战斗吧', 'warn');
         return;
       }
       state.coins -= price;
+      audio.playSfx('purchase');
       if (kind === 'pokeball') state.inventory.pokeballs += 1;
       else state.inventory.potions += 1;
       saveNow();
@@ -1395,6 +1504,7 @@ export class WorldScene extends Phaser.Scene {
       log: []
     };
     state.activeBattle = snapshot;
+    audio.playSfx('encounterTrainer');
     saveNow();
     this.cameras.main.fadeOut(180, 17, 21, 43);
     this.time.delayedCall(190, () => this.scene.start('BattleScene'));
@@ -1421,6 +1531,7 @@ export class WorldScene extends Phaser.Scene {
       log: []
     };
     state.activeBattle = snapshot;
+    audio.playSfx('encounterWild');
     saveNow();
     flashCamera(this, 120, 255, 255, 255);
     this.cameras.main.fadeOut(220, 17, 21, 43);
@@ -1433,6 +1544,7 @@ export class WorldScene extends Phaser.Scene {
     state.currentMap = portal.targetMap;
     state.playerX = portal.targetX;
     state.playerY = portal.targetY;
+    audio.play(musicTrackForMap(portal.targetMap));
     saveNow();
     ui.hideWorldControls();
     this.cameras.main.fadeOut(170, 17, 21, 43);

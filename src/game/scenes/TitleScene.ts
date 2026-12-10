@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audio } from '../core/audio-manager';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -6,6 +7,8 @@ export class TitleScene extends Phaser.Scene {
   }
 
   create(): void {
+    audio.syncFromSettings();
+    audio.play('title');
     const { width, height } = this.scale;
     this.cameras.main.setBackgroundColor('#171a2b');
 

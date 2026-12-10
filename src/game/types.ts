@@ -175,6 +175,10 @@ export interface GameState {
   pendingToast: string | null;
   settings: {
     reducedEffects: boolean;
+    musicEnabled: boolean;
+    musicVolume: number;
+    sfxEnabled: boolean;
+    sfxVolume: number;
   };
   savedAt: number;
 }

@@ -39,6 +39,41 @@ await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'domcontentloaded' });
 await wait(1800);
 
+const titleMusic = await page.evaluate(() => window.__wordPokemon?.audio.getDebugState());
+if (
+  !titleMusic?.supported ||
+  titleMusic.track !== 'title' ||
+  !titleMusic.enabled ||
+  titleMusic.sfxEnabled !== true ||
+  Math.abs(titleMusic.volume - 0.35) > 0.001 ||
+  Math.abs(titleMusic.sfxVolume - 0.55) > 0.001
+) {
+  throw new Error(`Title music did not initialize from settings: ${JSON.stringify(titleMusic)}`);
+}
+
+const mapMusicTracks = await page.evaluate(async () => {
+  const { musicTrackForMap } = await import('/src/game/core/audio-manager.ts');
+  const { MAPS } = await import('/src/game/data/maps.ts');
+  return Object.fromEntries(Object.keys(MAPS).map((mapId) => [mapId, musicTrackForMap(mapId)]));
+});
+const expectedMapMusic = {
+  pallet: 'town',
+  viridian: 'town',
+  pewter: 'town',
+  route1: 'route',
+  route2: 'route',
+  forest: 'forest',
+  cave: 'cave',
+  lab: 'indoor',
+  centerViridian: 'indoor',
+  centerPewter: 'indoor',
+  gym: 'gym'
+};
+const mapMusicMismatch = Object.entries(expectedMapMusic).filter(([mapId, track]) => mapMusicTracks[mapId] !== track);
+if (mapMusicMismatch.length > 0 || Object.keys(mapMusicTracks).length !== Object.keys(expectedMapMusic).length) {
+  throw new Error('Map-scene music mapping is wrong: ' + JSON.stringify(mapMusicTracks));
+}
+
 const curriculum = await page.evaluate(async () => {
   const vocab = await import('/src/game/data/vocabulary.ts');
   const chapters = await import('/src/game/data/chapters.ts');
@@ -56,6 +91,15 @@ const curriculum = await page.evaluate(async () => {
     .filter((module) => module.grade === 3 && module.term === '上')
     .map((module) => module.storyMap);
   const noExampleQuestion = engine.makeQuestion(['g3a-m3-naughty'], 'context');
+  const audioQuestions = ['listen', 'meaning', 'spelling', 'context'].map((kind) => {
+    const question = engine.makeQuestion(['g3a-m3-naughty'], kind);
+    return {
+      kind,
+      answer: question.answer,
+      word: question.word.word,
+      speakText: question.speakText
+    };
+  });
   const expectedPools = {
     route1: vocab.idsForModules(3, '上', [1]),
     viridian: vocab.idsForModules(3, '上', [2]),
@@ -106,6 +150,7 @@ const curriculum = await page.evaluate(async () => {
     invalidModules,
     firstChapterMaps,
     noExampleQuestion,
+    audioQuestions,
     mapPoolMatches,
     mainlineLatches,
     chapterSummary,
@@ -136,6 +181,9 @@ if (!curriculum.chapterPoolsMatch) throw new Error('Chapter map modules do not m
 if (curriculum.noExampleQuestion.answer !== 'naughty' || !curriculum.noExampleQuestion.prompt) {
   throw new Error(`Context fallback failed: ${JSON.stringify(curriculum.noExampleQuestion)}`);
 }
+if (curriculum.audioQuestions.some((question) => question.speakText !== question.word || question.answer !== question.word)) {
+  throw new Error(`Every quiz kind must expose the word pronunciation: ${JSON.stringify(curriculum.audioQuestions)}`);
+}
 
 await page.click('#title-new');
 await wait(1100);
@@ -145,12 +193,34 @@ await wait(1100);
 if ((await page.locator('#hud .hud-map').textContent()) !== '真新镇') {
   throw new Error('World screen did not start in 真新镇');
 }
+const iconControls = await page.evaluate(() => ({
+  menuButtons: [...document.querySelectorAll('#hud [data-menu]')].map((button) => ({
+    text: button.textContent?.trim() ?? '',
+    icon: Boolean(button.querySelector('svg.ui-icon'))
+  })),
+  interactIcon: Boolean(document.querySelector('#interact-button .interact-icon svg.ui-icon'))
+}));
+if (
+  iconControls.menuButtons.length < 5 ||
+  iconControls.menuButtons.some((button) => button.text || !button.icon) ||
+  !iconControls.interactIcon
+) {
+  throw new Error(`HUD and world controls must render as icons: ${JSON.stringify(iconControls)}`);
+}
+const worldMusic = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
+if (worldMusic.track !== 'town' || worldMusic.contextState !== 'running' || !worldMusic.playing) {
+  throw new Error(`World music did not start after the first user gesture: ${JSON.stringify(worldMusic)}`);
+}
 
 const stepsBefore = await page.evaluate(() => window.__wordPokemon.state.totalSteps);
 await page.locator('.dpad-button.down').click();
 await wait(500);
 const stepsAfter = await page.evaluate(() => window.__wordPokemon.state.totalSteps);
 if (stepsAfter <= stepsBefore) throw new Error('D-pad movement did not update steps');
+const movementSfx = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
+if (!movementSfx.recentSfx.includes('step') && !movementSfx.recentSfx.includes('grass')) {
+  throw new Error(`Walking should play a footstep or grass effect: ${JSON.stringify(movementSfx)}`);
+}
 await page.evaluate(() => {
   const { state, game } = window.__wordPokemon;
   const scene = game.scene.getScene('WorldScene');
@@ -205,17 +275,22 @@ await page.evaluate(() => {
   window.__wordPokemon.game.scene.start('WorldScene');
 });
 await wait(900);
-if ((await page.locator('#interact-button span').textContent()) !== '对话') {
-  throw new Error('NPC interaction button should say 对话');
+if ((await page.locator('#interact-button').getAttribute('data-mode')) !== 'talk') {
+  throw new Error('NPC interaction button should switch to talk mode');
 }
 await page.keyboard.press('e');
 await wait(700);
 const npcInteraction = await page.evaluate(() => ({
   dialogue: Boolean(document.querySelector('#dialogue-layer:not(.hidden)')),
-  battle: window.__wordPokemon.game.scene.isActive('BattleScene')
+  battle: window.__wordPokemon.game.scene.isActive('BattleScene'),
+  dialogueIcon: Boolean(document.querySelector('.dialogue-next svg.ui-icon')),
+  dialogueText: document.querySelector('.dialogue-next')?.textContent?.trim() ?? ''
 }));
 if (!npcInteraction.dialogue || npcInteraction.battle) {
   throw new Error(`NPC interaction should open dialogue, not battle: ${JSON.stringify(npcInteraction)}`);
+}
+if (!npcInteraction.dialogueIcon || npcInteraction.dialogueText) {
+  throw new Error(`Dialogue advance control must be icon-only: ${JSON.stringify(npcInteraction)}`);
 }
 for (let i = 0; i < 10; i += 1) {
   if (!(await page.locator('#dialogue-layer:not(.hidden)').count())) break;
@@ -250,6 +325,10 @@ await page.evaluate(() => {
 await wait(1000);
 if ((await page.locator('#hud .hud-map').textContent()) !== '1 号道路') {
   throw new Error('Route 1 map did not load');
+}
+const routeMusic = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
+if (routeMusic.track !== 'route') {
+  throw new Error('Route scene should switch to route music automatically: ' + JSON.stringify(routeMusic));
 }
 if ((await page.locator('.answer-button, .question-options').count()) !== 0) {
   throw new Error('Choice buttons should not exist anymore');
@@ -353,8 +432,8 @@ const encounter = await page.evaluate(() => {
 });
 if (encounter.error) throw new Error(encounter.error);
 await wait(220);
-if ((await page.locator('#interact-button span').textContent()) !== '互动') {
-  throw new Error('Wild spawn interaction button should say 互动');
+if ((await page.locator('#interact-button').getAttribute('data-mode')) !== 'interact') {
+  throw new Error('Wild spawn interaction button should switch to interact mode');
 }
 await page.keyboard.press('e');
 await wait(1800);
@@ -363,10 +442,16 @@ const battleStarted = await page.evaluate(() => {
   return {
     active: game.scene.isActive('BattleScene'),
     id: state.activeBattle?.id ?? null,
-    mode: state.activeBattle?.mode ?? null
+    mode: state.activeBattle?.mode ?? null,
+    musicTrack: window.__wordPokemon.audio.getDebugState().track
   };
 });
-if (!battleStarted.active || battleStarted.mode !== 'wild' || battleStarted.id !== encounter.id) {
+if (
+  !battleStarted.active ||
+  battleStarted.mode !== 'wild' ||
+  battleStarted.id !== encounter.id ||
+  battleStarted.musicTrack !== 'battle'
+) {
   throw new Error(`Interacting did not start the expected wild battle: ${JSON.stringify(battleStarted)}`);
 }
 
@@ -381,7 +466,16 @@ if ((await page.locator('.question-panel').getAttribute('data-question-mode')) !
   throw new Error('Move question should use battle feedback mode');
 }
 await answerCurrent();
-await wait(2200);
+await wait(700);
+const normalAttackSfx = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
+if (
+  !normalAttackSfx.recentSfx.includes('correct') ||
+  !normalAttackSfx.recentSfx.includes('attack') ||
+  !normalAttackSfx.recentSfx.includes('hit')
+) {
+  throw new Error(`Correct answers and attacks should play sound effects: ${JSON.stringify(normalAttackSfx)}`);
+}
+await wait(1500);
 if (!(await page.locator('.battle-result-panel').count())) throw new Error('Battle result did not render');
 const afterNormalWin = await page.evaluate((species) => {
   const state = window.__wordPokemon.state;
@@ -453,12 +547,14 @@ const emptyBallState = await page.evaluate(async () => {
   };
   if (!(button instanceof HTMLButtonElement)) return { error: 'catch button missing' };
   const disabled = button.disabled;
-  const text = button.textContent ?? '';
+  const label = button.getAttribute('aria-label') ?? '';
+  const title = button.title;
   button.click();
   await scene.tryCatch();
   return {
     disabled,
-    text,
+    label,
+    title,
     before,
     after: {
       party: state.party.length,
@@ -469,7 +565,7 @@ const emptyBallState = await page.evaluate(async () => {
   };
 });
 if (emptyBallState.error) throw new Error(emptyBallState.error);
-if (!emptyBallState.disabled || !emptyBallState.text.includes('精灵球不足')) {
+if (!emptyBallState.disabled || !emptyBallState.label.includes('没有精灵球') || !emptyBallState.title.includes('没有精灵球')) {
   throw new Error(`Empty pokeball button should be disabled: ${JSON.stringify(emptyBallState)}`);
 }
 if (
@@ -505,15 +601,28 @@ const catchState = await page.evaluate(() => {
     caught: state.caughtSpecies.includes('pidgey'),
     party: state.party.length,
     pc: state.pc.length,
-    pokeballs: state.inventory.pokeballs
+    pokeballs: state.inventory.pokeballs,
+    recentSfx: window.__wordPokemon.audio.getDebugState().recentSfx
   };
 });
-if (catchState.title !== '收服成功！' || !catchState.caught || catchState.party + catchState.pc !== 2 || catchState.pokeballs !== 2) {
+if (
+  catchState.title !== '收服成功！' ||
+  !catchState.caught ||
+  catchState.party + catchState.pc !== 2 ||
+  catchState.pokeballs !== 2 ||
+  !catchState.recentSfx.includes('catchThrow') ||
+  !catchState.recentSfx.includes('catchShake') ||
+  !catchState.recentSfx.includes('catchSuccess')
+) {
   throw new Error(`Pokeball catch flow failed: ${JSON.stringify(catchState)}`);
 }
 
 await page.locator('#battle-result-continue').click();
 await wait(1200);
+const returnMusic = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
+if (returnMusic.track !== 'route') {
+  throw new Error('Returning from battle should restore the source map music: ' + JSON.stringify(returnMusic));
+}
 const trainerSetup = await page.evaluate(async () => {
   const { state, save, game } = window.__wordPokemon;
   const { makePokemon } = await import('/src/game/core/game-state.ts');
@@ -670,19 +779,124 @@ await overlayWait(1000);
 
 await overlayPage.click('[data-menu="settings"]');
 await overlayWait(250);
+const audioSettingDefaults = await overlayPage.evaluate(() => ({
+  musicChecked: document.querySelector('#setting-music-enabled')?.checked ?? false,
+  musicVolume: document.querySelector('#setting-music-volume')?.value ?? '',
+  musicOutput: document.querySelector('#setting-music-volume-value')?.textContent ?? '',
+  sfxChecked: document.querySelector('#setting-sfx-enabled')?.checked ?? false,
+  sfxVolume: document.querySelector('#setting-sfx-volume')?.value ?? '',
+  sfxOutput: document.querySelector('#setting-sfx-volume-value')?.textContent ?? '',
+  liveMusicEnabled: window.__wordPokemon.state.settings.musicEnabled,
+  liveMusicVolume: window.__wordPokemon.state.settings.musicVolume,
+  liveSfxEnabled: window.__wordPokemon.state.settings.sfxEnabled,
+  liveSfxVolume: window.__wordPokemon.state.settings.sfxVolume,
+  audio: window.__wordPokemon.audio.getDebugState()
+}));
+if (
+  !audioSettingDefaults.musicChecked ||
+  audioSettingDefaults.musicVolume !== '35' ||
+  audioSettingDefaults.musicOutput !== '35%' ||
+  audioSettingDefaults.liveMusicEnabled !== true ||
+  Math.abs(audioSettingDefaults.liveMusicVolume - 0.35) > 0.001 ||
+  !audioSettingDefaults.sfxChecked ||
+  audioSettingDefaults.sfxVolume !== '55' ||
+  audioSettingDefaults.sfxOutput !== '55%' ||
+  audioSettingDefaults.liveSfxEnabled !== true ||
+  Math.abs(audioSettingDefaults.liveSfxVolume - 0.55) > 0.001 ||
+  audioSettingDefaults.audio.sfxEnabled !== true ||
+  Math.abs(audioSettingDefaults.audio.sfxVolume - 0.55) > 0.001 ||
+  !audioSettingDefaults.audio.recentSfx.includes('uiClick')
+) {
+  throw new Error(`Audio settings defaults are incorrect: ${JSON.stringify(audioSettingDefaults)}`);
+}
 await overlayPage.locator('#setting-reduced-effects').check();
 await overlayWait(200);
+await overlayPage.locator('label[for="setting-music-enabled"]').click();
+await overlayPage.evaluate(() => {
+  const input = document.querySelector('#setting-music-volume');
+  if (!(input instanceof HTMLInputElement)) throw new Error('Music volume input missing');
+  input.value = '20';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await overlayPage.evaluate(() => {
+  const input = document.querySelector('#setting-sfx-volume');
+  if (!(input instanceof HTMLInputElement)) throw new Error('SFX volume input missing');
+  input.value = '45';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await overlayWait(250);
 const reducedSetting = await overlayPage.evaluate(async () => {
   const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
   const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
   return {
     live: window.__wordPokemon.state.settings.reducedEffects,
     stored: saved.settings?.reducedEffects,
-    checked: document.querySelector('#setting-reduced-effects')?.checked ?? false
+    checked: document.querySelector('#setting-reduced-effects')?.checked ?? false,
+    musicLive: window.__wordPokemon.state.settings.musicEnabled,
+    musicStored: saved.settings?.musicEnabled,
+    volumeLive: window.__wordPokemon.state.settings.musicVolume,
+    volumeStored: saved.settings?.musicVolume,
+    volumeDisabled: document.querySelector('#setting-music-volume')?.disabled ?? false,
+    volumeOutput: document.querySelector('#setting-music-volume-value')?.textContent ?? '',
+    sfxLive: window.__wordPokemon.state.settings.sfxEnabled,
+    sfxStored: saved.settings?.sfxEnabled,
+    sfxVolumeLive: window.__wordPokemon.state.settings.sfxVolume,
+    sfxVolumeStored: saved.settings?.sfxVolume,
+    sfxVolumeDisabled: document.querySelector('#setting-sfx-volume')?.disabled ?? false,
+    sfxVolumeOutput: document.querySelector('#setting-sfx-volume-value')?.textContent ?? '',
+    audio: window.__wordPokemon.audio.getDebugState()
   };
 });
 if (reducedSetting.live !== true || reducedSetting.stored !== true || !reducedSetting.checked) {
   throw new Error(`Reduced-effects setting was not saved: ${JSON.stringify(reducedSetting)}`);
+}
+if (
+  reducedSetting.musicLive !== false ||
+  reducedSetting.musicStored !== false ||
+  Math.abs(reducedSetting.volumeLive - 0.2) > 0.001 ||
+  Math.abs(reducedSetting.volumeStored - 0.2) > 0.001 ||
+  !reducedSetting.volumeDisabled ||
+  reducedSetting.volumeOutput !== '20%' ||
+  reducedSetting.audio.enabled !== false ||
+  reducedSetting.sfxLive !== true ||
+  reducedSetting.sfxStored !== true ||
+  Math.abs(reducedSetting.sfxVolumeLive - 0.45) > 0.001 ||
+  Math.abs(reducedSetting.sfxVolumeStored - 0.45) > 0.001 ||
+  reducedSetting.sfxVolumeDisabled ||
+  reducedSetting.sfxVolumeOutput !== '45%' ||
+  reducedSetting.audio.sfxEnabled !== true ||
+  Math.abs(reducedSetting.audio.sfxVolume - 0.45) > 0.001 ||
+  !reducedSetting.audio.recentSfx.includes('uiClick')
+) {
+  throw new Error(`Music and SFX settings were not independently applied or saved: ${JSON.stringify(reducedSetting)}`);
+}
+await overlayPage.locator('label[for="setting-sfx-enabled"]').click();
+await overlayWait(150);
+const sfxMuted = await overlayPage.evaluate(() => ({
+  live: window.__wordPokemon.state.settings.sfxEnabled,
+  volumeDisabled: document.querySelector('#setting-sfx-volume')?.disabled ?? false,
+  audio: window.__wordPokemon.audio.getDebugState()
+}));
+if (sfxMuted.live !== false || !sfxMuted.volumeDisabled || sfxMuted.audio.sfxEnabled !== false) {
+  throw new Error(`SFX toggle did not mute effects independently: ${JSON.stringify(sfxMuted)}`);
+}
+await overlayPage.locator('label[for="setting-sfx-enabled"]').click();
+await overlayWait(180);
+const sfxRestored = await overlayPage.evaluate(() => ({
+  live: window.__wordPokemon.state.settings.sfxEnabled,
+  volume: window.__wordPokemon.state.settings.sfxVolume,
+  audio: window.__wordPokemon.audio.getDebugState()
+}));
+if (
+  sfxRestored.live !== true ||
+  Math.abs(sfxRestored.volume - 0.45) > 0.001 ||
+  sfxRestored.audio.sfxEnabled !== true ||
+  Math.abs(sfxRestored.audio.sfxVolume - 0.45) > 0.001 ||
+  !sfxRestored.audio.recentSfx.includes('confirm')
+) {
+  throw new Error(`SFX toggle did not restore effects: ${JSON.stringify(sfxRestored)}`);
 }
 await overlayPage.keyboard.press('Escape');
 await overlayWait(250);
@@ -712,6 +926,22 @@ await overlayPage.evaluate(async () => {
   window.__overlayQuestion = window.__wordPokemon.ui.askQuestion(engine.makeQuestion(['g3a-m3-naughty'], 'context'));
 });
 await overlayPage.waitForSelector('#question-input');
+const pronunciationUi = await overlayPage.evaluate(() => ({
+  speakText: window.__wordPokemon.ui.lastQuestion?.speakText ?? '',
+  word: window.__wordPokemon.ui.lastQuestion?.word?.word ?? '',
+  speakerIcon: Boolean(document.querySelector('#question-speaker svg.ui-icon')),
+  submitIcon: Boolean(document.querySelector('#question-submit svg.ui-icon')),
+  submitText: document.querySelector('#question-submit')?.textContent?.trim() ?? ''
+}));
+if (
+  !pronunciationUi.speakText ||
+  pronunciationUi.speakText !== pronunciationUi.word ||
+  !pronunciationUi.speakerIcon ||
+  !pronunciationUi.submitIcon ||
+  pronunciationUi.submitText
+) {
+  throw new Error(`Question pronunciation and icon controls are incomplete: ${JSON.stringify(pronunciationUi)}`);
+}
 await overlayPage.keyboard.press('b');
 await overlayWait(250);
 const layeredQuestion = await overlayPage.evaluate(() => ({
@@ -722,16 +952,43 @@ if (!layeredQuestion.question || layeredQuestion.modal) {
   throw new Error(`Question overlay was covered by a menu: ${JSON.stringify(layeredQuestion)}`);
 }
 const overlayQuestion = await overlayPage.evaluate(() => window.__wordPokemon.ui.lastQuestion);
-await overlayPage.locator('#question-input').fill(overlayQuestion.answer);
+await overlayPage.locator('#question-input').fill(`${overlayQuestion.answer}x`);
 await overlayPage.locator('#question-input').press('Enter');
 await overlayPage.waitForSelector('.question-feedback.show', { timeout: 5000 });
 await overlayPage.locator('#question-continue').click();
 await overlayWait(250);
+const wrongAnswerSfx = await overlayPage.evaluate(() => window.__wordPokemon.audio.getDebugState());
+if (!wrongAnswerSfx.recentSfx.includes('wrong')) {
+  throw new Error(`Wrong answers should play a distinct sound effect: ${JSON.stringify(wrongAnswerSfx)}`);
+}
 
 await overlayPage.reload({ waitUntil: 'domcontentloaded' });
-await overlayWait(1400);
-const persistedSetting = await overlayPage.evaluate(() => window.__wordPokemon.state.settings.reducedEffects);
-if (persistedSetting !== true) throw new Error('Reduced-effects setting did not survive reload');
+await overlayPage.waitForFunction(
+  () => window.__wordPokemon?.audio.getDebugState().track === 'title',
+  null,
+  { timeout: 6000 }
+);
+const persistedSetting = await overlayPage.evaluate(() => ({
+  reducedEffects: window.__wordPokemon.state.settings.reducedEffects,
+  musicEnabled: window.__wordPokemon.state.settings.musicEnabled,
+  musicVolume: window.__wordPokemon.state.settings.musicVolume,
+  sfxEnabled: window.__wordPokemon.state.settings.sfxEnabled,
+  sfxVolume: window.__wordPokemon.state.settings.sfxVolume,
+  audio: window.__wordPokemon.audio.getDebugState()
+}));
+if (
+  persistedSetting.reducedEffects !== true ||
+  persistedSetting.musicEnabled !== false ||
+  Math.abs(persistedSetting.musicVolume - 0.2) > 0.001 ||
+  persistedSetting.sfxEnabled !== true ||
+  Math.abs(persistedSetting.sfxVolume - 0.45) > 0.001 ||
+  persistedSetting.audio.enabled !== false ||
+  persistedSetting.audio.sfxEnabled !== true ||
+  Math.abs(persistedSetting.audio.sfxVolume - 0.45) > 0.001 ||
+  persistedSetting.audio.track !== 'title'
+) {
+  throw new Error(`Audio settings did not survive reload: ${JSON.stringify(persistedSetting)}`);
+}
 await overlayContext.close();
 
 const saveContext = await browser.newContext();
@@ -797,7 +1054,14 @@ if (migration.version !== 3 || migration.playerName !== '迁移训练家' || mig
 if (migration.xp !== 0 || !Number.isFinite(migration.xpToNext) || migration.xpToNext <= 0) {
   throw new Error(`Migrated Pokemon is missing XP defaults: ${JSON.stringify(migration)}`);
 }
-if (!migration.settings || migration.settings.reducedEffects !== false) {
+if (
+  !migration.settings ||
+  migration.settings.reducedEffects !== false ||
+  migration.settings.musicEnabled !== true ||
+  Math.abs(migration.settings.musicVolume - 0.35) > 0.001 ||
+  migration.settings.sfxEnabled !== true ||
+  Math.abs(migration.settings.sfxVolume - 0.55) > 0.001
+) {
   throw new Error(`Migrated save is missing settings defaults: ${JSON.stringify(migration)}`);
 }
 
@@ -832,6 +1096,7 @@ const backupRecovery = await savePageRecovered.evaluate(async () => {
   const { saveLoadInfo, hasSave } = await import('/src/game/core/game-state.ts');
   return {
     playerName: window.__wordPokemon.state.playerName,
+    settings: window.__wordPokemon.state.settings,
     source: saveLoadInfo.source,
     recovered: saveLoadInfo.recovered,
     hasSave: hasSave()
@@ -841,12 +1106,104 @@ if (
   backupRecovery.playerName !== '备份训练家' ||
   backupRecovery.source !== 'backup' ||
   !backupRecovery.recovered ||
-  !backupRecovery.hasSave
+  !backupRecovery.hasSave ||
+  backupRecovery.settings.sfxEnabled !== true ||
+  Math.abs(backupRecovery.settings.sfxVolume - 0.55) > 0.001
 ) {
   throw new Error(`Corrupt primary save did not recover from backup: ${JSON.stringify(backupRecovery)}`);
 }
 await recoveryContext.close();
 
+const challengeContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await challengeContext.addInitScript((save) => {
+  localStorage.clear();
+  localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
+}, {
+  version: 3,
+  started: true,
+  playerName: '挑战测试',
+  playerCharacter: 'red',
+  starterId: 'bulbasaur',
+  currentMap: 'route1',
+  playerX: 14,
+  playerY: 9,
+  facing: 'up',
+  party: [{
+    uid: 'challenge-starter',
+    speciesId: 'bulbasaur',
+    level: 8,
+    hp: 30,
+    maxHp: 30,
+    moves: [],
+    xp: 0,
+    xpToNext: 30
+  }],
+  pc: [],
+  inventory: { pokeballs: 2, potions: 2 },
+  coins: 200,
+  badges: [],
+  seenSpecies: ['bulbasaur'],
+  caughtSpecies: ['bulbasaur'],
+  wordProgress: {},
+  flags: { hasStarter: true },
+  settings: { reducedEffects: true },
+  totalSteps: 0,
+  trailProgress: 0,
+  lastCenter: { map: 'centerViridian', x: 13, y: 13 },
+  activeBattle: null,
+  pendingToast: null,
+  savedAt: 1
+});
+const challengePage = await challengeContext.newPage();
+challengePage.on('pageerror', (error) => errors.push(`challenge pageerror: ${error.message}`));
+await challengePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await challengePage.waitForSelector('#title-continue', { timeout: 6000 });
+await challengePage.click('#title-continue');
+await challengePage.waitForFunction(
+  () => {
+    const text = document.querySelector('.dialogue-text')?.textContent ?? '';
+    return text.includes('主动') || window.__wordPokemon.game.scene.isActive('BattleScene');
+  },
+  null,
+  { timeout: 10000 }
+);
+const proactiveChallenge = await challengePage.evaluate(() => ({
+  dialogue: Boolean(document.querySelector('#dialogue-layer:not(.hidden)')),
+  dialogueText: document.querySelector('.dialogue-text')?.textContent ?? '',
+  battle: window.__wordPokemon.game.scene.isActive('BattleScene')
+}));
+if (!proactiveChallenge.dialogue || proactiveChallenge.battle || !proactiveChallenge.dialogueText.includes('主动')) {
+  throw new Error(`Trainer should challenge proactively before battle: ${JSON.stringify(proactiveChallenge)}`);
+}
+for (let i = 0; i < 12; i += 1) {
+  if (!(await challengePage.locator('#dialogue-layer:not(.hidden)').count())) break;
+  await challengePage.locator('.dialogue-box').click();
+  await wait(220);
+}
+await challengePage.waitForFunction(() => window.__wordPokemon.game.scene.isActive('BattleScene'), null, { timeout: 6000 });
+const unavoidableBattle = await challengePage.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  return {
+    mode: state.activeBattle?.mode ?? null,
+    trainerName: state.activeBattle?.trainerName ?? '',
+    catchButtons: document.querySelectorAll('#battle-catch').length,
+    runButtons: document.querySelectorAll('#battle-run').length,
+    bagIcon: Boolean(document.querySelector('#battle-bag svg.ui-icon')),
+    bagText: document.querySelector('#battle-bag')?.textContent?.trim() ?? ''
+  };
+});
+if (
+  unavoidableBattle.mode !== 'trainer' ||
+  unavoidableBattle.trainerName !== '小茂' ||
+  unavoidableBattle.catchButtons !== 0 ||
+  unavoidableBattle.runButtons !== 0 ||
+  !unavoidableBattle.bagIcon ||
+  !/^\d+$/.test(unavoidableBattle.bagText)
+) {
+  throw new Error(`Proactive trainer battle must be unavoidable and icon-driven: ${JSON.stringify(unavoidableBattle)}`);
+}
+await challengeContext.close();
+
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, settings/overlay stack, save migration/backup recovery');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery');
 await browser.close();

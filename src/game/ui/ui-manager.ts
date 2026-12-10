@@ -9,6 +9,7 @@ import {
   WORD_MAP
 } from '../data/vocabulary';
 import { state, saveNow, healParty } from '../core/game-state';
+import { audio } from '../core/audio-manager';
 import type { InputAction } from '../core/input-actions';
 import type {
   Inventory,
@@ -72,6 +73,52 @@ const trainerImage = (sprite: string, className = 'trainer-img') =>
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
 
+type UiIconName =
+  | 'dex'
+  | 'party'
+  | 'bag'
+  | 'map'
+  | 'settings'
+  | 'steps'
+  | 'coin'
+  | 'badge'
+  | 'save'
+  | 'talk'
+  | 'interact'
+  | 'inspect'
+  | 'submit'
+  | 'speaker'
+  | 'music'
+  | 'next'
+  | 'catch'
+  | 'potion'
+  | 'run';
+
+const UI_ICON_PATHS: Record<UiIconName, string> = {
+  dex: '<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v17H7.5A2.5 2.5 0 0 0 5 21.5V4.5Z"/><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H20"/><path d="M9 7h7M9 10h5"/>',
+  party: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h5.2M15.3 12h5.2"/><circle cx="12" cy="12" r="2.4"/>',
+  bag: '<path d="M5.5 8.5h13l-1 11.5h-11l-1-11.5Z"/><path d="M9 8.5V6a3 3 0 0 1 6 0v2.5"/><path d="M9 13h6"/>',
+  map: '<path d="m3.5 6 5.5-2 6 2 5.5-2v14l-5.5 2-6-2-5.5 2V6Z"/><path d="M9 4v14M15 6v14"/>',
+  settings: '<circle cx="12" cy="12" r="3.1"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+  steps: '<path d="M8.5 4c1.8 0 2.8 1.5 2.8 3.3 0 1.8-1 2.7-2.4 2.7S6 9.2 6 7.6C6 5.6 6.9 4 8.5 4Z"/><path d="M5.5 12.5c1.8-.4 3.2.7 3.4 2.6.2 2-.9 3.1-2.5 2.9-1.6-.2-2.4-1.5-2.2-3.2.1-1.1.5-2 1.3-2.3Z"/><path d="M15.5 5.5c1.6 0 2.5 1.6 2.5 3.5s-1 2.9-2.5 2.9-2.4-1-2.4-2.9.9-3.5 2.4-3.5Z"/><path d="M18.5 14c1.6.2 2.4 1.4 2.2 3.1-.2 1.7-1.2 2.6-2.7 2.4-1.5-.2-2.2-1.4-2-3.1.2-1.4.9-2.4 2.5-2.4Z"/>',
+  coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M9.5 9.2c0-1 1.1-1.7 2.5-1.7s2.5.7 2.5 1.7-1 1.5-2.5 1.8-2.5.8-2.5 1.8 1.1 1.7 2.5 1.7 2.5-.7 2.5-1.7"/>',
+  badge: '<path d="m12 3 2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.5-.8L12 3Z"/>',
+  save: '<path d="M5 3h11l3 3v15H5V3Z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
+  talk: '<path d="M4 4.5h16v11H9.5L4 19V4.5Z"/><path d="M8 8.5h8M8 11.5h5"/>',
+  interact: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/><circle cx="12" cy="12" r="2.5"/>',
+  inspect: '<circle cx="10.5" cy="10.5" r="6.2"/><path d="m15.2 15.2 5 5"/>',
+  submit: '<path d="M4 12h15M13.5 6.5 19 12l-5.5 5.5"/>',
+  speaker: '<path d="M4 9h4l5-4v14l-5-4H4V9Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+  music: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+  next: '<path d="m6 9 6 6 6-6"/>',
+  catch: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h5.2M15.3 12h5.2"/><circle cx="12" cy="12" r="2.4"/>',
+  potion: '<path d="M9 3h6M10 3v5.2l-4 4.2V20h12v-7.6l-4-4.2V3"/><path d="M8 15h8"/>',
+  run: '<path d="M14 4h6v16h-6"/><path d="M3 12h10M9.5 8l4 4-4 4"/>'
+};
+
+const uiIcon = (name: UiIconName, className = ''): string =>
+  `<svg class="ui-icon${className ? ` ${className}` : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI_ICON_PATHS[name]}</svg>`;
+
 export class UIManager {
   private game: Phaser.Game | null = null;
   private hud: HTMLElement;
@@ -83,9 +130,10 @@ export class UIManager {
   private titleScreen: HTMLElement;
   private questionLayer: HTMLElement;
   private modalClose: (() => void) | null = null;
-  private worldInteractLabel: '对话' | '互动' | '调查' | null = null;
+  private worldInteractMode: 'talk' | 'interact' | 'inspect' | null = null;
   private overlays: OverlayEntry[] = [];
   private overlaySequence = 0;
+  private speechToken = 0;
 
   lastQuestion: QuizQuestion | null = null;
 
@@ -318,18 +366,18 @@ export class UIManager {
         <span class="hud-sub">${escapeHtml(mapSubtitle)}</span>
       </div>
       <div class="hud-stats">
-        <span title="探索步数">步 <b>${state.totalSteps}</b></span>
-        <span title="金币">币 <b>${state.coins}</b></span>
-        <span title="单词掌握">词 <b>${learned}/${WORDS.length}</b></span>
-        <span title="徽章">章 <b>${state.badges.length}</b></span>
-        <span class="hud-save" title="每次移动、答题和战斗都会自动保存">存 <b>✓</b></span>
+        <span title="探索步数" aria-label="探索步数">${uiIcon('steps')}<b>${state.totalSteps}</b></span>
+        <span title="金币" aria-label="金币">${uiIcon('coin')}<b>${state.coins}</b></span>
+        <span title="单词掌握" aria-label="单词掌握">${uiIcon('dex')}<b>${learned}/${WORDS.length}</b></span>
+        <span title="徽章" aria-label="徽章">${uiIcon('badge')}<b>${state.badges.length}</b></span>
+        <span class="hud-save" title="每次移动、答题和战斗都会自动保存" aria-label="自动保存">${uiIcon('save')}<b>✓</b></span>
       </div>
       <div class="hud-menu">
-        <button class="hud-button" data-menu="dex" title="单词图鉴">图鉴</button>
-        <button class="hud-button" data-menu="party" title="队伍">队伍</button>
-        <button class="hud-button" data-menu="bag" title="背包">背包</button>
-        <button class="hud-button" data-menu="map" title="冒险地图">地图</button>
-        <button class="hud-button" data-menu="settings" title="设置">设置</button>
+        <button class="hud-button" data-menu="dex" title="单词图鉴" aria-label="单词图鉴">${uiIcon('dex')}</button>
+        <button class="hud-button" data-menu="party" title="队伍" aria-label="队伍">${uiIcon('party')}</button>
+        <button class="hud-button" data-menu="bag" title="背包" aria-label="背包">${uiIcon('bag')}</button>
+        <button class="hud-button" data-menu="map" title="冒险地图" aria-label="冒险地图">${uiIcon('map')}</button>
+        <button class="hud-button" data-menu="settings" title="设置" aria-label="设置">${uiIcon('settings')}</button>
       </div>
     `;
   }
@@ -349,14 +397,17 @@ export class UIManager {
       <div class="dpad" aria-label="移动方向">
         <button class="dpad-button up" data-dir="up" aria-label="向上">▲</button>
         <button class="dpad-button left" data-dir="left" aria-label="向左">◀</button>
-        <button class="dpad-button center" aria-label="互动">E</button>
+        <button class="dpad-button center" aria-label="互动">${uiIcon('talk')}<small>E</small></button>
         <button class="dpad-button right" data-dir="right" aria-label="向右">▶</button>
         <button class="dpad-button down" data-dir="down" aria-label="向下">▼</button>
       </div>
       <div class="world-hint">方向键 / WASD 移动 · E / 空格互动 · Tab 图鉴 · P 队伍 · B 背包 · M 地图</div>
-      <button class="interact-button" id="interact-button"><span>调查</span><small>E</small></button>
+      <button class="interact-button" id="interact-button" data-mode="inspect" aria-label="调查" title="调查">
+        <span class="interact-icon">${uiIcon('inspect')}</span>
+        <small>E</small>
+      </button>
     `;
-    this.worldInteractLabel = '调查';
+    this.worldInteractMode = 'inspect';
     this.worldUi.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((button) => {
       const dir = button.dataset.dir!;
       const step = () => {
@@ -376,12 +427,21 @@ export class UIManager {
     this.worldUi.classList.add('hidden');
   }
 
-  setWorldInteractLabel(label: '对话' | '互动' | '调查'): void {
-    if (this.worldInteractLabel === label) return;
-    const text = document.querySelector<HTMLElement>('#interact-button span');
-    if (!text) return;
-    text.textContent = label;
-    this.worldInteractLabel = label;
+  setWorldInteractMode(mode: 'talk' | 'interact' | 'inspect'): void {
+    if (this.worldInteractMode === mode) return;
+    const button = document.querySelector<HTMLButtonElement>('#interact-button');
+    const icon = button?.querySelector<HTMLElement>('.interact-icon');
+    if (!button || !icon) return;
+    const meta = {
+      talk: { label: '对话', icon: 'talk' },
+      interact: { label: '互动', icon: 'interact' },
+      inspect: { label: '调查', icon: 'inspect' }
+    } as const;
+    button.dataset.mode = mode;
+    button.setAttribute('aria-label', meta[mode].label);
+    button.title = meta[mode].label;
+    icon.innerHTML = uiIcon(meta[mode].icon);
+    this.worldInteractMode = mode;
   }
 
   showDialogue(pages: string[], speaker?: string): Promise<void> {
@@ -398,7 +458,7 @@ export class UIManager {
       <div class="dialogue-box" role="dialog" aria-live="polite">
         <div class="dialogue-speaker">${escapeHtml(pages[0].split('：')[0] || speaker || '旁白')}</div>
         <div class="dialogue-text"></div>
-        <button class="dialogue-next" type="button">继续 <span>▼</span></button>
+        <button class="dialogue-next" type="button" aria-label="继续对话" title="继续对话">${uiIcon('next')}</button>
         <div class="dialogue-dots">${pages.map((_, index) => `<i class="${index === 0 ? 'active' : ''}"></i>`).join('')}</div>
       </div>
     `;
@@ -413,6 +473,7 @@ export class UIManager {
       speakerEl.textContent = colonIndex > 0 ? raw.slice(0, colonIndex) : speaker || '旁白';
       text = colonIndex > 0 ? raw.slice(colonIndex + 1).trim() : raw;
       textEl.textContent = '';
+      audio.playSfx('dialogue');
       shown = 0;
       ready = false;
       if (typingTimer !== null) window.clearInterval(typingTimer);
@@ -426,7 +487,10 @@ export class UIManager {
         }
       }, 24);
       dots.forEach((dot, index) => dot.classList.toggle('active', index === pageIndex));
-      nextButton.innerHTML = pageIndex === pages.length - 1 ? '完成 <span>★</span>' : '继续 <span>▼</span>';
+      const isLastPage = pageIndex === pages.length - 1;
+      nextButton.innerHTML = uiIcon('next');
+      nextButton.setAttribute('aria-label', isLastPage ? '完成对话' : '继续对话');
+      nextButton.title = isLastPage ? '完成对话' : '继续对话';
     };
 
     return new Promise<void>((resolve) => {
@@ -495,12 +559,14 @@ export class UIManager {
       if (closing) return;
       closing = true;
       if (!this.removeOverlay(entry)) return;
+      if (notify) audio.playSfx('cancel');
       if (this.modalClose === notifyClose) this.modalClose = null;
       if (notify) options.onClose?.();
     };
     const notifyClose = (): void => close(true);
     entry.close = close;
     this.modalClose = notifyClose;
+    audio.playSfx('uiClick');
     this.modalLayer.querySelector('.modal-close')?.addEventListener('click', notifyClose);
     this.modalLayer.querySelector('.modal-backdrop')?.addEventListener('click', notifyClose);
     window.requestAnimationFrame(() => {
@@ -583,7 +649,8 @@ export class UIManager {
                     ${words.map((word) => {
                       const progress = state.wordProgress[word.id];
                       return `
-                        <button class="dex-card ${progress?.mastery ? 'learned' : ''}" data-word="${word.id}">
+                        <button class="dex-card ${progress?.mastery ? 'learned' : ''}" data-word="${word.id}" aria-label="播放 ${escapeHtml(word.word)} 的发音" title="播放 ${escapeHtml(word.word)} 的发音">
+                          <span class="dex-speak">${uiIcon('speaker')}</span>
                           <span class="dex-word">${escapeHtml(word.word)}</span>
                           ${word.phonetic ? `<span class="dex-phonetic">${escapeHtml(word.phonetic)}</span>` : ''}
                           <span class="dex-meaning">${escapeHtml(word.meaning)}</span>
@@ -712,9 +779,13 @@ export class UIManager {
 
   showSettings(): void {
     const reduced = state.settings.reducedEffects === true;
+    const musicEnabled = state.settings.musicEnabled !== false;
+    const musicVolume = Math.round(state.settings.musicVolume * 100);
+    const sfxEnabled = state.settings.sfxEnabled !== false;
+    const sfxVolume = Math.round(state.settings.sfxVolume * 100);
     this.openModal(`
       <div class="modal-kicker">冒险设置</div>
-      <h2 class="modal-title">画面与体验</h2>
+      <h2 class="modal-title">画面、声音与体验</h2>
       <p class="modal-subtitle">设置会立即保存，对之后的战斗和野外遭遇生效。</p>
       <div class="settings-list">
         <label class="settings-row" for="setting-reduced-effects">
@@ -723,6 +794,46 @@ export class UIManager {
             <b>减少闪光与镜头震动</b>
             <small>关闭战斗闪光和震屏，保留场景切换需要的淡入淡出。</small>
           </span>
+        </label>
+        <div class="settings-row settings-music-row">
+          <span class="settings-badge">${uiIcon('music')}</span>
+          <span class="settings-copy">
+            <b>背景音乐</b>
+            <small>原创 8-bit 循环配乐，会随标题、地图和战斗自动切换。</small>
+          </span>
+          <label class="settings-switch" for="setting-music-enabled" aria-label="开启或关闭背景音乐">
+            <input id="setting-music-enabled" type="checkbox" ${musicEnabled ? 'checked' : ''} />
+            <span class="settings-switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+        <label class="settings-row settings-volume-row" for="setting-music-volume">
+          <span class="settings-badge">${uiIcon('speaker')}</span>
+          <span class="settings-copy">
+            <b>音乐音量</b>
+            <small>单词朗读时音乐会自动降低，避免盖住发音。</small>
+          </span>
+          <input id="setting-music-volume" type="range" min="0" max="100" step="5" value="${musicVolume}" ${musicEnabled ? '' : 'disabled'} />
+          <output id="setting-music-volume-value" for="setting-music-volume">${musicVolume}%</output>
+        </label>
+        <div class="settings-row settings-sfx-row">
+          <span class="settings-badge">${uiIcon('speaker')}</span>
+          <span class="settings-copy">
+            <b>游戏音效</b>
+            <small>脚步、草丛、答题、战斗、收服与升级提示音。</small>
+          </span>
+          <label class="settings-switch" for="setting-sfx-enabled" aria-label="开启或关闭游戏音效">
+            <input id="setting-sfx-enabled" type="checkbox" ${sfxEnabled ? 'checked' : ''} />
+            <span class="settings-switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+        <label class="settings-row settings-volume-row settings-sfx-volume-row" for="setting-sfx-volume">
+          <span class="settings-badge">${uiIcon('speaker')}</span>
+          <span class="settings-copy">
+            <b>音效音量</b>
+            <small>与背景音乐独立保存；播放单词发音时音效不会被压低。</small>
+          </span>
+          <input id="setting-sfx-volume" type="range" min="0" max="100" step="5" value="${sfxVolume}" ${sfxEnabled ? '' : 'disabled'} />
+          <output id="setting-sfx-volume-value" for="setting-sfx-volume">${sfxVolume}%</output>
         </label>
       </div>
       <button class="comic-button primary" id="settings-close" type="button">返回冒险</button>
@@ -733,6 +844,62 @@ export class UIManager {
       saveNow();
       this.showToast(toggle.checked ? '已减少闪光与镜头震动' : '已恢复完整战斗特效', 'good');
     });
+    const musicToggle = document.getElementById('setting-music-enabled') as HTMLInputElement | null;
+    const volumeInput = document.getElementById('setting-music-volume') as HTMLInputElement | null;
+    const volumeOutput = document.getElementById('setting-music-volume-value') as HTMLOutputElement | null;
+    const volumeRow = volumeInput?.closest('.settings-volume-row') as HTMLElement | null;
+    const updateVolumeLabel = (): void => {
+      if (volumeOutput && volumeInput) volumeOutput.textContent = `${volumeInput.value}%`;
+    };
+    musicToggle?.addEventListener('change', () => {
+      void audio.unlock();
+      state.settings.musicEnabled = musicToggle.checked;
+      audio.setEnabled(musicToggle.checked);
+      if (volumeInput) volumeInput.disabled = !musicToggle.checked;
+      volumeRow?.classList.toggle('is-muted', !musicToggle.checked);
+      saveNow();
+      this.showToast(musicToggle.checked ? '背景音乐已开启' : '背景音乐已关闭', 'good');
+    });
+    volumeInput?.addEventListener('input', () => {
+      state.settings.musicVolume = Number(volumeInput.value) / 100;
+      audio.setVolume(state.settings.musicVolume);
+      updateVolumeLabel();
+    });
+    volumeInput?.addEventListener('change', () => {
+      updateVolumeLabel();
+      saveNow();
+    });
+    volumeRow?.classList.toggle('is-muted', !musicEnabled);
+
+    const sfxToggle = document.getElementById('setting-sfx-enabled') as HTMLInputElement | null;
+    const sfxVolumeInput = document.getElementById('setting-sfx-volume') as HTMLInputElement | null;
+    const sfxVolumeOutput = document.getElementById('setting-sfx-volume-value') as HTMLOutputElement | null;
+    const sfxVolumeRow = sfxVolumeInput?.closest('.settings-volume-row') as HTMLElement | null;
+    const updateSfxVolumeLabel = (): void => {
+      if (sfxVolumeOutput && sfxVolumeInput) sfxVolumeOutput.textContent = `${sfxVolumeInput.value}%`;
+    };
+    sfxToggle?.addEventListener('change', () => {
+      void audio.unlock();
+      state.settings.sfxEnabled = sfxToggle.checked;
+      audio.setSfxEnabled(sfxToggle.checked);
+      if (sfxVolumeInput) sfxVolumeInput.disabled = !sfxToggle.checked;
+      sfxVolumeRow?.classList.toggle('is-muted', !sfxToggle.checked);
+      saveNow();
+      if (sfxToggle.checked) audio.playSfx('confirm');
+      this.showToast(sfxToggle.checked ? '游戏音效已开启' : '游戏音效已关闭', 'good');
+    });
+    sfxVolumeInput?.addEventListener('input', () => {
+      state.settings.sfxVolume = Number(sfxVolumeInput.value) / 100;
+      audio.setSfxVolume(state.settings.sfxVolume);
+      updateSfxVolumeLabel();
+    });
+    sfxVolumeInput?.addEventListener('change', () => {
+      updateSfxVolumeLabel();
+      audio.playSfx('uiClick');
+      saveNow();
+    });
+    sfxVolumeRow?.classList.toggle('is-muted', !sfxEnabled);
+
     document.getElementById('settings-close')?.addEventListener('click', () => this.modalClose?.());
   }
 
@@ -774,6 +941,7 @@ export class UIManager {
     `);
     document.getElementById('heal-confirm')?.addEventListener('click', () => {
       healParty();
+      audio.playSfx('heal');
       this.closeModal();
       onHeal();
     });
@@ -952,10 +1120,11 @@ export class UIManager {
     }
     if (actions) {
       const hasPokeballs = options.pokeballs > 0;
+      const catchLabel = hasPokeballs ? `投出精灵球收服，剩余 ${options.pokeballs} 个` : '没有精灵球，请先去友好商店购买';
       actions.innerHTML = `
-        ${options.catchable ? `<button class="battle-action catch" id="battle-catch" type="button" ${hasPokeballs ? '' : 'disabled aria-disabled="true"'} title="${hasPokeballs ? '投出精灵球收服野生宝可梦' : '没有精灵球，请先去友好商店购买'}">球 ${hasPokeballs ? `收服 ×${options.pokeballs}` : '精灵球不足'}</button>` : ''}
-        <button class="battle-action" id="battle-bag">药 背包</button>
-        ${options.catchable ? '<button class="battle-action" id="battle-run">逃 逃跑</button>' : ''}
+        ${options.catchable ? `<button class="battle-action catch icon-only" id="battle-catch" type="button" ${hasPokeballs ? '' : 'disabled aria-disabled="true"'} aria-label="${catchLabel}" title="${catchLabel}">${uiIcon('catch')}<span class="battle-action-count">${options.pokeballs}</span></button>` : ''}
+        <button class="battle-action icon-only" id="battle-bag" type="button" aria-label="使用伤药，剩余 ${state.inventory.potions} 瓶" title="使用伤药，剩余 ${state.inventory.potions} 瓶">${uiIcon('potion')}<span class="battle-action-count">${state.inventory.potions}</span></button>
+        ${options.catchable ? `<button class="battle-action icon-only" id="battle-run" type="button" aria-label="逃跑" title="逃跑">${uiIcon('run')}</button>` : ''}
       `;
       if (hasPokeballs) {
         document.getElementById('battle-catch')?.addEventListener('click', handlers.onCatch);
@@ -983,7 +1152,7 @@ export class UIManager {
         <div class="modal-kicker">${win ? '战斗胜利' : '暂时撤退'}</div>
         <h2>${escapeHtml(title)}</h2>
         <p>${escapeHtml(text)}</p>
-        <button class="comic-button primary" id="battle-result-continue">继续冒险</button>
+        <button class="comic-button primary icon-only" id="battle-result-continue" type="button" aria-label="继续冒险" title="继续冒险">${uiIcon('next')}</button>
       </section>
     `;
     let finished = false;
@@ -1028,9 +1197,8 @@ export class UIManager {
     const previousPreventDefault = keyboardManager?.preventDefault ?? true;
     if (keyboardManager) keyboardManager.preventDefault = false;
     const layer = this.questionLayer;
-    const speakingButton = question.speakText
-      ? `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音">♪</button>`
-      : '';
+    const speakText = question.speakText ?? question.word.word;
+    const speakingButton = `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>`;
     layer.innerHTML = `
       <div class="question-backdrop"></div>
       <section class="question-panel kind-${question.kind}" data-question-mode="${mode}">
@@ -1048,16 +1216,16 @@ export class UIManager {
         <div class="question-fill-hint">填空 · 输入完整英文</div>
         <div class="question-input-wrap">
           <input id="question-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填写英文单词或短语" aria-label="填写英文答案" />
-          <button id="question-submit" type="button">提交</button>
+          <button id="question-submit" class="icon-only" type="button" aria-label="提交答案" title="提交答案">${uiIcon('submit')}</button>
         </div>
         <div class="question-feedback" id="question-feedback"></div>
       </section>
     `;
-    if (question.speakText) {
-      window.setTimeout(() => this.speakEnglish(question.speakText!), 180);
+    if (question.kind === 'listen') {
+      window.setTimeout(() => this.speakEnglish(speakText), 180);
     }
     layer.querySelector('#question-speaker')?.addEventListener('click', () => {
-      if (question.speakText) this.speakEnglish(question.speakText);
+      this.speakEnglish(speakText);
     });
 
     const input = layer.querySelector<HTMLInputElement>('#question-input');
@@ -1086,6 +1254,7 @@ export class UIManager {
         if (answered || !input) return;
         answered = true;
         const correct = answersMatch(input.value, question.answer);
+        audio.playSfx(correct ? 'correct' : 'wrong');
         input.disabled = true;
         input.classList.add(correct ? 'correct' : 'wrong');
         if (submit) submit.disabled = true;
@@ -1100,12 +1269,14 @@ export class UIManager {
               ? `<small>${escapeHtml(question.word.example)}${question.word.exampleZh ? `  ${escapeHtml(question.word.exampleZh)}` : ''}</small>`
               : ''}
           </div>
-          <button class="comic-button primary" id="question-continue">${correct ? copy.next : copy.retry}</button>
+          <button class="feedback-speaker icon-only" type="button" aria-label="再次播放发音" title="再次播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>
+          <button class="comic-button primary icon-only" id="question-continue" type="button" aria-label="${correct ? copy.next : copy.retry}" title="${correct ? copy.next : copy.retry}">${uiIcon('next')}</button>
         `;
+        layer.querySelector('.feedback-speaker')?.addEventListener('click', () => this.speakEnglish(speakText));
         layer.querySelector('#question-continue')?.addEventListener('click', () => {
           finish(correct);
         });
-        if (question.speakText) window.setTimeout(() => this.speakEnglish(question.speakText!), 120);
+        window.setTimeout(() => this.speakEnglish(speakText), 120);
       };
       submit?.addEventListener('click', submitAnswer);
       input?.addEventListener('keydown', (event) => {
@@ -1130,12 +1301,26 @@ export class UIManager {
 
   speakEnglish(text: string): void {
     if (!('speechSynthesis' in window)) return;
+    const token = ++this.speechToken;
+    const releaseDucking = (): void => {
+      if (token === this.speechToken) audio.setSpeechDucking(false);
+    };
     window.speechSynthesis.cancel();
+    audio.setSpeechDucking(false);
     const utterance = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const voice =
+      voices.find((candidate) => /^en-US/i.test(candidate.lang) && /samantha|aria|google us english|zira/i.test(candidate.name)) ??
+      voices.find((candidate) => /^en-US/i.test(candidate.lang)) ??
+      voices.find((candidate) => /^en/i.test(candidate.lang));
+    if (voice) utterance.voice = voice;
     utterance.lang = 'en-US';
     utterance.rate = 0.78;
     utterance.pitch = 1.06;
     utterance.volume = 1;
+    utterance.onend = releaseDucking;
+    utterance.onerror = releaseDucking;
+    audio.setSpeechDucking(true);
     window.speechSynthesis.speak(utterance);
   }
 

@@ -12,6 +12,7 @@ import {
 } from '../core/battle-engine';
 import { grantPartyExperience } from '../core/progression';
 import { flashCamera, shakeCamera } from '../core/effects';
+import { audio } from '../core/audio-manager';
 import {
   allFainted,
   getFirstHealthyIndex,
@@ -71,6 +72,8 @@ export class BattleScene extends Phaser.Scene {
       this.player = state.party[next];
     }
     this.enemy = this.snapshot.enemyTeam[this.snapshot.enemyIndex];
+    audio.syncFromSettings();
+    audio.play('battle');
 
     this.drawArena();
     this.createSprites();
@@ -302,6 +305,7 @@ export class BattleScene extends Phaser.Scene {
 
   private async playPlayerAttack(move: MoveDefinition): Promise<void> {
     ui.showBattleMessage(`${SPECIES[this.player.speciesId].name} 使用了 ${move.name}！`);
+    audio.playSfx('attack');
     const startX = this.playerSprite.x;
     this.tweens.add({
       targets: this.playerSprite,
@@ -313,6 +317,7 @@ export class BattleScene extends Phaser.Scene {
     });
     await delay(170);
     this.drawImpact(this.enemySprite.x, this.enemySprite.y, move.type);
+    audio.playSfx('hit');
     shakeCamera(this, 150, 0.008);
     this.tweens.add({
       targets: this.enemySprite,
@@ -331,6 +336,7 @@ export class BattleScene extends Phaser.Scene {
     this.floatText(this.enemySprite.x + 60, this.enemySprite.y - 90, `-${outcome.damage}`, '#f05d45', outcome.crit);
     if (outcome.multiplier > 1.2) {
       this.floatText(this.enemySprite.x + 40, this.enemySprite.y - 145, '效果拔群!', '#f4c84a');
+      audio.playSfx('superEffective');
     } else if (outcome.multiplier < 0.9) {
       this.floatText(this.enemySprite.x + 40, this.enemySprite.y - 145, '效果一般…', '#c9d6e2');
     }
@@ -350,6 +356,7 @@ export class BattleScene extends Phaser.Scene {
     this.snapshot.enemyLastMoveId = move.id;
     ui.showBattleMessage(`${SPECIES[this.enemy.speciesId].name} 使用了 ${move.name}！`);
     await delay(350);
+    audio.playSfx('attack');
     const startX = this.enemySprite.x;
     this.tweens.add({
       targets: this.enemySprite,
@@ -361,6 +368,7 @@ export class BattleScene extends Phaser.Scene {
     });
     await delay(170);
     this.drawImpact(this.playerSprite.x, this.playerSprite.y, move.type);
+    audio.playSfx('hit');
     shakeCamera(this, 140, 0.008);
     this.tweens.add({ targets: this.playerSprite, x: this.playerSprite.x + 18, angle: -5, duration: 55, yoyo: true, repeat: 2, onComplete: () => this.playerSprite.setAngle(0) });
     this.playerSprite.setTint(0xffb2b2);
@@ -371,6 +379,7 @@ export class BattleScene extends Phaser.Scene {
     this.floatText(this.playerSprite.x + 30, this.playerSprite.y - 120, `-${outcome.damage}`, '#ef4b4b');
     if (outcome.multiplier > 1.2) {
       this.floatText(this.playerSprite.x + 20, this.playerSprite.y - 170, '效果拔群!', '#f4c84a');
+      audio.playSfx('superEffective');
     }
     ui.updateBattleHP(this.player, this.enemy);
     requestSave();
@@ -381,6 +390,7 @@ export class BattleScene extends Phaser.Scene {
 
   private async handleEnemyFaint(): Promise<boolean> {
     ui.showBattleMessage(`${SPECIES[this.enemy.speciesId].name} 倒下了！`);
+    audio.playSfx('faint');
     this.tweens.add({
       targets: [this.enemySprite, this.enemyShadow],
       alpha: 0,
@@ -426,6 +436,7 @@ export class BattleScene extends Phaser.Scene {
 
   private async handlePlayerFaint(): Promise<boolean> {
     ui.showBattleMessage(`${SPECIES[this.player.speciesId].name} 倒下了！`);
+    audio.playSfx('faint');
     this.tweens.add({ targets: [this.playerSprite, this.playerShadow], alpha: 0, y: this.playerSprite.y + 70, duration: 480, ease: 'Quad.in' });
     await delay(560);
     const next = this.getFirstHealthyIndexFrom(0);
@@ -469,6 +480,7 @@ export class BattleScene extends Phaser.Scene {
     this.busy = true;
     ui.hideBattleCommand();
     state.inventory.pokeballs -= 1;
+    audio.playSfx('catchThrow');
     this.snapshot.catch = {
       active: true,
       totalQuestions: CATCH_QUIZ_KINDS.length,
@@ -603,10 +615,12 @@ export class BattleScene extends Phaser.Scene {
     });
     await delay(700);
     for (let i = 0; i < 3; i += 1) {
+      audio.playSfx('catchShake');
       this.tweens.add({ targets: ball, angle: ball.angle + 18, duration: 90, yoyo: true, ease: 'Sine.inOut' });
       await delay(190);
     }
     if (caught) {
+      audio.playSfx('catchSuccess');
       for (let i = 0; i < 4; i += 1) {
         const star = this.add.text(ball.x + Phaser.Math.Between(-70, 70), ball.y + Phaser.Math.Between(-76, -20), '★', {
           fontFamily: 'Arial Black, sans-serif',
@@ -621,6 +635,7 @@ export class BattleScene extends Phaser.Scene {
       await delay(600);
       return;
     }
+    audio.playSfx('catchFail');
     ball.destroy();
   }
 
@@ -638,6 +653,7 @@ export class BattleScene extends Phaser.Scene {
     ui.hideBattleCommand();
     state.inventory.potions -= 1;
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
+    audio.playSfx('heal');
     saveNow();
     ui.showBattleMessage(`使用伤药，恢复了 25 点 HP！`);
     this.floatText(this.playerSprite.x, this.playerSprite.y - 120, '+25', '#66c96b');
@@ -710,6 +726,7 @@ export class BattleScene extends Phaser.Scene {
     if (this.ended) return;
     this.ended = true;
     this.busy = true;
+    audio.playSfx('victory');
     const badge = this.snapshot.badge ?? null;
     const firstBadge = Boolean(badge && !state.badges.includes(badge));
     const defeatedCount = caught ? 1 : this.snapshot.enemyIndex + 1;
@@ -722,6 +739,7 @@ export class BattleScene extends Phaser.Scene {
       state.badges.push(badge);
       setFlag('endingPending');
     }
+    if (activeGrowth?.levelsGained) audio.playSfx('levelUp');
     const levelText = activeGrowth?.levelsGained
       ? ` ${SPECIES[this.player.speciesId].name} 升到了 Lv.${this.player.level}！`
       : '';
@@ -763,6 +781,7 @@ export class BattleScene extends Phaser.Scene {
     this.ended = true;
     this.busy = true;
     state.activeBattle = null;
+    audio.playSfx('run');
     state.pendingToast = '成功逃走，单词经验保留';
     saveNow();
     ui.showBattleResult(false, '成功逃跑', '你带着已经学到的单词离开了战斗。', () => {
@@ -779,6 +798,7 @@ export class BattleScene extends Phaser.Scene {
     goToCenter();
     state.pendingToast = '宝可梦恢复了精神，从宝可梦中心重新出发';
     saveNow();
+    audio.playSfx('defeat');
     ui.showBattleResult(false, '暂时撤退', `${reason}。乔伊小姐帮你治疗了队伍，单词练习不会丢失。`, () => {
       ui.hideBattle();
       this.scene.start('WorldScene');

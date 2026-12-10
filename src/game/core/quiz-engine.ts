@@ -60,7 +60,8 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
       prompt: word.meaning,
       promptZh: '看中文，写出英文单词/短语',
       hint: '想一想这个单词在课文里的拼写。',
-      answer: word.word
+      answer: word.word,
+      speakText: word.word
     };
   }
 
@@ -79,7 +80,8 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
       hint: word.phonetic
         ? `这个单词的发音是 ${word.phonetic}`
         : '先读一读中文释义，再按字母顺序回忆拼写。',
-      answer: word.word
+      answer: word.word,
+      speakText: word.word
     };
   }
 
@@ -91,7 +93,8 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
       prompt: word.meaning,
       promptZh: '根据释义写出英文单词/短语',
       hint: '先想一想课文里对应的英文表达。',
-      answer: word.word
+      answer: word.word,
+      speakText: word.word
     };
   }
 
@@ -101,7 +104,8 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
     prompt: blanked,
     promptZh: word.exampleZh,
     hint: '把句子读一遍，想想哪个单词最合适。',
-    answer: word.word
+    answer: word.word,
+    speakText: word.word
   };
 }
 

@@ -57,7 +57,13 @@ export const DEFAULT_STATE: GameState = {
   lastCenter: { map: 'centerViridian', x: 13, y: 13 },
   activeBattle: null,
   pendingToast: null,
-  settings: { reducedEffects: false },
+  settings: {
+    reducedEffects: false,
+    musicEnabled: true,
+    musicVolume: 0.35,
+    sfxEnabled: true,
+    sfxVolume: 0.55
+  },
   savedAt: 0
 };
 
@@ -249,7 +255,15 @@ function normalizeState(record: SaveRecord): GameState | null {
     activeBattle: normalizeBattle(record.activeBattle),
     pendingToast: typeof record.pendingToast === 'string' ? record.pendingToast : null,
     settings: {
-      reducedEffects: isRecord(record.settings) && record.settings.reducedEffects === true
+      reducedEffects: isRecord(record.settings) && record.settings.reducedEffects === true,
+      musicEnabled: !isRecord(record.settings) || record.settings.musicEnabled !== false,
+      musicVolume: isRecord(record.settings)
+        ? Math.min(1, Math.max(0, finiteNumber(record.settings.musicVolume, DEFAULT_STATE.settings.musicVolume)))
+        : DEFAULT_STATE.settings.musicVolume,
+      sfxEnabled: !isRecord(record.settings) || record.settings.sfxEnabled !== false,
+      sfxVolume: isRecord(record.settings)
+        ? Math.min(1, Math.max(0, finiteNumber(record.settings.sfxVolume, DEFAULT_STATE.settings.sfxVolume)))
+        : DEFAULT_STATE.settings.sfxVolume
     },
     savedAt: Math.max(0, finiteNumber(record.savedAt, 0))
   };
