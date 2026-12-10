@@ -51,11 +51,19 @@ export class PreloadScene extends Phaser.Scene {
       this.load.image(`trainer_${sprite}`, `${import.meta.env.BASE_URL}trainers/${sprite}.png`);
     });
 
-    ['grass', 'grass_b', 'path', 'path_b', 'tree', 'tree_b', 'water', 'water_b', 'flower', 'tallgrass', 'tallgrass_b', 'cave_floor', 'cave_wall', 'gym_floor', 'gym_wall'].forEach((tile) => {
+    [
+      'grass', 'grass_b', 'grass_c', 'grass_d',
+      'path', 'path_b',
+      'tree', 'tree_b', 'tree_c',
+      'water', 'water_b', 'water_c', 'water_d',
+      'flower',
+      'tallgrass', 'tallgrass_b', 'tallgrass_c', 'tallgrass_d',
+      'cave_floor', 'cave_wall', 'gym_floor', 'gym_wall'
+    ].forEach((tile) => {
       this.load.image(`world_${tile}`, `${import.meta.env.BASE_URL}world/${tile}.png`);
     });
 
-    ['house_red', 'lab', 'center', 'mart', 'gym_pewter', 'gym_rock', 'house_green', 'house_blue'].forEach((building) => {
+    ['house_red', 'lab', 'center', 'mart', 'gym_pewter', 'museum'].forEach((building) => {
       this.load.image(`building_${building}`, `${import.meta.env.BASE_URL}world/${building}.png`);
     });
 

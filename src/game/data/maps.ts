@@ -232,7 +232,7 @@ function viridianCity(): WorldMapDefinition {
   fillRect(terrain, 2, 10, 22, 2, 'p');
   fillRect(terrain, 4, 12, 5, 2, 'f');
   fillRect(terrain, 18, 12, 5, 2, 'f');
-  fillRect(terrain, 2, 2, 5, 1, 'w');
+  fillRect(terrain, 2, 1, 5, 2, 'w');
 
   const buildings = [
     building(terrain, 2, 3, 5, 4, '宝可梦中心', 'center', 4, 6),

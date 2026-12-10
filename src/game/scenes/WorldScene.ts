@@ -86,6 +86,13 @@ export class WorldScene extends Phaser.Scene {
   private focusedNpc: NpcDefinition | null = null;
   private mapNameEl: Phaser.GameObjects.Text | null = null;
   private heroSheet = 'hero_red';
+  private buildingPlates: Array<{
+    text: Phaser.GameObjects.Text;
+    worldX: number;
+    aboveY: number;
+    belowY: number;
+    span: number;
+  }> = [];
 
   constructor() {
     super('WorldScene');
@@ -244,34 +251,112 @@ export class WorldScene extends Phaser.Scene {
     this.drawTileImages();
   }
 
+  private tileHash(x: number, y: number, salt = 0): number {
+    let h = Math.imul(x + 0x9e37, 0x85ebca6b) ^ Math.imul(y + 0x7f4a, 0xc2b2ae35) ^ salt;
+    h = Math.imul(h ^ (h >>> 15), 0x2545f491);
+    return (h ^ (h >>> 13)) >>> 0;
+  }
+
+  private pickTile(x: number, y: number, keys: string[], salt = 0): string {
+    const usable = keys.filter((key) => this.textures.exists(key));
+    if (usable.length === 0) return keys[0];
+    return usable[this.tileHash(x, y, salt) % usable.length];
+  }
+
+  private isTreeAt(x: number, y: number): boolean {
+    if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return false;
+    const tile = this.tileAt(x, y);
+    return tile === 'T' || tile === '#';
+  }
+
+  private drawWaterEdge(g: Phaser.GameObjects.Graphics, x: number, y: number, px: number, py: number): void {
+    const isWater = (tx: number, ty: number): boolean => {
+      if (tx < 0 || ty < 0 || tx >= this.map.width || ty >= this.map.height) return false;
+      return this.tileAt(tx, ty) === 'w';
+    };
+    const half = TILE / 2;
+    const band = 6;
+    const line = 1;
+    const edges = [
+      { open: !isWater(x, y - 1), side: 'top' },
+      { open: !isWater(x, y + 1), side: 'bottom' },
+      { open: !isWater(x - 1, y), side: 'left' },
+      { open: !isWater(x + 1, y), side: 'right' }
+    ] as const;
+
+    edges.forEach(({ open, side }) => {
+      if (!open) return;
+      g.fillStyle(0x9fe3ff, 1);
+      if (side === 'top') g.fillRect(px - half, py - half, TILE, band);
+      else if (side === 'bottom') g.fillRect(px - half, py + half - band, TILE, band);
+      else if (side === 'left') g.fillRect(px - half, py - half, band, TILE);
+      else g.fillRect(px + half - band, py - half, band, TILE);
+
+      g.fillStyle(0x6fc2e8, 1);
+      if (side === 'top') g.fillRect(px - half, py - half + band - 2, TILE, 2);
+      else if (side === 'bottom') g.fillRect(px - half, py + half - band, TILE, 2);
+      else if (side === 'left') g.fillRect(px - half + band - 2, py - half, 2, TILE);
+      else g.fillRect(px + half - band, py - half, 2, TILE);
+
+      g.fillStyle(0x2b6dab, 1);
+      if (side === 'top') g.fillRect(px - half, py - half + band, TILE, line);
+      else if (side === 'bottom') g.fillRect(px - half, py + half - band - line, TILE, line);
+      else if (side === 'left') g.fillRect(px - half + band, py - half, line, TILE);
+      else g.fillRect(px + half - band - line, py - half, line, TILE);
+    });
+  }
+
   private drawTileImages(): void {
+    const shore = this.add.graphics().setDepth(1);
+    const shades = this.add.graphics().setDepth(3);
+    const grassKeys = ['world_grass', 'world_grass_b', 'world_grass_c', 'world_grass_d'];
+    const waterKeys = ['world_water', 'world_water_b', 'world_water_c', 'world_water_d'];
+    const pathKeys = ['world_path', 'world_path_b'];
+    const treeKeys = ['world_tree', 'world_tree_c'];
+    const tallgrassKeys = ['world_tallgrass', 'world_tallgrass_b', 'world_tallgrass_c', 'world_tallgrass_d'];
+
     for (let y = 0; y < this.map.height; y += 1) {
       for (let x = 0; x < this.map.width; x += 1) {
         const tile = this.tileAt(x, y);
         const px = x * TILE + TILE / 2;
         const py = y * TILE + TILE / 2;
-        let key = 'world_grass';
+        const hash = this.tileHash(x, y);
+        // Caves and water tile can't be mirrored: their wave patterns would form a seam,
+        // so pick by a slow round-robin instead of a hash.
+        const cycle = (x + y * 2) % 4;
+        let key = this.pickTile(x, y, grassKeys);
         let depth = 0;
 
         if (this.map.id === 'cave') {
           key = tile === 'R' || tile === '#' ? 'world_cave_wall' : 'world_cave_floor';
-        } else {
-          if (tile === 'w') key = (x + y) % 2 === 0 ? 'world_water' : 'world_water_b';
-          else if (tile === 'T' || tile === '#') key = 'world_tree';
-          else if (tile === 'G') key = (x + y) % 2 === 0 ? 'world_tallgrass' : 'world_tallgrass_b';
-          else if (tile === 'p' || tile === 'D') key = (x + y) % 2 === 0 ? 'world_path' : 'world_path_b';
-          else if (tile === 'f') key = 'world_grass';
-          else if (tile === 'B' || tile === 'S') key = 'world_grass';
-          else key = (x + y) % 2 === 0 ? 'world_grass' : 'world_grass_b';
+        } else if (tile === 'w') {
+          key = waterKeys[cycle % waterKeys.length];
+        } else if (tile === 'T' || tile === '#') {
+          key = this.pickTile(x, y, treeKeys);
+          depth = py + 20;
+        } else if (tile === 'G') {
+          key = this.pickTile(x, y, tallgrassKeys);
+          depth = py + 4;
+        } else if (tile === 'p' || tile === 'D') {
+          key = this.pickTile(x, y, pathKeys);
         }
 
-        if (key === 'world_tree') depth = py + 20;
-        else if (key === 'world_tallgrass' || key === 'world_tallgrass_b') depth = py + 4;
+        const image = this.add.image(px, py, key).setScale(TILE / 16).setDepth(depth).setOrigin(0.5);
+        if (tile !== 'T' && tile !== '#' && tile !== 'w') {
+          image.setFlipX((hash & 1) === 1);
+          image.setFlipY((hash & 2) === 2);
+        }
 
-        this.add.image(px, py, key).setScale(TILE / 16).setDepth(depth).setOrigin(0.5);
+        if (tile === 'w') {
+          this.drawWaterEdge(shore, x, y, px, py);
+        } else if ((tile === 'T' || tile === '#') && !this.isTreeAt(x, y + 1)) {
+          shades.fillStyle(0x12301c, 0.16);
+          shades.fillEllipse(px, py + TILE * 0.38, TILE * 0.9, 14);
+        }
 
         if (tile === 'f' && (x * 7 + y * 11) % 3 === 0) {
-          this.add.image(px, py, 'world_flower').setScale(TILE / 16).setDepth(2).setOrigin(0.5);
+          const flower = this.add.image(px, py, 'world_flower').setScale(TILE / 16).setDepth(2).setOrigin(0.5);
+          flower.setFlipX((hash & 4) === 4);
         }
       }
     }
@@ -418,7 +503,7 @@ export class WorldScene extends Phaser.Scene {
       center: 'building_center',
       mart: 'building_mart',
       gym: 'building_gym_pewter',
-      museum: 'building_gym_pewter'
+      museum: 'building_museum'
     };
     this.map.buildings.forEach((building) => {
       const px = building.x * TILE;
@@ -428,20 +513,50 @@ export class WorldScene extends Phaser.Scene {
       const key = buildingKeys[building.style] ?? 'building_house_red';
       const image = this.add.image(px + w / 2, py + h - 6, key).setOrigin(0.5, 1);
       const source = this.textures.get(key).getSourceImage() as HTMLImageElement;
-      const targetW = Math.max(130, w - 18);
-      const targetH = Math.max(110, h - 22);
-      image.setScale(Math.min(targetW / source.width, targetH / source.height));
+      const scale = Math.max(1, Math.floor((w - 14) / source.width));
+      image.setScale(scale);
       image.setDepth(5 + building.y);
 
-      const plate = this.add.text(px + w / 2, py + 22, building.label, {
+      const shadow = this.add.graphics().setDepth(4 + building.y);
+      shadow.fillStyle(0x12301c, 0.18);
+      shadow.fillEllipse(px + w / 2, py + h - 8, w * 0.86, 20);
+
+      const spriteTop = py + h - 6 - source.height * scale;
+      const plate = this.add.text(0, 0, building.label, {
         fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
         fontSize: '13px',
         color: '#fff7df',
         stroke: '#171522',
         strokeThickness: 4,
         align: 'center'
-      }).setOrigin(0.5).setDepth(6 + building.y);
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(2000);
       plate.setWordWrapWidth(w - 18);
+      this.buildingPlates.push({
+        text: plate,
+        worldX: px + w / 2,
+        aboveY: spriteTop - 12,
+        belowY: spriteTop + 20,
+        span: w / 2 + 24
+      });
+    });
+  }
+
+  private updateBuildingPlates(): void {
+    const cam = this.cameras.main;
+    const top = 78;
+    const bottom = cam.height - 96;
+    this.buildingPlates.forEach(({ text, worldX, aboveY, belowY, span }) => {
+      const screenX = worldX - cam.scrollX;
+      const aboveScreenY = aboveY - cam.scrollY;
+      const belowScreenY = belowY - cam.scrollY;
+      const anchorY = aboveScreenY >= top ? aboveScreenY : belowScreenY;
+      const visible = screenX > -span - 80 && screenX < cam.width + span + 80 && anchorY > -160 && anchorY < cam.height + 160;
+      text.setVisible(visible);
+      if (!visible) return;
+      text.setPosition(
+        Phaser.Math.Clamp(screenX, 70, cam.width - 70),
+        Phaser.Math.Clamp(anchorY, top, bottom)
+      );
     });
   }
 
@@ -509,6 +624,8 @@ export class WorldScene extends Phaser.Scene {
       sprite.setOrigin(0.5, 0.9);
       sprite.setScale(3);
       sprite.setDepth(py);
+      const shadow = this.add.ellipse(px, py + 14, 32, 11, 0x171522, 0.16).setDepth(py - 1);
+      sprite.setData('shadow', shadow);
       this.npcSprites.set(npc.id, sprite);
       const isDone = npc.setFlag ? hasFlag(npc.setFlag) : false;
       const label = this.add.text(px, py - 68, isDone ? npc.name : `${npc.name}${npc.action === 'trainer' || npc.action === 'rocket' || npc.action === 'brock' ? ' !' : ''}`, {
@@ -589,6 +706,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   update(time: number): void {
+    this.updateBuildingPlates();
     if (this.transitioning || this.moving || ui.isDialogueOpen || ui.isModalOpen || ui.isQuestionOpen) return;
     if (time - this.lastMoveAt < 145) return;
     let dx = 0;
