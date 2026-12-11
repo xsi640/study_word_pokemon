@@ -1,4 +1,4 @@
-import type { ElementType, MoveDefinition, QuizKind, SpeciesDefinition } from '../types';
+import type { ElementType, MoveDefinition, MoveEffect, QuizKind, SpeciesDefinition } from '../types';
 
 const move = (
   id: string,
@@ -6,43 +6,44 @@ const move = (
   type: ElementType,
   quiz: QuizKind,
   power: number,
-  description: string
-): MoveDefinition => ({ id, name, type, quiz, power, description });
+  description: string,
+  effect: MoveEffect
+): MoveDefinition => ({ id, name, type, quiz, power, description, effect });
 
 const tackle = (quiz: QuizKind = 'listen', power = 12) =>
-  move(`tackle-${quiz}`, '撞击', 'normal', quiz, power, '复习一个简单单词，稳定出招。');
+  move(`tackle-${quiz}`, '撞击', 'normal', quiz, power, '复习一个简单单词，稳定出招。', 'tackle');
 
 export const MOVES = {
-  vineWhip: move('vine-whip', '藤鞭', 'grass', 'meaning', 18, '看中文选英文，挥出藤鞭。'),
-  seedBomb: move('seed-bomb', '种子炸弹', 'grass', 'spelling', 26, '补全缺失字母，扔出种子炸弹。'),
-  razorLeaf: move('razor-leaf', '飞叶快刀', 'grass', 'context', 20, '读懂句子，飞出锋利叶片。'),
-  ember: move('ember', '火花', 'fire', 'meaning', 18, '看中文选英文，喷出火花。'),
-  fireFang: move('fire-fang', '火焰牙', 'fire', 'spelling', 26, '补全单词，咬出火焰。'),
-  scratch: move('scratch', '抓', 'normal', 'listen', 13, '听发音选单词，快速抓击。'),
-  waterGun: move('water-gun', '水枪', 'water', 'meaning', 18, '看中文选英文，射出水流。'),
-  bubble: move('bubble', '泡沫', 'water', 'listen', 14, '听发音选单词，吐出泡沫。'),
-  shellShot: move('shell-shot', '缩壳冲击', 'water', 'spelling', 25, '补全单词，借壳猛冲。'),
-  quickAttack: move('quick-attack', '电光一闪', 'normal', 'listen', 14, '听发音选单词，抢先攻击。'),
-  thunderShock: move('thunder-shock', '电击', 'electric', 'spelling', 24, '补全单词，放出电击。'),
-  thunderWave: move('thunder-wave', '电磁波', 'electric', 'meaning', 17, '看中文选英文，麻痹对手。'),
-  gust: move('gust', '起风', 'flying', 'listen', 14, '听发音选单词，扇起强风。'),
-  wingAttack: move('wing-attack', '翅膀攻击', 'flying', 'meaning', 18, '看中文选英文，俯冲攻击。'),
-  bugBite: move('bug-bite', '虫咬', 'bug', 'meaning', 16, '看中文选英文，咬住对手。'),
-  stringShot: move('string-shot', '吐丝', 'bug', 'listen', 12, '听发音选单词，缠住对手。'),
-  rockThrow: move('rock-throw', '落石', 'rock', 'spelling', 24, '补全单词，砸下落石。'),
-  defenseCurl: move('defense-curl', '变圆', 'normal', 'listen', 11, '听发音选单词，稳住阵脚。'),
-  poisonSting: move('poison-sting', '毒针', 'poison', 'meaning', 17, '看中文选英文，射出毒针。'),
-  acid: move('acid', '溶解液', 'poison', 'spelling', 23, '补全单词，喷出酸液。'),
-  smog: move('smog', '浊雾', 'poison', 'context', 20, '读懂句子，喷出浓雾。'),
-  bite: move('bite', '咬住', 'normal', 'meaning', 16, '看中文选英文，狠狠咬住。'),
-  rockTomb: move('rock-tomb', '岩石封锁', 'rock', 'context', 25, '读懂句子，用岩石封锁退路。'),
-  harden: move('harden', '变硬', 'normal', 'listen', 10, '听发音选单词，强化防御。'),
-  megaPunch: move('mega-punch', '百万吨拳击', 'normal', 'spelling', 27, '补全单词，挥出重拳。'),
-  petalDance: move('petal-dance', '花瓣舞', 'grass', 'context', 29, '读懂句子，让花瓣旋转飞舞。'),
-  flameWheel: move('flame-wheel', '火焰轮', 'fire', 'meaning', 28, '看中文选英文，滚出火焰车轮。'),
-  aquaJet: move('aqua-jet', '水流喷射', 'water', 'listen', 27, '听发音选单词，像喷泉一样冲出。'),
-  thunderbolt: move('thunderbolt', '十万伏特', 'electric', 'spelling', 30, '补全单词，放出强力闪电。'),
-  hyperFang: move('hyper-fang', '必杀门牙', 'normal', 'meaning', 26, '看中文选英文，亮出门牙猛咬。')
+  vineWhip: move('vine-whip', '藤鞭', 'grass', 'meaning', 18, '看中文选英文，挥出藤鞭。', 'vine'),
+  seedBomb: move('seed-bomb', '种子炸弹', 'grass', 'spelling', 26, '补全缺失字母，扔出种子炸弹。', 'seed'),
+  razorLeaf: move('razor-leaf', '飞叶快刀', 'grass', 'context', 20, '读懂句子，飞出锋利叶片。', 'leaf'),
+  ember: move('ember', '火花', 'fire', 'meaning', 18, '看中文选英文，喷出火花。', 'ember'),
+  fireFang: move('fire-fang', '火焰牙', 'fire', 'spelling', 26, '补全单词，咬出火焰。', 'fire-fang'),
+  scratch: move('scratch', '抓', 'normal', 'listen', 13, '听发音选单词，快速抓击。', 'scratch'),
+  waterGun: move('water-gun', '水枪', 'water', 'meaning', 18, '看中文选英文，射出水流。', 'water-gun'),
+  bubble: move('bubble', '泡沫', 'water', 'listen', 14, '听发音选单词，吐出泡沫。', 'bubble'),
+  shellShot: move('shell-shot', '缩壳冲击', 'water', 'spelling', 25, '补全单词，借壳猛冲。', 'shell'),
+  quickAttack: move('quick-attack', '电光一闪', 'normal', 'listen', 14, '听发音选单词，抢先攻击。', 'quick'),
+  thunderShock: move('thunder-shock', '电击', 'electric', 'spelling', 24, '补全单词，放出电击。', 'thunder'),
+  thunderWave: move('thunder-wave', '电磁波', 'electric', 'meaning', 17, '看中文选英文，麻痹对手。', 'thunder-wave'),
+  gust: move('gust', '起风', 'flying', 'listen', 14, '听发音选单词，扇起强风。', 'gust'),
+  wingAttack: move('wing-attack', '翅膀攻击', 'flying', 'meaning', 18, '看中文选英文，俯冲攻击。', 'wing'),
+  bugBite: move('bug-bite', '虫咬', 'bug', 'meaning', 16, '看中文选英文，咬住对手。', 'bug-bite'),
+  stringShot: move('string-shot', '吐丝', 'bug', 'listen', 12, '听发音选单词，缠住对手。', 'string'),
+  rockThrow: move('rock-throw', '落石', 'rock', 'spelling', 24, '补全单词，砸下落石。', 'rock'),
+  defenseCurl: move('defense-curl', '变圆', 'normal', 'listen', 11, '听发音选单词，稳住阵脚。', 'guard'),
+  poisonSting: move('poison-sting', '毒针', 'poison', 'meaning', 17, '看中文选英文，射出毒针。', 'poison'),
+  acid: move('acid', '溶解液', 'poison', 'spelling', 23, '补全单词，喷出酸液。', 'acid'),
+  smog: move('smog', '浊雾', 'poison', 'context', 20, '读懂句子，喷出浓雾。', 'smog'),
+  bite: move('bite', '咬住', 'normal', 'meaning', 16, '看中文选英文，狠狠咬住。', 'bite'),
+  rockTomb: move('rock-tomb', '岩石封锁', 'rock', 'context', 25, '读懂句子，用岩石封锁退路。', 'rock-tomb'),
+  harden: move('harden', '变硬', 'normal', 'listen', 10, '听发音选单词，强化防御。', 'harden'),
+  megaPunch: move('mega-punch', '百万吨拳击', 'normal', 'spelling', 27, '补全单词，挥出重拳。', 'punch'),
+  petalDance: move('petal-dance', '花瓣舞', 'grass', 'context', 29, '读懂句子，让花瓣旋转飞舞。', 'leaf'),
+  flameWheel: move('flame-wheel', '火焰轮', 'fire', 'meaning', 28, '看中文选英文，滚出火焰车轮。', 'ember'),
+  aquaJet: move('aqua-jet', '水流喷射', 'water', 'listen', 27, '听发音选单词，像喷泉一样冲出。', 'water-gun'),
+  thunderbolt: move('thunderbolt', '十万伏特', 'electric', 'spelling', 30, '补全单词，放出强力闪电。', 'thunder'),
+  hyperFang: move('hyper-fang', '必杀门牙', 'normal', 'meaning', 26, '看中文选英文，亮出门牙猛咬。', 'bite')
 } satisfies Record<string, MoveDefinition>;
 
 export const SPECIES: Record<string, SpeciesDefinition> = {

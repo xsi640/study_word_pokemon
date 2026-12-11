@@ -420,7 +420,7 @@ export function goToCenter(): void {
 }
 
 export function mapModule(mapId: MapId): 1 | 2 | 'mixed' {
-  if (['forest', 'pewter', 'centerPewter', 'gym'].includes(mapId)) return 2;
+  if (['forest', 'forest-deep', 'forest-north', 'pewter', 'centerPewter', 'gym'].includes(mapId)) return 2;
   if (mapId === 'cave') return 'mixed';
   return 1;
 }

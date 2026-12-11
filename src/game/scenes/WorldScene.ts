@@ -139,6 +139,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   create(): void {
+    const pendingToast = state.pendingToast;
+    state.pendingToast = null;
+    ui.clearToasts();
     audio.syncFromSettings();
     this.moving = false;
     this.transitioning = false;
@@ -183,9 +186,8 @@ export class WorldScene extends Phaser.Scene {
 
     this.cameras.main.fadeIn(220, 17, 21, 43);
     this.time.delayedCall(180, () => {
-      if (state.pendingToast) {
-        ui.showToast(state.pendingToast, 'good');
-        state.pendingToast = null;
+      if (pendingToast) {
+        ui.showToast(pendingToast, 'good');
         saveNow();
       }
     });
@@ -1541,6 +1543,7 @@ export class WorldScene extends Phaser.Scene {
   private goToMap(portal: PortalDefinition): void {
     this.transitioning = true;
     this.moving = false;
+    ui.clearToasts();
     state.currentMap = portal.targetMap;
     state.playerX = portal.targetX;
     state.playerY = portal.targetY;

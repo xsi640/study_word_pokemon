@@ -1,4 +1,5 @@
 import { ALL_WORDS, WORD_MAP } from '../data/vocabulary';
+import { englishDefinitionFor } from '../data/definitions';
 import type { QuizKind, QuizQuestion, WordEntry } from '../types';
 import { state } from './game-state';
 
@@ -10,6 +11,22 @@ export const answersMatch = (input: string, expected: string): boolean =>
 
 const escapeRegExp = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function maskSpelling(word: string): string {
+  const letters = [...word];
+  const candidates = letters
+    .map((letter, index) => ({ letter, index }))
+    .filter((item) => /[a-z]/i.test(item.letter));
+  if (candidates.length === 0) return word;
+
+  const hideCount = Math.max(
+    1,
+    Math.min(candidates.length - 1, Math.ceil(candidates.length * 0.5))
+  );
+  const shuffled = [...candidates].sort(() => Math.random() - 0.5);
+  const hidden = new Set(shuffled.slice(0, hideCount).map((item) => item.index));
+  return letters.map((letter, index) => (hidden.has(index) ? '_' : letter)).join('');
+}
 
 export function pickWord(poolIds: string[], kind: QuizKind): WordEntry {
   let candidates = poolIds.map((id) => WORD_MAP[id]).filter(Boolean);
@@ -40,6 +57,7 @@ export function pickWord(poolIds: string[], kind: QuizKind): WordEntry {
 
 export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
   const word = pickWord(poolIds, kind);
+  const definition = englishDefinitionFor(word.id);
 
   if (kind === 'listen') {
     return {
@@ -48,6 +66,7 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
       prompt: '听发音，写出英文单词/短语',
       promptZh: '点小喇叭可以再听一次',
       hint: '先听清楚开头和结尾的音。',
+      hintEn: definition,
       answer: word.word,
       speakText: word.word
     };
@@ -60,18 +79,14 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
       prompt: word.meaning,
       promptZh: '看中文，写出英文单词/短语',
       hint: '想一想这个单词在课文里的拼写。',
+      hintEn: definition,
       answer: word.word,
       speakText: word.word
     };
   }
 
   if (kind === 'spelling') {
-    const letters = [...word.word];
-    const candidates = letters
-      .map((letter, index) => ({ letter, index }))
-      .filter((item) => /[a-z]/i.test(item.letter));
-    const target = candidates[Math.floor(Math.random() * candidates.length)];
-    const masked = letters.map((letter, index) => (index === target.index ? '_' : letter)).join('');
+    const masked = maskSpelling(word.word);
     return {
       kind,
       word,
@@ -80,6 +95,7 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
       hint: word.phonetic
         ? `这个单词的发音是 ${word.phonetic}`
         : '先读一读中文释义，再按字母顺序回忆拼写。',
+      hintEn: definition,
       answer: word.word,
       speakText: word.word
     };
@@ -93,6 +109,7 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
       prompt: word.meaning,
       promptZh: '根据释义写出英文单词/短语',
       hint: '先想一想课文里对应的英文表达。',
+      hintEn: definition,
       answer: word.word,
       speakText: word.word
     };
@@ -104,6 +121,7 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
     prompt: blanked,
     promptZh: word.exampleZh,
     hint: '把句子读一遍，想想哪个单词最合适。',
+    hintEn: definition,
     answer: word.word,
     speakText: word.word
   };

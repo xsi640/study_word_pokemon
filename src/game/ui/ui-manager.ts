@@ -978,7 +978,7 @@ export class UIManager {
     this.battleUi.classList.remove('hidden');
     this.battleUi.dataset.battleMode = view.mode;
     const rule = view.mode === 'wild'
-      ? '野外交战 · 先削弱对手，再投出精灵球收服'
+      ? '野外交战 · 野生宝可梦不能对战，只能投出精灵球收服'
       : view.mode === 'gym'
         ? '道馆战 · 使用你的队伍，击败馆主全部宝可梦'
         : view.mode === 'rocket'
@@ -1104,19 +1104,28 @@ export class UIManager {
     const moveGrid = document.getElementById('move-grid');
     const actions = document.getElementById('battle-actions');
     if (moveGrid) {
-      moveGrid.innerHTML = player.moves.map((move) => `
-        <button class="move-button" data-move="${move.id}" style="--move-color:${TYPE_COLORS[move.type]}">
-          <span class="move-top"><b>${move.name}</b><em>${TYPE_LABELS[move.type]}</em></span>
-          <span class="move-quiz">${QUIZ_ICONS[move.quiz]} ${QUIZ_LABELS[move.quiz]}</span>
-          <span class="move-power">威力 ${move.power}</span>
-        </button>
-      `).join('');
-      moveGrid.querySelectorAll<HTMLButtonElement>('.move-button').forEach((button) => {
-        button.addEventListener('click', () => {
-          const move = player.moves.find((candidate) => candidate.id === button.dataset.move);
-          if (move) handlers.onMove(move);
+      if (options.catchable) {
+        moveGrid.innerHTML = `
+          <div class="battle-no-moves">
+            <b>野生宝可梦不能对战</b>
+            <span>投出精灵球，完成 3 道单词题来收服它。</span>
+          </div>
+        `;
+      } else {
+        moveGrid.innerHTML = player.moves.map((move) => `
+          <button class="move-button" data-move="${move.id}" style="--move-color:${TYPE_COLORS[move.type]}">
+            <span class="move-top"><b>${move.name}</b><em>${TYPE_LABELS[move.type]}</em></span>
+            <span class="move-quiz">${QUIZ_ICONS[move.quiz]} ${QUIZ_LABELS[move.quiz]}</span>
+            <span class="move-power">威力 ${move.power}</span>
+          </button>
+        `).join('');
+        moveGrid.querySelectorAll<HTMLButtonElement>('.move-button').forEach((button) => {
+          button.addEventListener('click', () => {
+            const move = player.moves.find((candidate) => candidate.id === button.dataset.move);
+            if (move) handlers.onMove(move);
+          });
         });
-      });
+      }
     }
     if (actions) {
       const hasPokeballs = options.pokeballs > 0;
@@ -1214,6 +1223,8 @@ export class UIManager {
           </div>
         </div>
         <div class="question-fill-hint">填空 · 输入完整英文</div>
+        ${question.hint ? `<div class="question-hint">中文提示：${escapeHtml(question.hint)}</div>` : ''}
+        ${question.hintEn ? `<div class="question-hint-en">English clue: ${escapeHtml(question.hintEn)}</div>` : ''}
         <div class="question-input-wrap">
           <input id="question-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填写英文单词或短语" aria-label="填写英文答案" />
           <button id="question-submit" class="icon-only" type="button" aria-label="提交答案" title="提交答案">${uiIcon('submit')}</button>
@@ -1265,6 +1276,11 @@ export class UIManager {
           <div class="feedback-answer">
             <b>${escapeHtml(question.word.word)}</b>
             <span>${escapeHtml([question.word.phonetic, question.word.meaning].filter(Boolean).join(' · '))}</span>
+            ${question.word.definition
+              ? `<small class="feedback-definition">English: ${escapeHtml(question.word.definition)}</small>`
+              : question.hintEn
+                ? `<small class="feedback-definition">English: ${escapeHtml(question.hintEn)}</small>`
+                : ''}
             ${question.word.example
               ? `<small>${escapeHtml(question.word.example)}${question.word.exampleZh ? `  ${escapeHtml(question.word.exampleZh)}` : ''}</small>`
               : ''}
@@ -1288,6 +1304,9 @@ export class UIManager {
   }
 
   showToast(text: string, tone: 'normal' | 'good' | 'warn' = 'normal'): void {
+    const duplicate = [...this.toastLayer.querySelectorAll<HTMLElement>('.game-toast')]
+      .some((existing) => existing.textContent === text);
+    if (duplicate) return;
     const toast = document.createElement('div');
     toast.className = `game-toast ${tone}`;
     toast.textContent = text;
@@ -1297,6 +1316,10 @@ export class UIManager {
       toast.classList.remove('show');
       window.setTimeout(() => toast.remove(), 300);
     }, 2600);
+  }
+
+  clearToasts(): void {
+    this.toastLayer.replaceChildren();
   }
 
   speakEnglish(text: string): void {

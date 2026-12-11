@@ -33,7 +33,8 @@ export function resolvePlayerDamage(
       (move.power + attacker.level * 1.4 + attackerSpecies.attack * 0.4) *
         multiplier *
         (crit ? 1.5 : 1) *
-        variance
+        variance *
+        0.5
     )
   );
   return { damage, multiplier, crit };
@@ -50,7 +51,7 @@ export function resolveEnemyDamage(
   const variance = 0.9 + random() * 0.2;
   const damage = Math.max(
     4,
-    Math.round((move.power * 0.45 + attacker.level * 0.7) * multiplier * variance)
+    Math.round((move.power * 0.45 + attacker.level * 0.7) * multiplier * variance * 0.5)
   );
   return { damage, multiplier, crit: false };
 }

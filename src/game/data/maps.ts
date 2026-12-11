@@ -214,14 +214,205 @@ function route1(): WorldMapDefinition {
     portals: [
       portal(12, 15, 'pallet', 12, 1),
       portal(13, 15, 'pallet', 13, 1),
-      portal(12, 0, 'viridian', 12, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！'),
-      portal(13, 0, 'viridian', 13, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！')
+      portal(12, 0, 'route1-meadow', 12, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！'),
+      portal(13, 0, 'route1-meadow', 13, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！')
     ],
     encounters: [
       { speciesId: 'rattata', minLevel: 3, maxLevel: 5, weight: 55 },
       { speciesId: 'pidgey', minLevel: 3, maxLevel: 5, weight: 45 }
     ],
     wordPool: wordPoolForMap('route1'),
+    encounterChance: 0.2
+  };
+}
+
+function route1Meadow(): WorldMapDefinition {
+  const terrain = baseTown();
+  fillRect(terrain, 12, 0, 2, 16, 'p');
+  fillRect(terrain, 7, 6, 9, 2, 'p');
+  fillRect(terrain, 4, 11, 9, 2, 'p');
+  fillRect(terrain, 2, 2, 8, 4, 'G');
+  fillRect(terrain, 16, 2, 8, 6, 'G');
+  fillRect(terrain, 2, 9, 8, 2, 'G');
+  fillRect(terrain, 16, 10, 8, 5, 'G');
+  fillRect(terrain, 3, 3, 3, 2, 'f');
+  fillRect(terrain, 20, 3, 2, 3, 'f');
+  fillRect(terrain, 3, 13, 3, 2, 'f');
+
+  return {
+    id: 'route1-meadow',
+    name: '1 号道路 · 花草地',
+    subtitle: '风吹过草丛，单词像花粉一样飘散',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 13, kind: 'sign', text: '花草地 · 北边是高坡' },
+      { x: 21, y: 8, kind: 'rock' },
+      { x: 6, y: 4, kind: 'flower' }
+    ],
+    npcs: [
+      npc('route1-meadow-hiker', '旅行者', 'youngster', 5, 8, [
+        '旅行者：野生宝可梦不会和你对战，想带走它只能用精灵球收服。',
+        '旅行者：投出一个精灵球，需要连续完成 3 道单词题。'
+      ], { action: 'hint' })
+    ],
+    portals: [
+      portal(12, 15, 'route1', 12, 1),
+      portal(13, 15, 'route1', 13, 1),
+      portal(12, 0, 'route1-grove', 12, 14),
+      portal(13, 0, 'route1-grove', 13, 14)
+    ],
+    encounters: [
+      { speciesId: 'rattata', minLevel: 4, maxLevel: 6, weight: 45 },
+      { speciesId: 'pidgey', minLevel: 4, maxLevel: 6, weight: 35 },
+      { speciesId: 'caterpie', minLevel: 4, maxLevel: 6, weight: 20 }
+    ],
+    wordPool: wordPoolForMap('route1-meadow'),
+    encounterChance: 0.2
+  };
+}
+
+function route1Grove(): WorldMapDefinition {
+  const terrain = baseTown();
+  fillRect(terrain, 12, 0, 2, 16, 'p');
+  fillRect(terrain, 3, 5, 10, 2, 'p');
+  fillRect(terrain, 14, 9, 9, 2, 'p');
+  fillRect(terrain, 2, 2, 6, 3, 'T');
+  fillRect(terrain, 18, 2, 6, 5, 'T');
+  fillRect(terrain, 2, 8, 7, 6, 'G');
+  fillRect(terrain, 17, 12, 7, 3, 'G');
+  fillRect(terrain, 4, 6, 2, 2, 'f');
+  fillRect(terrain, 21, 4, 2, 2, 'f');
+
+  return {
+    id: 'route1-grove',
+    name: '1 号道路 · 小树林',
+    subtitle: '树影之间藏着复习单词的宝可梦',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 12, kind: 'sign', text: '小树林 · 紧贴道路前进' },
+      { x: 5, y: 9, kind: 'rock' },
+      { x: 20, y: 11, kind: 'rock' }
+    ],
+    npcs: [
+      npc('route1-grove-girl', '采果少女', 'girl', 5, 12, [
+        '采果少女：树果可以恢复体力，但伤药在战斗中也能帮你撑过一回合。',
+        '采果少女：训练家对战要打倒对方整支队伍，野生宝可梦则只能收服。'
+      ], { action: 'hint' })
+    ],
+    portals: [
+      portal(12, 15, 'route1-meadow', 12, 1),
+      portal(13, 15, 'route1-meadow', 13, 1),
+      portal(12, 0, 'route1-hill', 12, 14),
+      portal(13, 0, 'route1-hill', 13, 14)
+    ],
+    encounters: [
+      { speciesId: 'pidgey', minLevel: 4, maxLevel: 7, weight: 40 },
+      { speciesId: 'rattata', minLevel: 4, maxLevel: 7, weight: 35 },
+      { speciesId: 'caterpie', minLevel: 5, maxLevel: 7, weight: 25 }
+    ],
+    wordPool: wordPoolForMap('route1-grove'),
+    encounterChance: 0.2
+  };
+}
+
+function route1Hill(): WorldMapDefinition {
+  const terrain = baseTown();
+  fillRect(terrain, 12, 0, 2, 16, 'p');
+  fillRect(terrain, 6, 4, 9, 2, 'p');
+  fillRect(terrain, 11, 9, 10, 2, 'p');
+  fillRect(terrain, 2, 2, 9, 6, 'G');
+  fillRect(terrain, 16, 2, 8, 3, 'G');
+  fillRect(terrain, 2, 11, 7, 4, 'G');
+  fillRect(terrain, 16, 11, 8, 4, 'G');
+  fillRect(terrain, 5, 3, 2, 2, 'R');
+  fillRect(terrain, 20, 10, 2, 2, 'R');
+  fillRect(terrain, 3, 13, 3, 2, 'f');
+
+  return {
+    id: 'route1-hill',
+    name: '1 号道路 · 岩石高坡',
+    subtitle: '越往上走，遇到稀有伙伴的机会越大',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 13, kind: 'sign', text: '岩石高坡 · 北边：常磐市方向' },
+      { x: 8, y: 5, kind: 'rock' },
+      { x: 19, y: 12, kind: 'rock' }
+    ],
+    npcs: [
+      npc('route1-hill-camper', '露营少年', 'youngster', 17, 8, [
+        '露营少年：同一招式的题目答对后，伤害才会生效。',
+        '露营少年：每个伙伴的招式动画都不一样，注意看属性！'
+      ], { action: 'hint' })
+    ],
+    portals: [
+      portal(12, 15, 'route1-grove', 12, 1),
+      portal(13, 15, 'route1-grove', 13, 1),
+      portal(12, 0, 'route1-north', 12, 14),
+      portal(13, 0, 'route1-north', 13, 14)
+    ],
+    encounters: [
+      { speciesId: 'rattata', minLevel: 5, maxLevel: 8, weight: 35 },
+      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 35 },
+      { speciesId: 'pikachu', minLevel: 6, maxLevel: 8, weight: 30 }
+    ],
+    wordPool: wordPoolForMap('route1-hill'),
+    encounterChance: 0.2
+  };
+}
+
+function route1North(): WorldMapDefinition {
+  const terrain = baseTown();
+  fillRect(terrain, 12, 0, 2, 16, 'p');
+  fillRect(terrain, 2, 7, 10, 2, 'p');
+  fillRect(terrain, 14, 2, 9, 2, 'p');
+  fillRect(terrain, 14, 11, 9, 2, 'p');
+  fillRect(terrain, 2, 2, 7, 4, 'T');
+  fillRect(terrain, 18, 5, 6, 5, 'T');
+  fillRect(terrain, 2, 10, 8, 4, 'G');
+  fillRect(terrain, 16, 12, 8, 3, 'G');
+  fillRect(terrain, 4, 6, 2, 2, 'f');
+  fillRect(terrain, 20, 3, 2, 2, 'f');
+
+  return {
+    id: 'route1-north',
+    name: '1 号道路 · 常磐北口',
+    subtitle: '城市就在前方，草丛也不会轻易放你走',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 13, kind: 'sign', text: '常磐北口 · 前方：常磐市' },
+      { x: 6, y: 12, kind: 'rock' },
+      { x: 21, y: 6, kind: 'rock' }
+    ],
+    npcs: [
+      npc('route1-north-guide', '道路向导', 'girl', 16, 9, [
+        '道路向导：常磐市就在北边。',
+        '道路向导：进去之前，先把队伍里的伙伴治疗一下吧。'
+      ], { action: 'hint' })
+    ],
+    portals: [
+      portal(12, 15, 'route1-hill', 12, 1),
+      portal(13, 15, 'route1-hill', 13, 1),
+      portal(12, 0, 'viridian', 12, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！'),
+      portal(13, 0, 'viridian', 13, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！')
+    ],
+    encounters: [
+      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 45 },
+      { speciesId: 'rattata', minLevel: 5, maxLevel: 8, weight: 40 },
+      { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 15 }
+    ],
+    wordPool: wordPoolForMap('route1-north'),
     encounterChance: 0.2
   };
 }
@@ -284,8 +475,8 @@ function viridianCity(): WorldMapDefinition {
       ], { action: 'hint' })
     ],
     portals: [
-      portal(12, 15, 'route1', 12, 1),
-      portal(13, 15, 'route1', 13, 1),
+      portal(12, 15, 'route1-north', 12, 1),
+      portal(13, 15, 'route1-north', 13, 1),
       portal(12, 0, 'route2', 12, 14, 'rocketViridianDefeated', '火箭队小兵堵住了北边的路！'),
       portal(13, 0, 'route2', 13, 14, 'rocketViridianDefeated', '火箭队小兵堵住了北边的路！'),
       portal(4, 6, 'centerViridian', 13, 14)
@@ -344,8 +535,8 @@ function route2(): WorldMapDefinition {
     portals: [
       portal(12, 15, 'viridian', 12, 1),
       portal(13, 15, 'viridian', 13, 1),
-      portal(12, 0, 'forest', 13, 14, 'route2GuardDefeated', '捕虫少年阿武守在森林入口，先和他对话并完成对战。'),
-      portal(13, 0, 'forest', 13, 14, 'route2GuardDefeated', '捕虫少年阿武守在森林入口，先和他对话并完成对战。'),
+      portal(12, 0, 'route2-grove', 12, 14, 'route2GuardDefeated', '捕虫少年阿武守在森林入口，先和他对话并完成对战。'),
+      portal(13, 0, 'route2-grove', 13, 14, 'route2GuardDefeated', '捕虫少年阿武守在森林入口，先和他对话并完成对战。'),
       portal(21, 7, 'cave', 13, 14)
     ],
     encounters: [
@@ -355,6 +546,52 @@ function route2(): WorldMapDefinition {
     ],
     wordPool: wordPoolForMap('route2'),
     encounterChance: 0.2
+  };
+}
+
+function route2Grove(): WorldMapDefinition {
+  const terrain = makeGrid('T');
+  fillRect(terrain, 12, 0, 2, 16, 'p');
+  fillRect(terrain, 4, 4, 9, 2, 'p');
+  fillRect(terrain, 14, 10, 9, 2, 'p');
+  fillRect(terrain, 2, 2, 8, 5, 'G');
+  fillRect(terrain, 16, 2, 8, 5, 'G');
+  fillRect(terrain, 2, 8, 7, 6, 'G');
+  fillRect(terrain, 17, 12, 7, 3, 'G');
+  fillRect(terrain, 3, 3, 2, 2, 'f');
+  fillRect(terrain, 21, 5, 2, 2, 'f');
+
+  return {
+    id: 'route2-grove',
+    name: '2 号道路 · 森林前庭',
+    subtitle: '树冠越来越密，虫鸣也越来越近',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 13, kind: 'sign', text: '森林前庭 · 北边：常磐森林' },
+      { x: 5, y: 9, kind: 'rock' },
+      { x: 20, y: 9, kind: 'rock' }
+    ],
+    npcs: [
+      npc('route2-grove-hiker', '护林员', 'youngster', 5, 12, [
+        '护林员：森林里只能收服野生宝可梦，不能让它们互相攻击。',
+        '护林员：每次投球会考 3 道单词题，准备好了再进森林。'
+      ], { action: 'hint' })
+    ],
+    portals: [
+      portal(12, 15, 'route2', 12, 1),
+      portal(13, 15, 'route2', 13, 1),
+      portal(13, 0, 'forest', 13, 14)
+    ],
+    encounters: [
+      { speciesId: 'caterpie', minLevel: 5, maxLevel: 8, weight: 45 },
+      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 30 },
+      { speciesId: 'rattata', minLevel: 5, maxLevel: 8, weight: 25 }
+    ],
+    wordPool: wordPoolForMap('route2-grove'),
+    encounterChance: 0.22
   };
 }
 
@@ -430,7 +667,98 @@ function viridianForest(): WorldMapDefinition {
       ], { action: 'hint' })
     ],
     portals: [
-      portal(13, 15, 'route2', 12, 1),
+      portal(13, 15, 'route2-grove', 13, 1),
+      portal(13, 0, 'forest-deep', 13, 14, 'forestRocketDefeated', '火箭队小兵还守在森林深处，先完成对战。')
+    ],
+    encounters: [
+      { speciesId: 'caterpie', minLevel: 5, maxLevel: 8, weight: 40 },
+      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 35 },
+      { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 25, requireFlag: 'forestRocketDefeated' }
+    ],
+    wordPool: wordPoolForMap('forest'),
+    encounterChance: 0.24
+  };
+}
+
+function forestDeep(): WorldMapDefinition {
+  const terrain = makeGrid('T');
+  fillRect(terrain, 12, 0, 2, 16, 'p');
+  fillRect(terrain, 4, 5, 9, 2, 'p');
+  fillRect(terrain, 14, 10, 9, 2, 'p');
+  fillRect(terrain, 2, 2, 8, 6, 'G');
+  fillRect(terrain, 16, 2, 8, 6, 'G');
+  fillRect(terrain, 2, 11, 8, 4, 'G');
+  fillRect(terrain, 17, 12, 7, 3, 'G');
+  fillRect(terrain, 4, 3, 2, 2, 'f');
+  fillRect(terrain, 21, 12, 2, 2, 'f');
+
+  return {
+    id: 'forest-deep',
+    name: '常磐森林 · 深处',
+    subtitle: '阳光被树冠遮住，只有单词声回响',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 13, kind: 'sign', text: '森林深处 · 北边：尼比市方向' },
+      { x: 6, y: 7, kind: 'rock' },
+      { x: 20, y: 8, kind: 'rock' }
+    ],
+    npcs: [
+      npc('forest-deep-hint', '巡林员', 'bugcatcher', 17, 8, [
+        '巡林员：再往北就是森林北口，出口会检查四枚训练家徽记。',
+        '巡林员：森林里的训练家和火箭队都不能漏掉。'
+      ], { action: 'hint' })
+    ],
+    portals: [
+      portal(13, 15, 'forest', 13, 1),
+      portal(13, 0, 'forest-north', 13, 14)
+    ],
+    encounters: [
+      { speciesId: 'caterpie', minLevel: 6, maxLevel: 9, weight: 35 },
+      { speciesId: 'zubat', minLevel: 6, maxLevel: 9, weight: 25 },
+      { speciesId: 'pikachu', minLevel: 7, maxLevel: 10, weight: 20, requireFlag: 'forestRocketDefeated' },
+      { speciesId: 'pidgey', minLevel: 6, maxLevel: 9, weight: 20 }
+    ],
+    wordPool: wordPoolForMap('forest-deep'),
+    encounterChance: 0.26
+  };
+}
+
+function forestNorth(): WorldMapDefinition {
+  const terrain = makeGrid('T');
+  fillRect(terrain, 12, 0, 2, 16, 'p');
+  fillRect(terrain, 2, 8, 10, 2, 'p');
+  fillRect(terrain, 14, 3, 9, 2, 'p');
+  fillRect(terrain, 2, 2, 8, 5, 'G');
+  fillRect(terrain, 16, 6, 8, 5, 'G');
+  fillRect(terrain, 2, 12, 8, 3, 'G');
+  fillRect(terrain, 17, 11, 7, 4, 'G');
+  fillRect(terrain, 4, 6, 2, 2, 'f');
+  fillRect(terrain, 21, 9, 2, 2, 'f');
+
+  return {
+    id: 'forest-north',
+    name: '常磐森林 · 北口',
+    subtitle: '树林尽头亮起尼比市的灯光',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 13, kind: 'sign', text: '森林北口 · 前方：尼比市' },
+      { x: 5, y: 10, kind: 'rock' },
+      { x: 20, y: 6, kind: 'rock' }
+    ],
+    npcs: [
+      npc('forest-north-guide', '旅行者', 'girl', 16, 9, [
+        '旅行者：北口守门人会确认四场森林对战都已完成。',
+        '旅行者：穿过这里就是尼比市，先去宝可梦中心休息吧。'
+      ], { action: 'hint' })
+    ],
+    portals: [
+      portal(13, 15, 'forest-deep', 13, 1),
       portal(
         13,
         0,
@@ -443,11 +771,11 @@ function viridianForest(): WorldMapDefinition {
       )
     ],
     encounters: [
-      { speciesId: 'caterpie', minLevel: 5, maxLevel: 8, weight: 40 },
-      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 35 },
-      { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 25, requireFlag: 'forestRocketDefeated' }
+      { speciesId: 'pidgey', minLevel: 6, maxLevel: 9, weight: 40 },
+      { speciesId: 'caterpie', minLevel: 6, maxLevel: 9, weight: 30 },
+      { speciesId: 'pikachu', minLevel: 8, maxLevel: 10, weight: 30, requireFlag: 'forestRocketDefeated' }
     ],
-    wordPool: wordPoolForMap('forest'),
+    wordPool: wordPoolForMap('forest-north'),
     encounterChance: 0.24
   };
 }
@@ -565,8 +893,8 @@ function pewterCity(): WorldMapDefinition {
       ], { action: 'nurse' })
     ],
     portals: [
-      portal(12, 15, 'forest', 13, 1),
-      portal(13, 15, 'forest', 13, 1),
+      portal(12, 15, 'forest-north', 12, 1),
+      portal(13, 15, 'forest-north', 13, 1),
       portal(5, 5, 'gym', 13, 14, 'caveTabletRead', '道馆守卫：先去月见山洞窟调查单词石板，再来挑战小刚。'),
       portal(20, 5, 'centerPewter', 13, 14)
     ],
@@ -685,10 +1013,17 @@ export const MAPS: Record<MapId, WorldMapDefinition> = {
   pallet: palletTown(),
   lab: labBase(),
   route1: route1(),
+  'route1-meadow': route1Meadow(),
+  'route1-grove': route1Grove(),
+  'route1-hill': route1Hill(),
+  'route1-north': route1North(),
   viridian: viridianCity(),
   centerViridian: pokemonCenter('centerViridian', '常磐宝可梦中心', 'viridian', 4, 7),
   route2: route2(),
+  'route2-grove': route2Grove(),
   forest: viridianForest(),
+  'forest-deep': forestDeep(),
+  'forest-north': forestNorth(),
   cave: cave(),
   pewter: pewterCity(),
   centerPewter: pokemonCenter('centerPewter', '尼比宝可梦中心', 'pewter', 20, 6),
@@ -699,11 +1034,18 @@ export const MAP_ORDER: MapId[] = [
   'pallet',
   'lab',
   'route1',
+  'route1-meadow',
+  'route1-grove',
+  'route1-hill',
+  'route1-north',
   'viridian',
   'centerViridian',
   'route2',
-  'cave',
+  'route2-grove',
   'forest',
+  'forest-deep',
+  'forest-north',
+  'cave',
   'pewter',
   'centerPewter',
   'gym'

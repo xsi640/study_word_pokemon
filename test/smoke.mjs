@@ -22,11 +22,24 @@ const answerCurrent = async () => {
   await page.waitForSelector('#question-input', { timeout: 5000 });
   const fillHint = (await page.locator('.question-fill-hint').textContent()) ?? '';
   if (!fillHint.includes('填空')) throw new Error('Fill-in-the-blank hint is missing');
+  const hint = (await page.locator('.question-hint').textContent()) ?? '';
+  const hintEn = (await page.locator('.question-hint-en').textContent()) ?? '';
+  if (!hint.includes('提示') || !hintEn.includes('English clue:')) {
+    throw new Error('Question hints must include both Chinese guidance and an English clue');
+  }
   if ((await page.locator('.answer-button, .question-options').count()) !== 0) {
     throw new Error('Choice buttons should not exist in question UI');
   }
   const typed = `  ${question.answer.toUpperCase().replace(/\s+/g, '  ')}  `;
   await page.locator('#question-input').fill(typed);
+  await page.locator('#question-input').press('Enter');
+  await page.waitForSelector('.question-feedback.show', { timeout: 5000 });
+  await page.locator('#question-continue').click();
+  await wait(320);
+};
+const answerWrongCurrent = async () => {
+  await page.waitForSelector('#question-input', { timeout: 5000 });
+  await page.locator('#question-input').fill('zzzz-not-the-answer');
   await page.locator('#question-input').press('Enter');
   await page.waitForSelector('.question-feedback.show', { timeout: 5000 });
   await page.locator('#question-continue').click();
@@ -61,8 +74,15 @@ const expectedMapMusic = {
   viridian: 'town',
   pewter: 'town',
   route1: 'route',
+  'route1-meadow': 'route',
+  'route1-grove': 'route',
+  'route1-hill': 'route',
+  'route1-north': 'route',
   route2: 'route',
+  'route2-grove': 'route',
   forest: 'forest',
+  'forest-deep': 'forest',
+  'forest-north': 'forest',
   cave: 'cave',
   lab: 'indoor',
   centerViridian: 'indoor',
@@ -78,7 +98,9 @@ const curriculum = await page.evaluate(async () => {
   const vocab = await import('/src/game/data/vocabulary.ts');
   const chapters = await import('/src/game/data/chapters.ts');
   const engine = await import('/src/game/core/quiz-engine.ts');
-  const { MAPS } = await import('/src/game/data/maps.ts');
+  const definitions = await import('/src/game/data/definitions.ts');
+  const species = await import('/src/game/data/species.ts');
+  const { MAPS, MAP_ORDER } = await import('/src/game/data/maps.ts');
   const books = new Set(vocab.CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`));
   const modulesPerBook = [...books].map((book) => vocab.CURRICULUM_MODULES.filter((module) => `${module.grade}${module.term}` === book).length);
   const missingWordIds = vocab.CURRICULUM_MODULES.flatMap((module) => module.wordIds.filter((id) => !vocab.WORD_MAP[id]));
@@ -102,10 +124,17 @@ const curriculum = await page.evaluate(async () => {
   });
   const expectedPools = {
     route1: vocab.idsForModules(3, '上', [1]),
+    'route1-meadow': vocab.idsForModules(3, '上', [1]),
+    'route1-grove': vocab.idsForModules(3, '上', [1]),
+    'route1-hill': vocab.idsForModules(3, '上', [1]),
+    'route1-north': vocab.idsForModules(3, '上', [1]),
     viridian: vocab.idsForModules(3, '上', [2]),
     route2: vocab.idsForModules(3, '上', [3]),
+    'route2-grove': vocab.idsForModules(3, '上', [3]),
     cave: vocab.idsForModules(3, '上', [4]),
     forest: vocab.idsForModules(3, '上', [5]),
+    'forest-deep': vocab.idsForModules(3, '上', [5]),
+    'forest-north': vocab.idsForModules(3, '上', [5]),
     pewter: vocab.idsForModules(3, '上', [6, 7, 8]),
     centerPewter: vocab.idsForModules(3, '上', [9, 10]),
     gym: vocab.idsForModules(3, '上', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
@@ -113,16 +142,54 @@ const curriculum = await page.evaluate(async () => {
   const mapPoolMatches = Object.entries(expectedPools).every(([mapId, expected]) =>
     JSON.stringify(MAPS[mapId].wordPool) === JSON.stringify(expected)
   );
-  const route2ForestPortals = MAPS.route2.portals.filter((portal) => portal.targetMap === 'forest');
-  const forestExit = MAPS.forest.portals.find((portal) => portal.targetMap === 'pewter');
+  const route2GuardPortals = MAPS.route2.portals.filter((portal) => portal.targetMap === 'route2-grove');
+  const forestExit = MAPS['forest-north'].portals.find((portal) => portal.targetMap === 'pewter');
   const caveTablet = MAPS.cave.props.find((prop) => prop.setFlag === 'caveTabletRead');
   const gymEntrance = MAPS.pewter.portals.find((portal) => portal.targetMap === 'gym');
   const gymTrainerFlags = MAPS.gym.npcs
     .filter((npc) => npc.setFlag?.startsWith('gymTrainer'))
     .map((npc) => npc.setFlag);
+  const expectedMapOrder = [
+    'pallet', 'lab',
+    'route1', 'route1-meadow', 'route1-grove', 'route1-hill', 'route1-north',
+    'viridian', 'centerViridian',
+    'route2', 'route2-grove',
+    'forest', 'forest-deep', 'forest-north',
+    'cave',
+    'pewter', 'centerPewter', 'gym'
+  ];
+  const route1Chain = ['route1', 'route1-meadow', 'route1-grove', 'route1-hill', 'route1-north', 'viridian'];
+  const route2Chain = ['route2', 'route2-grove', 'forest', 'forest-deep', 'forest-north', 'pewter'];
+  const chainConnected = (chain) => chain.slice(0, -1).every((mapId, index) =>
+    MAPS[mapId].portals.some((portal) => portal.targetMap === chain[index + 1])
+  );
+  const definitionsComplete = vocab.WORDS.every((word) => {
+    const definition = definitions.englishDefinitionFor(word.id);
+    return Boolean(definition?.trim()) && !/[\u3400-\u9fff]/.test(definition);
+  });
+  const definitionCount = Object.keys(definitions.WORD_DEFINITIONS).length;
+  const speciesMoves = Object.values(species.SPECIES).flatMap((entry) => entry.moves);
+  const movesHaveEffects = speciesMoves.every((move) => Boolean(move.effect));
+  const moveEffectCount = new Set(speciesMoves.map((move) => move.effect)).size;
+  const quizHints = ['listen', 'meaning', 'spelling', 'context'].map((kind) => {
+    const question = engine.makeQuestion(['g3a-m3-naughty'], kind);
+    return {
+      kind,
+      hint: question.hint ?? '',
+      hintEn: question.hintEn ?? '',
+      definition: question.hintEn ?? ''
+    };
+  });
+  const spellingMasks = vocab.WORDS.filter((word) => word.kind === 'word').map((word) => {
+    const masked = engine.maskSpelling(word.word);
+    const letters = [...word.word].filter((letter) => /[a-z]/i.test(letter)).length;
+    const hidden = [...masked].filter((letter) => letter === '_').length;
+    return { word: word.word, letters, hidden, masked };
+  });
+  const spellingCoverage = spellingMasks.every((entry) => entry.hidden >= Math.ceil(entry.letters * 0.5));
   const mainlineLatches = {
-    route1Rival: MAPS.route1.portals.some((portal) => portal.targetMap === 'viridian' && portal.requireFlag === 'rivalDefeated'),
-    route2Guard: route2ForestPortals.length > 0 && route2ForestPortals.every((portal) => portal.requireFlag === 'route2GuardDefeated'),
+    route1Rival: MAPS['route1-north'].portals.some((portal) => portal.targetMap === 'viridian' && portal.requireFlag === 'rivalDefeated'),
+    route2Guard: route2GuardPortals.length > 0 && route2GuardPortals.every((portal) => portal.requireFlag === 'route2GuardDefeated'),
     forestAllTrainers: forestExit?.requireFlags?.length === 4 &&
       ['forestBugDefeated', 'forestScoutDefeated', 'forestRangerDefeated', 'forestRocketDefeated']
         .every((flag) => forestExit.requireFlags.includes(flag)),
@@ -154,7 +221,19 @@ const curriculum = await page.evaluate(async () => {
     mapPoolMatches,
     mainlineLatches,
     chapterSummary,
-    chapterPoolsMatch
+    chapterPoolsMatch,
+    mapOrderMatches: JSON.stringify(MAP_ORDER) === JSON.stringify(expectedMapOrder),
+    routeChains: {
+      route1: route1Chain.length >= 5 && chainConnected(route1Chain),
+      route2: route2Chain.length >= 5 && chainConnected(route2Chain)
+    },
+    definitionsComplete,
+    definitionCount,
+    movesHaveEffects,
+    moveEffectCount,
+    quizHints,
+    spellingCoverage,
+    spellingMaskCount: spellingMasks.length
   };
 });
 if (curriculum.wordCount !== 677) throw new Error(`Expected 677 words, got ${curriculum.wordCount}`);
@@ -169,6 +248,22 @@ if (curriculum.firstChapterMaps.some((mapId) => !mapId)) throw new Error('Every 
 if (!curriculum.mapPoolMatches) throw new Error('Map word pools do not match curriculum Modules');
 if (Object.values(curriculum.mainlineLatches).some((passed) => !passed)) {
   throw new Error(`Extended mainline gate chain is incomplete: ${JSON.stringify(curriculum.mainlineLatches)}`);
+}
+if (!curriculum.mapOrderMatches) throw new Error('Map order must include every expanded scene');
+if (Object.values(curriculum.routeChains).some((passed) => !passed)) {
+  throw new Error(`Both town routes must contain at least 5 connected scenes: ${JSON.stringify(curriculum.routeChains)}`);
+}
+if (!curriculum.definitionsComplete || curriculum.definitionCount !== 677) {
+  throw new Error(`Every word needs an English definition: ${curriculum.definitionCount}`);
+}
+if (!curriculum.movesHaveEffects || curriculum.moveEffectCount < 20) {
+  throw new Error(`Pokemon moves need distinct effects: ${curriculum.moveEffectCount}`);
+}
+if (curriculum.quizHints.some((entry) => !entry.hint || !entry.hintEn || !entry.definition || /[\u3400-\u9fff]/.test(entry.hintEn))) {
+  throw new Error(`Every quiz needs Chinese guidance and an English definition: ${JSON.stringify(curriculum.quizHints)}`);
+}
+if (!curriculum.spellingCoverage || curriculum.spellingMaskCount < 600) {
+  throw new Error(`Spelling questions must hide at least 50% of every word (${curriculum.spellingMaskCount} checked)`);
 }
 if (
   curriculum.chapterSummary.length !== 8 ||
@@ -455,47 +550,155 @@ if (
   throw new Error(`Interacting did not start the expected wild battle: ${JSON.stringify(battleStarted)}`);
 }
 
-await page.evaluate(() => {
-  const battle = window.__wordPokemon.state.activeBattle;
-  battle.enemyTeam[0].hp = 1;
-  window.__wordPokemon.save();
+const wildUi = await page.evaluate(() => {
+  const { state, game } = window.__wordPokemon;
+  const battle = state.activeBattle;
+  return {
+    active: game.scene.isActive('BattleScene'),
+    moveButtons: document.querySelectorAll('.move-button').length,
+    noMoves: document.querySelector('.battle-no-moves')?.textContent ?? '',
+    message: document.querySelector('#battle-message')?.textContent ?? '',
+    rule: document.querySelector('#battle-rule')?.textContent ?? '',
+    catchButtons: document.querySelectorAll('#battle-catch').length,
+    pokeballs: state.inventory.pokeballs,
+    turn: battle?.turn ?? null,
+    enemyHp: battle?.enemyTeam[0]?.hp ?? null,
+    playerHp: state.party[battle?.playerIndex ?? 0]?.hp ?? null
+  };
 });
-await page.locator('.move-button').first().click();
-await wait(800);
-if ((await page.locator('.question-panel').getAttribute('data-question-mode')) !== 'battle') {
-  throw new Error('Move question should use battle feedback mode');
-}
-await answerCurrent();
-await wait(700);
-const normalAttackSfx = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
 if (
-  !normalAttackSfx.recentSfx.includes('correct') ||
-  !normalAttackSfx.recentSfx.includes('attack') ||
-  !normalAttackSfx.recentSfx.includes('hit')
+  !wildUi.active ||
+  wildUi.moveButtons !== 0 ||
+  !wildUi.noMoves.includes('野生宝可梦不能对战') ||
+  !wildUi.message.includes('只能投出精灵球收服') ||
+  !wildUi.rule.includes('精灵球收服') ||
+  wildUi.catchButtons !== 1
 ) {
-  throw new Error(`Correct answers and attacks should play sound effects: ${JSON.stringify(normalAttackSfx)}`);
+  throw new Error(`Wild battles must only allow Pokeball capture: ${JSON.stringify(wildUi)}`);
 }
-await wait(1500);
-if (!(await page.locator('.battle-result-panel').count())) throw new Error('Battle result did not render');
-const afterNormalWin = await page.evaluate((species) => {
+
+const moveGuard = await page.evaluate(async () => {
+  const { state, game } = window.__wordPokemon;
+  const scene = game.scene.getScene('BattleScene');
+  const battle = state.activeBattle;
+  const player = state.party[battle.playerIndex];
+  const before = {
+    turn: battle.turn,
+    enemyHp: battle.enemyTeam[0].hp,
+    playerHp: player.hp,
+    questions: document.querySelectorAll('.question-panel').length
+  };
+  await scene.useMove(player.moves[0]);
+  return {
+    before,
+    after: {
+      turn: battle.turn,
+      enemyHp: battle.enemyTeam[0].hp,
+      playerHp: player.hp,
+      questions: document.querySelectorAll('.question-panel').length
+    },
+    message: document.querySelector('#battle-message')?.textContent ?? ''
+  };
+});
+if (
+  moveGuard.after.questions !== 0 ||
+  moveGuard.after.turn !== moveGuard.before.turn ||
+  moveGuard.after.enemyHp !== moveGuard.before.enemyHp ||
+  moveGuard.after.playerHp !== moveGuard.before.playerHp ||
+  !moveGuard.message.includes('只能投出精灵球收服')
+) {
+  throw new Error(`Wild battles must reject move attacks: ${JSON.stringify(moveGuard)}`);
+}
+
+await page.evaluate(() => {
+  window.__wordPokemonOriginalRandom = Math.random;
+  Math.random = () => 0.999;
+});
+await page.locator('#battle-catch').click();
+await wait(700);
+for (let i = 0; i < 3; i += 1) {
+  await page.waitForSelector('#question-input', { timeout: 5000 });
+  if (i === 0) await answerCurrent();
+  else await answerWrongCurrent();
+  await wait(260);
+}
+await page.waitForFunction(() => !window.__wordPokemon.state.activeBattle?.catch, null, { timeout: 10000 });
+await page.waitForFunction(
+  () => !document.querySelector('#battle-command')?.classList.contains('hidden'),
+  null,
+  { timeout: 10000 }
+);
+await wait(220);
+const catchFailState = await page.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  const battle = state.activeBattle;
+  return {
+    pokeballs: state.inventory.pokeballs,
+    turn: battle.turn,
+    enemyHp: battle.enemyTeam[0].hp,
+    playerHp: state.party[battle.playerIndex].hp,
+    catch: Boolean(battle.catch),
+    resultOpen: Boolean(document.querySelector('.battle-result-panel')),
+    commandVisible: !document.querySelector('#battle-command')?.classList.contains('hidden'),
+    message: document.querySelector('#battle-message')?.textContent ?? ''
+  };
+});
+if (
+  catchFailState.pokeballs !== wildUi.pokeballs - 1 ||
+  catchFailState.turn !== wildUi.turn ||
+  catchFailState.enemyHp !== wildUi.enemyHp ||
+  catchFailState.playerHp !== wildUi.playerHp ||
+  catchFailState.catch ||
+  catchFailState.resultOpen ||
+  !catchFailState.commandVisible ||
+  !catchFailState.message.includes('只能投出精灵球收服')
+) {
+  throw new Error(`Failed capture must only consume one Pokeball: ${JSON.stringify({ wildUi, catchFailState })}`);
+}
+await page.evaluate(() => {
+  if (window.__wordPokemonOriginalRandom) Math.random = window.__wordPokemonOriginalRandom;
+});
+
+await page.locator('#battle-catch').click();
+await wait(700);
+const catchKinds = [];
+for (let i = 0; i < 3; i += 1) {
+  await page.waitForSelector('#question-input', { timeout: 5000 });
+  catchKinds.push(await page.locator('.question-panel').getAttribute('class'));
+  await answerCurrent();
+  await wait(260);
+}
+if (
+  catchKinds.length !== 3 ||
+  !catchKinds[0]?.includes('kind-meaning') ||
+  !catchKinds[1]?.includes('kind-listen') ||
+  !catchKinds[2]?.includes('kind-spelling')
+) {
+  throw new Error(`Each Pokeball must ask 3 ordered word questions: ${JSON.stringify(catchKinds)}`);
+}
+await page.waitForSelector('.battle-result-panel', { timeout: 10000 });
+const wildCatch = await page.evaluate((species) => {
   const state = window.__wordPokemon.state;
   return {
+    title: document.querySelector('.battle-result-panel h2')?.textContent ?? '',
     caught: state.caughtSpecies.includes(species),
     party: state.party.length,
     pc: state.pc.length,
-    resultTitle: document.querySelector('.battle-result-panel h2')?.textContent ?? ''
+    pokeballs: state.inventory.pokeballs
   };
 }, encounter.species);
-if (afterNormalWin.caught || afterNormalWin.party !== 1 || afterNormalWin.pc !== 0) {
-  throw new Error(`Normal attack win should not catch: ${JSON.stringify(afterNormalWin)}`);
-}
-if (!afterNormalWin.resultTitle.includes('无法收服')) {
-  throw new Error(`Unexpected normal win title: ${afterNormalWin.resultTitle}`);
+if (
+  wildCatch.title !== '收服成功！' ||
+  !wildCatch.caught ||
+  wildCatch.party + wildCatch.pc !== 2 ||
+  wildCatch.pokeballs !== wildUi.pokeballs - 2
+) {
+  throw new Error(`Wild Pokemon must be caught with Pokeballs only: ${JSON.stringify(wildCatch)}`);
 }
 await page.locator('#battle-result-continue').click();
 await wait(1200);
 const spawnFlag = await page.evaluate((id) => Boolean(window.__wordPokemon.state.flags[id]), encounter.id);
-if (!spawnFlag) throw new Error('Defeated wild spawn flag was not set');
+if (!spawnFlag) throw new Error('Captured wild spawn flag was not set');
 
 await page.reload({ waitUntil: 'domcontentloaded' });
 await wait(1800);
@@ -503,7 +706,7 @@ if (!(await page.locator('#title-continue').count())) throw new Error('Continue 
 await page.click('#title-continue');
 await wait(1300);
 const restored = await page.evaluate(() => window.__wordPokemon?.state);
-if (restored?.party.length !== 1 || restored?.currentMap !== 'route1') {
+if (restored?.party.length !== 2 || restored?.currentMap !== 'route1') {
   throw new Error('Save/continue did not restore progress');
 }
 
@@ -608,7 +811,7 @@ const catchState = await page.evaluate(() => {
 if (
   catchState.title !== '收服成功！' ||
   !catchState.caught ||
-  catchState.party + catchState.pc !== 2 ||
+  catchState.party + catchState.pc !== 3 ||
   catchState.pokeballs !== 2 ||
   !catchState.recentSfx.includes('catchThrow') ||
   !catchState.recentSfx.includes('catchShake') ||
@@ -623,6 +826,37 @@ const returnMusic = await page.evaluate(() => window.__wordPokemon.audio.getDebu
 if (returnMusic.track !== 'route') {
   throw new Error('Returning from battle should restore the source map music: ' + JSON.stringify(returnMusic));
 }
+
+const toastDuplicates = await page.evaluate(() => {
+  const { ui } = window.__wordPokemon;
+  ui.showToast('dup-test', 'normal');
+  ui.showToast('dup-test', 'normal');
+  return [...document.querySelectorAll('.game-toast')].filter((toast) => toast.textContent === 'dup-test').length;
+});
+if (toastDuplicates !== 1) {
+  throw new Error(`Duplicate toasts should collapse into one: ${toastDuplicates}`);
+}
+
+const pendingToastState = await page.evaluate(async () => {
+  const { state, game } = window.__wordPokemon;
+  state.pendingToast = 'pending-toast-once';
+  game.scene.stop('WorldScene');
+  game.scene.start('WorldScene');
+  await new Promise((resolve) => setTimeout(resolve, 520));
+  const first = [...document.querySelectorAll('.game-toast')]
+    .filter((toast) => toast.textContent === 'pending-toast-once').length;
+  const cleared = state.pendingToast === null;
+  game.scene.stop('WorldScene');
+  game.scene.start('WorldScene');
+  await new Promise((resolve) => setTimeout(resolve, 520));
+  const second = [...document.querySelectorAll('.game-toast')]
+    .filter((toast) => toast.textContent === 'pending-toast-once').length;
+  return { first, cleared, second };
+});
+if (pendingToastState.first !== 1 || !pendingToastState.cleared || pendingToastState.second !== 0) {
+  throw new Error(`Pending toast must render once and clear: ${JSON.stringify(pendingToastState)}`);
+}
+
 const trainerSetup = await page.evaluate(async () => {
   const { state, save, game } = window.__wordPokemon;
   const { makePokemon } = await import('/src/game/core/game-state.ts');

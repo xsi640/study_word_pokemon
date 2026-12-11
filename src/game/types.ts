@@ -18,10 +18,17 @@ export type MapId =
   | 'pallet'
   | 'lab'
   | 'route1'
+  | 'route1-meadow'
+  | 'route1-grove'
+  | 'route1-hill'
+  | 'route1-north'
   | 'viridian'
   | 'centerViridian'
   | 'route2'
+  | 'route2-grove'
   | 'forest'
+  | 'forest-deep'
+  | 'forest-north'
   | 'cave'
   | 'pewter'
   | 'centerPewter'
@@ -29,12 +36,41 @@ export type MapId =
 
 export type BattleMode = 'wild' | 'trainer' | 'rocket' | 'gym';
 
+export type MoveEffect =
+  | 'tackle'
+  | 'vine'
+  | 'seed'
+  | 'leaf'
+  | 'scratch'
+  | 'ember'
+  | 'fire-fang'
+  | 'water-gun'
+  | 'bubble'
+  | 'shell'
+  | 'quick'
+  | 'thunder'
+  | 'thunder-wave'
+  | 'gust'
+  | 'wing'
+  | 'string'
+  | 'bug-bite'
+  | 'rock'
+  | 'rock-tomb'
+  | 'guard'
+  | 'harden'
+  | 'poison'
+  | 'acid'
+  | 'smog'
+  | 'bite'
+  | 'punch';
+
 export type PlayerCharacter = 'red' | 'misty' | 'may' | 'brendan';
 
 export interface WordEntry {
   id: string;
   word: string;
   meaning: string;
+  definition?: string;
   phonetic: string;
   grade: Grade;
   term: Term;
@@ -80,6 +116,7 @@ export interface MoveDefinition {
   type: ElementType;
   quiz: QuizKind;
   power: number;
+  effect?: MoveEffect;
   description: string;
 }
 
@@ -264,6 +301,7 @@ export interface QuizQuestion {
   prompt: string;
   promptZh?: string;
   hint?: string;
+  hintEn?: string;
   answer: string;
   speakText?: string;
 }

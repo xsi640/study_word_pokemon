@@ -26,6 +26,7 @@ import {
   state
 } from '../core/game-state';
 import { ui } from '../ui/ui-manager';
+import { playMoveEffect } from './battle-effects';
 import type { BattleSnapshot, CatchProgress, MoveDefinition, PokemonInstance } from '../types';
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
@@ -129,7 +130,7 @@ export class BattleScene extends Phaser.Scene {
         ? { sky: 0x2b2838, ground: 0x5d5350, accent: 0x8c7b61 }
         : source === 'gym'
           ? { sky: 0x7d818c, ground: 0x9a8b70, accent: 0x4b4e5a }
-          : source === 'forest'
+          : source === 'forest' || source === 'forest-deep' || source === 'forest-north'
             ? { sky: 0x71b8a0, ground: 0x82b55a, accent: 0x3d7d49 }
             : { sky: 0x8fd0e8, ground: 0xe1c786, accent: 0x9b7d53 };
 
@@ -251,7 +252,7 @@ export class BattleScene extends Phaser.Scene {
     ui.updateBattleHP(this.player, this.enemy);
     const wildBattle = this.snapshot.mode === 'wild';
     ui.showBattleMessage(wildBattle
-      ? '野外交战：先削弱对手，再投出精灵球；普通攻击无法收服。'
+      ? '野生的宝可梦不能对战，只能投出精灵球收服。'
       : '训练家对战：你的队伍已经出战，击败对方全部宝可梦才能获胜。');
     ui.showMoves(this.player, {
       onMove: (move) => void this.useMove(move),
@@ -268,6 +269,10 @@ export class BattleScene extends Phaser.Scene {
 
   private async useMove(move: MoveDefinition): Promise<void> {
     if (this.busy || this.ended) return;
+    if (this.snapshot.mode === 'wild') {
+      ui.showBattleMessage('野生的宝可梦不能对战，只能投出精灵球收服。');
+      return;
+    }
     this.busy = true;
     ui.hideBattleCommand();
     const question = makeQuestion(this.wordPool(), move.quiz);
@@ -306,17 +311,7 @@ export class BattleScene extends Phaser.Scene {
   private async playPlayerAttack(move: MoveDefinition): Promise<void> {
     ui.showBattleMessage(`${SPECIES[this.player.speciesId].name} 使用了 ${move.name}！`);
     audio.playSfx('attack');
-    const startX = this.playerSprite.x;
-    this.tweens.add({
-      targets: this.playerSprite,
-      x: startX + 150,
-      y: this.playerSprite.y - 40,
-      duration: 160,
-      yoyo: true,
-      ease: 'Quad.out'
-    });
-    await delay(170);
-    this.drawImpact(this.enemySprite.x, this.enemySprite.y, move.type);
+    await playMoveEffect(this, move, this.playerSprite, this.enemySprite, true);
     audio.playSfx('hit');
     shakeCamera(this, 150, 0.008);
     this.tweens.add({
@@ -357,17 +352,7 @@ export class BattleScene extends Phaser.Scene {
     ui.showBattleMessage(`${SPECIES[this.enemy.speciesId].name} 使用了 ${move.name}！`);
     await delay(350);
     audio.playSfx('attack');
-    const startX = this.enemySprite.x;
-    this.tweens.add({
-      targets: this.enemySprite,
-      x: startX - 120,
-      y: this.enemySprite.y + 34,
-      duration: 160,
-      yoyo: true,
-      ease: 'Quad.out'
-    });
-    await delay(170);
-    this.drawImpact(this.playerSprite.x, this.playerSprite.y, move.type);
+    await playMoveEffect(this, move, this.enemySprite, this.playerSprite, false);
     audio.playSfx('hit');
     shakeCamera(this, 140, 0.008);
     this.tweens.add({ targets: this.playerSprite, x: this.playerSprite.x + 18, angle: -5, duration: 55, yoyo: true, repeat: 2, onComplete: () => this.playerSprite.setAngle(0) });
@@ -515,7 +500,6 @@ export class BattleScene extends Phaser.Scene {
     if (!this.snapshot.catch) return;
     state.inventory.pokeballs += 1;
     state.pendingToast = '收服进度无法恢复，精灵球已退回';
-    ui.showToast('收服进度无法恢复，精灵球已退回', 'warn');
     delete this.snapshot.catch;
     saveNow();
   }
@@ -569,12 +553,12 @@ export class BattleScene extends Phaser.Scene {
     await this.playCatchAnimation(false);
     if (this.ended) return;
     delete this.snapshot.catch;
+    this.enemySprite.setAlpha(1).setScale(0.65);
     saveNow();
-    ui.showBattleMessage('精灵球打开了！宝可梦逃了出来。');
+    ui.showBattleMessage('精灵球打开了！宝可梦逃了出来，再投一个球重新答题。');
     this.tweens.add({ targets: this.enemySprite, alpha: 1, scale: 0.65, duration: 260 });
     await delay(600);
-    const alive = await this.enemyTurn();
-    if (alive && !this.ended) this.beginPlayerTurn();
+    if (!this.ended) this.beginPlayerTurn();
   }
 
   private finishCatchSuccess(): void {
@@ -659,6 +643,10 @@ export class BattleScene extends Phaser.Scene {
     this.floatText(this.playerSprite.x, this.playerSprite.y - 120, '+25', '#66c96b');
     ui.updateBattleHP(this.player, this.enemy);
     await delay(700);
+    if (this.snapshot.mode === 'wild') {
+      if (!this.ended) this.beginPlayerTurn();
+      return;
+    }
     const alive = await this.enemyTurn();
     if (alive && !this.ended) this.beginPlayerTurn();
   }
@@ -679,8 +667,7 @@ export class BattleScene extends Phaser.Scene {
     }
     ui.showBattleMessage('没跑掉！对手挡住了退路。');
     await delay(500);
-    const alive = await this.enemyTurn();
-    if (alive && !this.ended) this.beginPlayerTurn();
+    if (!this.ended) this.beginPlayerTurn();
   }
 
   private floatText(x: number, y: number, text: string, color: string, big = false): void {
@@ -692,34 +679,6 @@ export class BattleScene extends Phaser.Scene {
       strokeThickness: 8
     }).setOrigin(0.5).setDepth(30).setAngle(Phaser.Math.Between(-7, 7));
     this.tweens.add({ targets: label, y: y - 58, alpha: 0, scale: 1.2, duration: 750, ease: 'Quad.out', onComplete: () => label.destroy() });
-  }
-
-  private drawImpact(x: number, y: number, type: MoveDefinition['type']): void {
-    const colors: Record<string, number> = {
-      normal: 0xf2e8c9,
-      grass: 0x6fd36e,
-      fire: 0xf0753e,
-      water: 0x68b8ef,
-      electric: 0xf7d84a,
-      bug: 0x9ed34d,
-      flying: 0xcfe4ff,
-      poison: 0xb975d1,
-      rock: 0xcbb17e,
-      ground: 0xd7ae68
-    };
-    const color = colors[type] ?? colors.normal;
-    const burst = this.add.graphics().setDepth(28);
-    burst.lineStyle(6, color, 1);
-    for (let i = 0; i < 12; i += 1) {
-      const angle = (Math.PI * 2 * i) / 12;
-      const length = 32 + Math.random() * 36;
-      burst.lineBetween(x, y, x + Math.cos(angle) * length, y + Math.sin(angle) * length);
-    }
-    burst.fillStyle(color, 0.9);
-    burst.fillCircle(x, y, 24);
-    burst.lineStyle(5, 0x171522, 1);
-    burst.strokeCircle(x, y, 25);
-    this.tweens.add({ targets: burst, alpha: 0, scale: 1.5, duration: 360, onComplete: () => burst.destroy() });
   }
 
   private finishWin(title = '战斗胜利！', detail = '', caught = false): void {

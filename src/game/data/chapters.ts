@@ -7,10 +7,17 @@ export const CHAPTER_ONE_ID = 'chapter-1-pewter';
 // playable once every location it references exists in MAPS.
 export const CHAPTER_ONE_MAP_MODULES: Partial<Record<MapId, ModuleNumber[]>> = {
   route1: [1],
+  'route1-meadow': [1],
+  'route1-grove': [1],
+  'route1-hill': [1],
+  'route1-north': [1],
   viridian: [2],
   route2: [3],
+  'route2-grove': [3],
   cave: [4],
   forest: [5],
+  'forest-deep': [5],
+  'forest-north': [5],
   pewter: [6, 7, 8],
   centerPewter: [9, 10],
   gym: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
