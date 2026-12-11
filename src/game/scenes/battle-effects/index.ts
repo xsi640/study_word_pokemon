@@ -2,11 +2,11 @@ import type Phaser from 'phaser';
 import type { MoveDefinition, MoveEffect } from '../../types';
 import { resolveMoveEffect, moveLabel, type Sprite } from './core';
 import { tackleEffect, scratchEffect, quickEffect, shellEffect, fireFangEffect, wingEffect } from './melee';
-import { bugBiteEffect, biteEffect, punchEffect, guardEffect, hardenEffect } from './bites';
-import { vineEffect, seedEffect, leafEffect } from './grass';
-import { emberEffect } from './fire';
-import { waterGunEffect, bubbleEffect } from './water';
-import { thunderEffect, thunderWaveEffect } from './electric';
+import { bugBiteEffect, biteEffect, punchEffect, guardEffect, hardenEffect, hyperFangEffect } from './bites';
+import { vineEffect, seedEffect, leafEffect, petalDanceEffect } from './grass';
+import { emberEffect, flameWheelEffect } from './fire';
+import { waterGunEffect, bubbleEffect, aquaJetEffect } from './water';
+import { thunderEffect, thunderWaveEffect, thunderboltEffect } from './electric';
 import { gustEffect } from './flying';
 import { stringEffect } from './bug';
 import { rockEffect, rockTombEffect } from './rock';
@@ -45,7 +45,12 @@ const EFFECTS: Record<MoveEffect, EffectFn> = {
   acid: acidEffect,
   smog: smogEffect,
   bite: biteEffect,
-  punch: punchEffect
+  punch: punchEffect,
+  'petal-dance': petalDanceEffect,
+  'flame-wheel': flameWheelEffect,
+  'aqua-jet': aquaJetEffect,
+  thunderbolt: thunderboltEffect,
+  'hyper-fang': hyperFangEffect
 };
 
 export async function playMoveEffect(

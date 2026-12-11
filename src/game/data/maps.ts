@@ -255,7 +255,7 @@ function route1Meadow(): WorldMapDefinition {
     npcs: [
       npc('route1-meadow-hiker', '旅行者', 'youngster', 5, 8, [
         '旅行者：野生宝可梦不会和你对战，想带走它只能用精灵球收服。',
-        '旅行者：投出一个精灵球，需要连续完成 3 道单词题。'
+        '旅行者：投出一个精灵球，需要连续完成 6 道单词题。'
       ], { action: 'hint' })
     ],
     portals: [
@@ -463,6 +463,7 @@ function viridianCity(): WorldMapDefinition {
         action: 'rocket',
         trainerTitle: '火箭队',
         enemyTeam: [{ speciesId: 'ekans', level: 6 }],
+        wordModules: [1],
         setFlag: 'rocketViridianDefeated'
       }),
       npc('viridian-gym-guide', '道馆守卫', 'youngster', 11, 7, [
@@ -577,7 +578,7 @@ function route2Grove(): WorldMapDefinition {
     npcs: [
       npc('route2-grove-hiker', '护林员', 'youngster', 5, 12, [
         '护林员：森林里只能收服野生宝可梦，不能让它们互相攻击。',
-        '护林员：每次投球会考 3 道单词题，准备好了再进森林。'
+        '护林员：每次投球会考 6 道单词题，准备好了再进森林。'
       ], { action: 'hint' })
     ],
     portals: [

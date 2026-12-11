@@ -157,3 +157,40 @@ export async function leafEffect(
   ring(scene, defender.x, defender.y, 0x9be36d, 18, 360, 2.5);
   await wait(scene, 280);
 }
+
+export async function petalDanceEffect(
+  scene: Phaser.Scene,
+  attacker: Sprite,
+  defender: Sprite,
+  direction: number
+): Promise<void> {
+  const petals: Phaser.GameObjects.Container[] = [];
+  for (let i = 0; i < 12; i += 1) {
+    const petal = scene.add.container(defender.x, defender.y).setDepth(29);
+    const body = scene.add.ellipse(0, 0, 18, 9, i % 2 === 0 ? 0xff9ec9 : 0xb7f07a)
+      .setStrokeStyle(2, 0x171522)
+      .setAngle(i * 30);
+    const shine = scene.add.circle(-3, -2, 2.4, 0xffffff, 0.9);
+    petal.add([body, shine]);
+    petals.push(petal);
+  }
+  await animate(scene, 540, (t) => {
+    const radius = 24 + t * 78;
+    const spin = t * Math.PI * 4.2;
+    petals.forEach((petal, index) => {
+      const angle = (Math.PI * 2 * index) / petals.length + spin;
+      petal.setPosition(
+        defender.x + Math.cos(angle) * radius,
+        defender.y - 12 + Math.sin(angle) * radius * 0.6
+      );
+      petal.setAngle((angle * 180) / Math.PI + t * 260);
+      petal.setAlpha(0.5 + t * 0.5);
+    });
+  }, 'Sine.out');
+  for (let i = 0; i < 3; i += 1) {
+    ring(scene, defender.x, defender.y, i % 2 === 0 ? 0xffa7cd : 0x9fe06f, 22 + i * 10, 430, 2.9);
+    scene.time.delayedCall(i * 80, () => sparkBurst(scene, defender.x, defender.y, 0xffc2dd, 12, 7));
+  }
+  petals.forEach((petal) => fadeAndDestroy(scene, petal, 240));
+  await wait(scene, 380);
+}

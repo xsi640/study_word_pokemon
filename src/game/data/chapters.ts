@@ -1,4 +1,4 @@
-import type { CurriculumModule, CurriculumStage, MapId, ModuleNumber } from '../types';
+import type { CurriculumModule, CurriculumStage, Grade, MapId, ModuleNumber, Term } from '../types';
 import { CURRICULUM_STAGES, idsForModules, modulesForBook } from './vocabulary';
 
 export const CHAPTER_ONE_ID = 'chapter-1-pewter';
@@ -52,8 +52,76 @@ export const modulesForMap = (mapId: MapId): ModuleNumber[] => {
   return chapter?.mapModules[mapId] ?? [];
 };
 
-export const wordPoolForMap = (mapId: MapId): string[] => {
-  const chapter = CHAPTERS.find((entry) => entry.mapModules[mapId]?.length);
-  if (!chapter) return [];
-  return idsForModules(chapter.grade, chapter.term, chapter.mapModules[mapId] ?? []);
+export interface WordSource {
+  wordIds: string[];
+  bookLabel: string;
+  moduleLabel: string;
+  unitTitles: [string, string][];
+}
+
+const EMPTY_WORD_SOURCE: WordSource = {
+  wordIds: [],
+  bookLabel: '',
+  moduleLabel: '',
+  unitTitles: []
 };
+
+const sortedModules = (modules: ModuleNumber[]): ModuleNumber[] =>
+  [...new Set(modules)].sort((left, right) => left - right);
+
+const formatModuleNumbers = (modules: ModuleNumber[]): string => {
+  if (modules.length === 0) return '';
+  if (modules.length === 1) return `Module ${modules[0]}`;
+  const contiguous = modules.every((module, index) => index === 0 || module === modules[index - 1] + 1);
+  return contiguous ? `Module ${modules[0]}–${modules[modules.length - 1]}` : `Module ${modules.join('、')}`;
+};
+
+const formatUnitRanges = (modules: ModuleNumber[]): string => {
+  if (modules.length === 0) return '';
+  const ranges: string[] = [];
+  let start = modules[0];
+  let end = modules[0];
+  const flush = (): void => {
+    const firstUnit = start * 2 - 1;
+    const lastUnit = end * 2;
+    ranges.push(`Unit ${firstUnit}–${lastUnit}`);
+  };
+  for (const module of modules.slice(1)) {
+    if (module === end + 1) {
+      end = module;
+    } else {
+      flush();
+      start = module;
+      end = module;
+    }
+  }
+  flush();
+  return ranges.join('、');
+};
+
+export const wordSourceForModules = (
+  modules: ModuleNumber[],
+  grade: Grade = 3,
+  term: Term = '上'
+): WordSource => {
+  const ordered = sortedModules(modules);
+  const selected = ordered
+    .map((module) => modulesForBook(grade, term).find((entry) => entry.module === module))
+    .filter((module): module is CurriculumModule => Boolean(module));
+  if (selected.length === 0) return { ...EMPTY_WORD_SOURCE };
+
+  return {
+    wordIds: idsForModules(grade, term, ordered),
+    bookLabel: selected[0].bookLabel,
+    moduleLabel: `${formatModuleNumbers(ordered)} · ${formatUnitRanges(ordered)}`,
+    unitTitles: selected.map((module) => [module.unitTitles[0], module.unitTitles[1]])
+  };
+};
+
+export const wordSourceForMap = (mapId: MapId): WordSource => {
+  const chapter = CHAPTERS.find((entry) => entry.mapModules[mapId]?.length);
+  if (!chapter) return { ...EMPTY_WORD_SOURCE };
+  return wordSourceForModules(chapter.mapModules[mapId] ?? [], chapter.grade, chapter.term);
+};
+
+export const wordPoolForMap = (mapId: MapId): string[] => wordSourceForMap(mapId).wordIds;

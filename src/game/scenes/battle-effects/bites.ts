@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { lunge, ring, sparkBurst, teethJaw, wait, type Sprite } from './core';
+import { fadeAndDestroy, lunge, ring, sparkBurst, teethJaw, wait, type Sprite } from './core';
 
 export async function bugBiteEffect(scene: Phaser.Scene, attacker: Sprite, defender: Sprite): Promise<void> {
   lunge(scene, attacker, defender.x, defender.y, 145, 135);
@@ -104,4 +104,34 @@ export async function hardenEffect(scene: Phaser.Scene, attacker: Sprite, defend
     if (attacker.active) attacker.clearTint();
   });
   await wait(scene, 230);
+}
+
+export async function hyperFangEffect(scene: Phaser.Scene, attacker: Sprite, defender: Sprite): Promise<void> {
+  lunge(scene, attacker, defender.x, defender.y, 176, 170);
+  await wait(scene, 130);
+  teethJaw(scene, defender.x, defender.y, 0xfff4de, 0xe4c99d, 1.45);
+  const fangs = scene.add.graphics().setPosition(defender.x, defender.y).setDepth(33).setScale(0.4);
+  fangs.fillStyle(0xffffff, 1);
+  fangs.lineStyle(5, 0x171522, 1);
+  for (const side of [-1, 1]) {
+    fangs.beginPath();
+    fangs.moveTo(side * 18, -76);
+    fangs.lineTo(side * 44, 6);
+    fangs.lineTo(side * 72, -76);
+    fangs.closePath();
+    fangs.fillPath();
+    fangs.strokePath();
+  }
+  scene.tweens.add({
+    targets: fangs,
+    scale: 1.18,
+    duration: 130,
+    yoyo: true,
+    repeat: 1,
+    onComplete: () => fadeAndDestroy(scene, fangs, 170)
+  });
+  sparkBurst(scene, defender.x, defender.y, 0xfff2c4, 28, 12);
+  ring(scene, defender.x, defender.y, 0xffd76a, 30, 470, 3.4);
+  scene.cameras.main.shake(140, 0.009);
+  await wait(scene, 440);
 }

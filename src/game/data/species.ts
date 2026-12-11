@@ -39,11 +39,11 @@ export const MOVES = {
   rockTomb: move('rock-tomb', '岩石封锁', 'rock', 'context', 25, '读懂句子，用岩石封锁退路。', 'rock-tomb'),
   harden: move('harden', '变硬', 'normal', 'listen', 10, '听发音选单词，强化防御。', 'harden'),
   megaPunch: move('mega-punch', '百万吨拳击', 'normal', 'spelling', 27, '补全单词，挥出重拳。', 'punch'),
-  petalDance: move('petal-dance', '花瓣舞', 'grass', 'context', 29, '读懂句子，让花瓣旋转飞舞。', 'leaf'),
-  flameWheel: move('flame-wheel', '火焰轮', 'fire', 'meaning', 28, '看中文选英文，滚出火焰车轮。', 'ember'),
-  aquaJet: move('aqua-jet', '水流喷射', 'water', 'listen', 27, '听发音选单词，像喷泉一样冲出。', 'water-gun'),
-  thunderbolt: move('thunderbolt', '十万伏特', 'electric', 'spelling', 30, '补全单词，放出强力闪电。', 'thunder'),
-  hyperFang: move('hyper-fang', '必杀门牙', 'normal', 'meaning', 26, '看中文选英文，亮出门牙猛咬。', 'bite')
+  petalDance: move('petal-dance', '花瓣舞', 'grass', 'context', 29, '读懂句子，让花瓣旋转飞舞。', 'petal-dance'),
+  flameWheel: move('flame-wheel', '火焰轮', 'fire', 'context', 28, '读懂句子，滚出火焰车轮。', 'flame-wheel'),
+  aquaJet: move('aqua-jet', '水流喷射', 'water', 'context', 27, '读懂句子，像喷泉一样冲出。', 'aqua-jet'),
+  thunderbolt: move('thunderbolt', '十万伏特', 'electric', 'context', 30, '读懂句子，放出强力闪电。', 'thunderbolt'),
+  hyperFang: move('hyper-fang', '必杀门牙', 'normal', 'context', 26, '读懂句子，亮出门牙猛咬。', 'hyper-fang')
 } satisfies Record<string, MoveDefinition>;
 
 export const SPECIES: Record<string, SpeciesDefinition> = {
@@ -55,7 +55,7 @@ export const SPECIES: Record<string, SpeciesDefinition> = {
     baseHp: 62,
     attack: 12,
     description: '背上的种子会吸收阳光，是擅长词义题的草系伙伴。',
-    moves: [MOVES.vineWhip, MOVES.seedBomb, MOVES.razorLeaf, tackle('listen', 12)],
+    moves: [MOVES.vineWhip, MOVES.seedBomb, MOVES.petalDance, tackle('listen', 12)],
     rarity: 'common'
   },
   charmander: {
@@ -66,7 +66,7 @@ export const SPECIES: Record<string, SpeciesDefinition> = {
     baseHp: 58,
     attack: 13,
     description: '尾巴上的火焰很有精神，擅长听音题的火系伙伴。',
-    moves: [MOVES.scratch, MOVES.ember, MOVES.fireFang, tackle('context', 11)],
+    moves: [MOVES.scratch, MOVES.ember, MOVES.fireFang, MOVES.flameWheel],
     rarity: 'common'
   },
   squirtle: {
@@ -77,7 +77,7 @@ export const SPECIES: Record<string, SpeciesDefinition> = {
     baseHp: 66,
     attack: 11,
     description: '遇到难题会缩进龟壳思考，擅长拼写题的水系伙伴。',
-    moves: [MOVES.bubble, MOVES.waterGun, MOVES.shellShot, tackle('meaning', 12)],
+    moves: [MOVES.bubble, MOVES.waterGun, MOVES.shellShot, MOVES.aquaJet],
     rarity: 'common'
   },
   rattata: {
@@ -88,7 +88,7 @@ export const SPECIES: Record<string, SpeciesDefinition> = {
     baseHp: 38,
     attack: 9,
     description: '动作很快，常在草丛里追着单词卡片跑。',
-    moves: [MOVES.quickAttack, MOVES.bite, tackle('meaning', 11), tackle('spelling', 13)],
+    moves: [MOVES.quickAttack, MOVES.bite, MOVES.hyperFang, tackle('spelling', 13)],
     rarity: 'common'
   },
   pidgey: {
@@ -121,7 +121,7 @@ export const SPECIES: Record<string, SpeciesDefinition> = {
     baseHp: 48,
     attack: 12,
     description: '森林里的稀有伙伴，会把单词变成闪电。',
-    moves: [MOVES.thunderShock, MOVES.thunderWave, MOVES.quickAttack, tackle('context', 12)],
+    moves: [MOVES.thunderShock, MOVES.thunderWave, MOVES.quickAttack, MOVES.thunderbolt],
     rarity: 'rare'
   },
   zubat: {

@@ -1,5 +1,6 @@
 import { MAPS } from '../data/maps';
 import { MOVES, SPECIES } from '../data/species';
+import { WORD_MAP } from '../data/vocabulary';
 import type {
   BattleMode,
   BattleSnapshot,
@@ -131,7 +132,7 @@ function normalizePokemon(value: unknown): PokemonInstance | null {
 
 function normalizeCatch(value: unknown): CatchProgress | undefined {
   if (!isRecord(value)) return undefined;
-  const totalQuestions = integerInRange(value.totalQuestions, 1, 10, 3);
+  const totalQuestions = integerInRange(value.totalQuestions, 1, 10, 6);
   const nextQuestionIndex = integerInRange(value.nextQuestionIndex, 0, totalQuestions, 0);
   const correctCount = integerInRange(value.correctCount, 0, nextQuestionIndex, 0);
   const chance = typeof value.chance === 'number' && Number.isFinite(value.chance)
@@ -155,6 +156,15 @@ function normalizeBattle(value: unknown): BattleSnapshot | null {
     : [];
   if (enemyTeam.length === 0) return null;
   const sourceMap = isMapId(value.sourceMap) ? value.sourceMap : 'pallet';
+  const wordPool = Array.isArray(value.wordPool)
+    ? [...new Set(value.wordPool.filter((id): id is string => typeof id === 'string' && Boolean(WORD_MAP[id])))]
+    : [];
+  const unitTitles = Array.isArray(value.unitTitles)
+    ? value.unitTitles
+        .filter((pair): pair is [string, string] =>
+          Array.isArray(pair) && pair.length === 2 && pair.every((entry) => typeof entry === 'string'))
+        .map((pair) => [pair[0], pair[1]] as [string, string])
+    : [];
   return {
     id: typeof value.id === 'string' ? value.id : `battle-${Date.now()}`,
     mode: value.mode as BattleMode,
@@ -175,6 +185,10 @@ function normalizeBattle(value: unknown): BattleSnapshot | null {
       ? value.catchableSpeciesId
       : undefined,
     catch: normalizeCatch(value.catch),
+    wordPool: wordPool.length > 0 ? wordPool : undefined,
+    bookLabel: typeof value.bookLabel === 'string' ? value.bookLabel : undefined,
+    moduleLabel: typeof value.moduleLabel === 'string' ? value.moduleLabel : undefined,
+    unitTitles: unitTitles.length > 0 ? unitTitles : undefined,
     enemyLastMoveId: typeof value.enemyLastMoveId === 'string' ? value.enemyLastMoveId : undefined,
     log: Array.isArray(value.log) ? value.log.filter((line): line is string => typeof line === 'string').slice(-80) : []
   };

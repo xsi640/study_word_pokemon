@@ -1,4 +1,4 @@
-import { ALL_WORDS, WORD_MAP } from '../data/vocabulary';
+import { WORD_MAP } from '../data/vocabulary';
 import { englishDefinitionFor } from '../data/definitions';
 import type { QuizKind, QuizQuestion, WordEntry } from '../types';
 import { state } from './game-state';
@@ -34,7 +34,9 @@ export function pickWord(poolIds: string[], kind: QuizKind): WordEntry {
     const spellable = candidates.filter((word) => word.kind === 'word' && word.word.length >= 3);
     if (spellable.length > 0) candidates = spellable;
   }
-  if (candidates.length === 0) candidates = ALL_WORDS;
+  if (candidates.length === 0) {
+    throw new Error('No vocabulary available for this stage');
+  }
 
   const weighted = candidates.map((word) => {
     const progress = state.wordProgress[word.id];

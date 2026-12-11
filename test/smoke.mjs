@@ -100,6 +100,7 @@ const curriculum = await page.evaluate(async () => {
   const engine = await import('/src/game/core/quiz-engine.ts');
   const definitions = await import('/src/game/data/definitions.ts');
   const species = await import('/src/game/data/species.ts');
+  const battleEffects = await import('/src/game/scenes/battle-effects/core.ts');
   const { MAPS, MAP_ORDER } = await import('/src/game/data/maps.ts');
   const books = new Set(vocab.CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`));
   const modulesPerBook = [...books].map((book) => vocab.CURRICULUM_MODULES.filter((module) => `${module.grade}${module.term}` === book).length);
@@ -207,6 +208,22 @@ const curriculum = await page.evaluate(async () => {
   }));
   const chapterPoolsMatch = Object.keys(chapters.CHAPTER_ONE_MAP_MODULES)
     .every((mapId) => JSON.stringify(chapters.wordPoolForMap(mapId)) === JSON.stringify(MAPS[mapId].wordPool));
+  const route1WordSource = chapters.wordSourceForMap('route1');
+  const rocketNpc = MAPS.viridian.npcs.find((npc) => npc.id === 'viridian-rocket');
+  const signatureEffects = ['petal-dance', 'flame-wheel', 'aqua-jet', 'thunderbolt', 'hyper-fang'];
+  const signatureMoves = signatureEffects.map((effect) =>
+    Object.values(species.MOVES).find((move) => move.effect === effect)
+  );
+  const signatureEffectsUsed = signatureEffects.every((effect) =>
+    Object.values(species.SPECIES).some((entry) => entry.moves.some((move) => move.effect === effect))
+  );
+  const signatureEffectsResolve = signatureMoves.every((move) => Boolean(move) && battleEffects.resolveMoveEffect(move) === move.effect);
+  let emptyPoolError = '';
+  try {
+    engine.makeQuestion([], 'meaning');
+  } catch (error) {
+    emptyPoolError = String(error);
+  }
   return {
     wordCount: vocab.WORDS.length,
     moduleCount: vocab.CURRICULUM_MODULES.length,
@@ -222,6 +239,11 @@ const curriculum = await page.evaluate(async () => {
     mainlineLatches,
     chapterSummary,
     chapterPoolsMatch,
+    route1WordSource,
+    rocketWordModules: rocketNpc?.wordModules ?? [],
+    signatureEffectsUsed,
+    signatureEffectsResolve,
+    emptyPoolError,
     mapOrderMatches: JSON.stringify(MAP_ORDER) === JSON.stringify(expectedMapOrder),
     routeChains: {
       route1: route1Chain.length >= 5 && chainConnected(route1Chain),
@@ -273,6 +295,24 @@ if (
   throw new Error(`Chapter configuration is incomplete: ${JSON.stringify(curriculum.chapterSummary)}`);
 }
 if (!curriculum.chapterPoolsMatch) throw new Error('Chapter map modules do not match map word pools');
+if (
+  !curriculum.route1WordSource.wordIds.length ||
+  !curriculum.route1WordSource.bookLabel.includes('三年级上册') ||
+  !curriculum.route1WordSource.moduleLabel.includes('Module 1') ||
+  !curriculum.route1WordSource.moduleLabel.includes('Unit 1') ||
+  curriculum.route1WordSource.unitTitles.length !== 1
+) {
+  throw new Error(`Route 1 must use the first textbook Module: ${JSON.stringify(curriculum.route1WordSource)}`);
+}
+if (JSON.stringify(curriculum.rocketWordModules) !== JSON.stringify([1])) {
+  throw new Error(`Viridian rocket battle must override its word pool to Module 1: ${JSON.stringify(curriculum.rocketWordModules)}`);
+}
+if (!curriculum.emptyPoolError.includes('No vocabulary available for this stage')) {
+  throw new Error(`Empty word pools must fail instead of falling back to every word: ${curriculum.emptyPoolError}`);
+}
+if (!curriculum.signatureEffectsUsed || !curriculum.signatureEffectsResolve) {
+  throw new Error(`Signature moves must be attached and render their own effects: ${JSON.stringify(curriculum)}`);
+}
 if (curriculum.noExampleQuestion.answer !== 'naughty' || !curriculum.noExampleQuestion.prompt) {
   throw new Error(`Context fallback failed: ${JSON.stringify(curriculum.noExampleQuestion)}`);
 }
@@ -577,6 +617,39 @@ if (
   throw new Error(`Wild battles must only allow Pokeball capture: ${JSON.stringify(wildUi)}`);
 }
 
+const battleWordSource = await page.evaluate(async () => {
+  const { state } = window.__wordPokemon;
+  const { saveNow } = await import('/src/game/core/game-state.ts');
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  saveNow();
+  const stored = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}').activeBattle;
+  const battle = state.activeBattle;
+  return {
+    livePool: battle?.wordPool ?? [],
+    storedPool: stored?.wordPool ?? [],
+    liveBook: battle?.bookLabel ?? '',
+    storedBook: stored?.bookLabel ?? '',
+    liveModules: battle?.moduleLabel ?? '',
+    storedModules: stored?.moduleLabel ?? '',
+    liveUnits: battle?.unitTitles ?? [],
+    storedUnits: stored?.unitTitles ?? [],
+    sourceText: document.querySelector('.battle-source')?.textContent ?? ''
+  };
+});
+if (
+  battleWordSource.livePool.length === 0 ||
+  JSON.stringify(battleWordSource.livePool) !== JSON.stringify(battleWordSource.storedPool) ||
+  !battleWordSource.liveBook.includes('三年级上册') ||
+  battleWordSource.liveBook !== battleWordSource.storedBook ||
+  !battleWordSource.liveModules.includes('Module 1') ||
+  battleWordSource.liveModules !== battleWordSource.storedModules ||
+  JSON.stringify(battleWordSource.liveUnits) !== JSON.stringify(battleWordSource.storedUnits) ||
+  !battleWordSource.sourceText.includes('三年级上册') ||
+  !battleWordSource.sourceText.includes('Module 1')
+) {
+  throw new Error(`Battle word source must be stage-scoped and persist in the snapshot: ${JSON.stringify(battleWordSource)}`);
+}
+
 const moveGuard = await page.evaluate(async () => {
   const { state, game } = window.__wordPokemon;
   const scene = game.scene.getScene('BattleScene');
@@ -616,7 +689,11 @@ await page.evaluate(() => {
 });
 await page.locator('#battle-catch').click();
 await wait(700);
-for (let i = 0; i < 3; i += 1) {
+const catchPromptMessage = (await page.locator('#battle-message').textContent()) ?? '';
+if (!catchPromptMessage.includes('连续回答 6 道单词题')) {
+  throw new Error(`Catch prompt must explain the six-question check: ${catchPromptMessage}`);
+}
+for (let i = 0; i < 6; i += 1) {
   await page.waitForSelector('#question-input', { timeout: 5000 });
   if (i === 0) await answerCurrent();
   else await answerWrongCurrent();
@@ -662,19 +739,18 @@ await page.evaluate(() => {
 await page.locator('#battle-catch').click();
 await wait(700);
 const catchKinds = [];
-for (let i = 0; i < 3; i += 1) {
+for (let i = 0; i < 6; i += 1) {
   await page.waitForSelector('#question-input', { timeout: 5000 });
   catchKinds.push(await page.locator('.question-panel').getAttribute('class'));
   await answerCurrent();
   await wait(260);
 }
+const expectedCatchKinds = ['kind-meaning', 'kind-listen', 'kind-spelling', 'kind-meaning', 'kind-listen', 'kind-spelling'];
 if (
-  catchKinds.length !== 3 ||
-  !catchKinds[0]?.includes('kind-meaning') ||
-  !catchKinds[1]?.includes('kind-listen') ||
-  !catchKinds[2]?.includes('kind-spelling')
+  catchKinds.length !== expectedCatchKinds.length ||
+  !expectedCatchKinds.every((kind, index) => catchKinds[index]?.includes(kind))
 ) {
-  throw new Error(`Each Pokeball must ask 3 ordered word questions: ${JSON.stringify(catchKinds)}`);
+  throw new Error(`Each Pokeball must ask 6 ordered word questions: ${JSON.stringify(catchKinds)}`);
 }
 await page.waitForSelector('.battle-result-panel', { timeout: 10000 });
 const wildCatch = await page.evaluate((species) => {
@@ -788,7 +864,11 @@ await page.evaluate(() => {
 await wait(120);
 await page.locator('#battle-catch').click();
 await wait(700);
-for (let i = 0; i < 3; i += 1) {
+const catchThrowSfx = await page.evaluate(() => window.__wordPokemon.audio.getDebugState().recentSfx);
+if (!catchThrowSfx.includes('catchThrow')) {
+  throw new Error(`Throwing a Pokeball must play its sound immediately: ${JSON.stringify(catchThrowSfx)}`);
+}
+for (let i = 0; i < 6; i += 1) {
   await page.waitForSelector('#question-input', { timeout: 5000 });
   if (i === 0 && (await page.locator('.question-panel').getAttribute('data-question-mode')) !== 'catch') {
     throw new Error('Catch check question should use catch feedback mode');
@@ -813,7 +893,6 @@ if (
   !catchState.caught ||
   catchState.party + catchState.pc !== 3 ||
   catchState.pokeballs !== 2 ||
-  !catchState.recentSfx.includes('catchThrow') ||
   !catchState.recentSfx.includes('catchShake') ||
   !catchState.recentSfx.includes('catchSuccess')
 ) {

@@ -42,7 +42,12 @@ const FALLBACK_BY_ID: Record<string, MoveEffect> = {
   bite: 'bite',
   'rock-tomb': 'rock-tomb',
   harden: 'harden',
-  'mega-punch': 'punch'
+  'mega-punch': 'punch',
+  'petal-dance': 'petal-dance',
+  'flame-wheel': 'flame-wheel',
+  'aqua-jet': 'aqua-jet',
+  thunderbolt: 'thunderbolt',
+  'hyper-fang': 'hyper-fang'
 };
 
 const FALLBACK_BY_TYPE: Record<ElementType, MoveEffect> = {

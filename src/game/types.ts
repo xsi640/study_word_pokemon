@@ -62,7 +62,12 @@ export type MoveEffect =
   | 'acid'
   | 'smog'
   | 'bite'
-  | 'punch';
+  | 'punch'
+  | 'petal-dance'
+  | 'flame-wheel'
+  | 'aqua-jet'
+  | 'thunderbolt'
+  | 'hyper-fang';
 
 export type PlayerCharacter = 'red' | 'misty' | 'may' | 'brendan';
 
@@ -174,6 +179,10 @@ export interface BattleSnapshot {
   catchableSpeciesId?: string;
   catch?: CatchProgress;
   enemyLastMoveId?: string;
+  wordPool?: string[];
+  bookLabel?: string;
+  moduleLabel?: string;
+  unitTitles?: [string, string][];
   log: string[];
 }
 
@@ -238,6 +247,7 @@ export interface NpcDefinition {
   action?: 'oak' | 'mom' | 'nurse' | 'shop' | 'trainer' | 'rocket' | 'brock' | 'sign' | 'gate' | 'hint';
   trainerTitle?: string;
   enemyTeam?: { speciesId: string; level: number }[];
+  wordModules?: ModuleNumber[];
   requireFlag?: string;
   setFlag?: string;
   gateFlag?: string;

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ring, sparkBurst, travel, wait, type Sprite } from './core';
+import { animate, fadeAndDestroy, ring, sparkBurst, travel, wait, type Sprite } from './core';
 
 export async function emberEffect(
   scene: Phaser.Scene,
@@ -49,4 +49,36 @@ export async function emberEffect(
   }
   ring(scene, defender.x, defender.y, 0xf0753e, 24, 430, 3);
   await wait(scene, 380);
+}
+
+export async function flameWheelEffect(
+  scene: Phaser.Scene,
+  attacker: Sprite,
+  defender: Sprite,
+  direction: number
+): Promise<void> {
+  const wheel = scene.add.container(attacker.x + direction * 28, attacker.y - 4).setDepth(30);
+  const outer = scene.add.circle(0, 0, 44, 0xf0753e, 0.9).setStrokeStyle(5, 0x171522);
+  const inner = scene.add.circle(0, 0, 26, 0xffd05a, 0.95);
+  const core = scene.add.circle(0, 0, 13, 0xffffff, 0.85);
+  wheel.add([outer, inner, core]);
+  for (let i = 0; i < 8; i += 1) {
+    const spoke = scene.add.rectangle(0, 0, 7, 84, 0xff7b36, 0.8).setAngle((360 / 8) * i);
+    wheel.addAt(spoke, 0);
+  }
+  const spinTween = scene.tweens.add({ targets: wheel, angle: direction * 760, duration: 640, ease: 'Linear' });
+  scene.tweens.add({ targets: attacker, x: attacker.x + direction * 120, duration: 240, yoyo: true, hold: 40, ease: 'Quad.out' });
+  await animate(scene, 300, (t) => {
+    wheel.x = attacker.x + direction * (40 + t * 150);
+    wheel.y = attacker.y - 8 - Math.sin(t * Math.PI) * 36;
+    wheel.setScale(0.55 + t * 0.6);
+  }, 'Quad.out');
+  wheel.setPosition(defender.x, defender.y - 6);
+  sparkBurst(scene, defender.x, defender.y, 0xff9b3d, 26, 11);
+  ring(scene, defender.x, defender.y, 0xf0753e, 26, 460, 3.2);
+  scene.cameras.main.shake(130, 0.007);
+  spinTween.stop();
+  await wait(scene, 260);
+  fadeAndDestroy(scene, wheel, 220);
+  await wait(scene, 200);
 }

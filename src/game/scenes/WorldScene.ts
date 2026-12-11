@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { MAPS } from '../data/maps';
 import { SPECIES, TYPE_COLORS } from '../data/species';
-import { ALL_WORDS } from '../data/vocabulary';
+import { wordSourceForMap, wordSourceForModules } from '../data/chapters';
 import { makeQuestion } from '../core/quiz-engine';
 import { InputActions, type InputAction } from '../core/input-actions';
 import { flashCamera } from '../core/effects';
@@ -185,12 +185,9 @@ export class WorldScene extends Phaser.Scene {
     ui.showWorldControls(this.controlHandlers());
 
     this.cameras.main.fadeIn(220, 17, 21, 43);
-    this.time.delayedCall(180, () => {
-      if (pendingToast) {
-        ui.showToast(pendingToast, 'good');
-        saveNow();
-      }
-    });
+    if (pendingToast) {
+      ui.showToast(pendingToast, 'good');
+    }
     this.time.delayedCall(320, () => {
       if (state.flags.endingPending && !ui.isModalOpen) {
         ui.showEnding(() => undefined);
@@ -1151,7 +1148,11 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private async showTrailChallenge(): Promise<void> {
-    const pool = this.map.wordPool.length > 0 ? this.map.wordPool : ALL_WORDS.map((word) => word.id);
+    const pool = this.map.wordPool;
+    if (pool.length === 0) {
+      ui.showToast('这一带暂时没有可复习的单词 · No vocabulary for this stage', 'warn');
+      return;
+    }
     const question = makeQuestion(pool, Math.random() < 0.5 ? 'meaning' : 'context');
     ui.showToast('草丛足迹满了！回答一道复习题', 'normal');
     const correct = await ui.askQuestion(question, { label: '单词足迹', progress: '奖励挑战', mode: 'trail' });
@@ -1485,6 +1486,9 @@ export class WorldScene extends Phaser.Scene {
     enemyTeam.forEach((pokemon) => markSeen(pokemon.speciesId));
     const isRocket = npc.action === 'rocket';
     const isGym = npc.action === 'brock';
+    const wordSource = npc.wordModules && npc.wordModules.length > 0
+      ? wordSourceForModules(npc.wordModules)
+      : wordSourceForMap(state.currentMap);
     const flagsOnWin = npc.setFlag ? [npc.setFlag] : [];
     if (isGym) {
       flagsOnWin.push('brockDefeated');
@@ -1503,6 +1507,10 @@ export class WorldScene extends Phaser.Scene {
       flagsOnWin,
       rewardCoins: isGym ? 300 : isRocket ? 120 : 80,
       badge: isGym ? '灰色徽章' : undefined,
+      wordPool: wordSource.wordIds,
+      bookLabel: wordSource.bookLabel,
+      moduleLabel: wordSource.moduleLabel,
+      unitTitles: wordSource.unitTitles,
       log: []
     };
     state.activeBattle = snapshot;
@@ -1518,6 +1526,7 @@ export class WorldScene extends Phaser.Scene {
     this.moving = false;
     const enemy = makePokemon(spawn.entry.speciesId, spawn.level);
     markSeen(spawn.entry.speciesId);
+    const wordSource = wordSourceForMap(state.currentMap);
     const snapshot: BattleSnapshot = {
       id: spawn.id,
       mode: 'wild',
@@ -1530,6 +1539,10 @@ export class WorldScene extends Phaser.Scene {
       flagsOnWin: [spawn.id],
       rewardCoins: 10,
       catchableSpeciesId: spawn.entry.speciesId,
+      wordPool: wordSource.wordIds,
+      bookLabel: wordSource.bookLabel,
+      moduleLabel: wordSource.moduleLabel,
+      unitTitles: wordSource.unitTitles,
       log: []
     };
     state.activeBattle = snapshot;

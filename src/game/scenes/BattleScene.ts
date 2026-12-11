@@ -1,7 +1,6 @@
 import Phaser from 'phaser';
 import { MAPS } from '../data/maps';
 import { SPECIES } from '../data/species';
-import { ALL_WORDS } from '../data/vocabulary';
 import { makeQuestion } from '../core/quiz-engine';
 import {
   chooseEnemyMove,
@@ -30,7 +29,9 @@ import { playMoveEffect } from './battle-effects';
 import type { BattleSnapshot, CatchProgress, MoveDefinition, PokemonInstance } from '../types';
 
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-const CATCH_QUIZ_KINDS = ['meaning', 'listen', 'spelling'] as const;
+const CATCH_QUIZ_KINDS = ['meaning', 'listen', 'spelling', 'meaning', 'listen', 'spelling'] as const;
+const PLAYER_DAMAGE_SCALE = 0.42;
+const ENEMY_DAMAGE_SCALE = 0.45;
 
 export class BattleScene extends Phaser.Scene {
   private snapshot!: BattleSnapshot;
@@ -86,7 +87,10 @@ export class BattleScene extends Phaser.Scene {
       enemyIndex: this.snapshot.enemyIndex,
       enemyTotal: this.snapshot.enemyTeam.length,
       playerIndex: this.snapshot.playerIndex,
-      playerTotal: state.party.length
+      playerTotal: state.party.length,
+      bookLabel: this.snapshot.bookLabel,
+      moduleLabel: this.snapshot.moduleLabel,
+      unitTitles: this.snapshot.unitTitles
     });
     this.animateEntrance();
     this.cameras.main.fadeIn(240, 17, 21, 43);
@@ -263,14 +267,17 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private wordPool(): string[] {
-    const pool = MAPS[this.snapshot.sourceMap]?.wordPool ?? [];
-    return pool.length > 0 ? pool : ALL_WORDS.map((word) => word.id);
+    return this.snapshot.wordPool ?? MAPS[this.snapshot.sourceMap]?.wordPool ?? [];
   }
 
   private async useMove(move: MoveDefinition): Promise<void> {
     if (this.busy || this.ended) return;
     if (this.snapshot.mode === 'wild') {
       ui.showBattleMessage('野生的宝可梦不能对战，只能投出精灵球收服。');
+      return;
+    }
+    if (this.wordPool().length === 0) {
+      ui.showBattleMessage('这一阶段没有可用单词 · No vocabulary available for this stage.');
       return;
     }
     this.busy = true;
@@ -326,7 +333,7 @@ export class BattleScene extends Phaser.Scene {
     this.enemySprite.setTint(0xffffff);
     this.time.delayedCall(90, () => this.enemySprite.clearTint());
 
-    const outcome = resolvePlayerDamage(this.player, this.enemy, move);
+    const outcome = resolvePlayerDamage(this.player, this.enemy, move, Math.random, PLAYER_DAMAGE_SCALE);
     this.enemy.hp = Math.max(0, this.enemy.hp - outcome.damage);
     this.floatText(this.enemySprite.x + 60, this.enemySprite.y - 90, `-${outcome.damage}`, '#f05d45', outcome.crit);
     if (outcome.multiplier > 1.2) {
@@ -359,7 +366,7 @@ export class BattleScene extends Phaser.Scene {
     this.playerSprite.setTint(0xffb2b2);
     this.time.delayedCall(90, () => this.playerSprite.clearTint());
 
-    const outcome = resolveEnemyDamage(this.enemy, this.player, move);
+    const outcome = resolveEnemyDamage(this.enemy, this.player, move, Math.random, ENEMY_DAMAGE_SCALE);
     this.player.hp = Math.max(0, this.player.hp - outcome.damage);
     this.floatText(this.playerSprite.x + 30, this.playerSprite.y - 120, `-${outcome.damage}`, '#ef4b4b');
     if (outcome.multiplier > 1.2) {
@@ -457,6 +464,10 @@ export class BattleScene extends Phaser.Scene {
       ui.showBattleMessage('只有野生宝可梦可以收服；训练家对战中必须使用自己的队伍。');
       return;
     }
+    if (this.wordPool().length === 0) {
+      ui.showBattleMessage('这一阶段没有可用单词，无法进行收服检定 · No vocabulary available for this stage.');
+      return;
+    }
     if (this.snapshot.catch) return;
     if (state.inventory.pokeballs <= 0) {
       ui.showToast('没有精灵球了，去友好商店买一些吧', 'warn');
@@ -473,7 +484,7 @@ export class BattleScene extends Phaser.Scene {
       correctCount: 0
     };
     saveNow();
-    ui.showBattleMessage(`投出精灵球！收服检定：连续回答 3 道单词题。`);
+    ui.showBattleMessage(`投出精灵球！收服检定：连续回答 6 道单词题。`);
     await this.runCatchFlow();
   }
 

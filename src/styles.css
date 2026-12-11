@@ -1874,6 +1874,42 @@ textarea:focus-visible,
   line-height: 1;
 }
 
+.battle-source {
+  position: absolute;
+  left: 50%;
+  top: calc(8px + var(--safe-top));
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  max-width: min(760px, calc(100% - 24px - var(--safe-left) - var(--safe-right)));
+  padding: 4px 14px;
+  transform: translateX(-50%) rotate(-0.4deg);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.92);
+  box-shadow: 2px 3px 0 var(--ink);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+}
+
+.battle-source-book {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.battle-source-units {
+  color: #625860;
+  font-size: 9px;
+  font-weight: 800;
+}
+
 .battle-cards {
   position: absolute;
   inset: 0;
@@ -2096,6 +2132,17 @@ textarea:focus-visible,
   font-style: normal;
   font-weight: 900;
   text-shadow: 1px 1px 0 var(--ink);
+}
+
+.move-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #6a5f64;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .move-quiz {
@@ -2407,6 +2454,21 @@ textarea:focus-visible,
     padding: 8px;
   }
 
+  .battle-source {
+    max-width: calc(100% - 20px - var(--safe-left) - var(--safe-right));
+    padding: 3px 11px;
+    font-size: 9px;
+  }
+
+  .battle-source-book {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .move-desc {
+    -webkit-line-clamp: 1;
+  }
+
   .move-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2568,6 +2630,18 @@ textarea:focus-visible,
   .enemy-card {
     top: 80px;
     left: 8px;
+  }
+
+  .battle-source {
+    top: calc(5px + var(--safe-top));
+    max-width: calc(100% - 12px - var(--safe-left) - var(--safe-right));
+    padding: 2px 9px;
+    font-size: 8px;
+    line-height: 1.2;
+  }
+
+  .battle-source-units {
+    display: none;
   }
 
   .player-card {
@@ -2966,6 +3040,17 @@ textarea:focus-visible,
     border-width: 4px;
     border-radius: 8px;
     box-shadow: 5px 6px 0 var(--ink);
+  }
+
+  .battle-source {
+    top: calc(2px + var(--safe-top));
+    padding: 1px 8px;
+    border-width: 1.5px;
+    font-size: 8px;
+  }
+
+  .battle-source-units {
+    display: none;
   }
 
   .battle-message {

@@ -49,6 +49,9 @@ interface BattleView {
   enemyTotal?: number;
   playerIndex?: number;
   playerTotal?: number;
+  bookLabel?: string;
+  moduleLabel?: string;
+  unitTitles?: [string, string][];
 }
 
 const speciesOf = (pokemon: PokemonInstance) => SPECIES[pokemon.speciesId];
@@ -984,12 +987,23 @@ export class UIManager {
         : view.mode === 'rocket'
           ? '火箭队战 · 使用你的队伍，击退对手'
           : '训练家对战 · 使用你的队伍，击败对方全部宝可梦';
+    const units = (view.unitTitles ?? [])
+      .map(([first, second]) => `${first} / ${second}`)
+      .join(' · ');
+    const sourceLine = [view.bookLabel, view.moduleLabel].filter(Boolean).join(' · ');
+    const sourceBlock = sourceLine || units
+      ? `<div class="battle-source">
+          ${sourceLine ? `<span class="battle-source-book">${escapeHtml(sourceLine)}</span>` : ''}
+          ${units ? `<span class="battle-source-units">${escapeHtml(units)}</span>` : ''}
+        </div>`
+      : '';
     this.battleUi.innerHTML = `
       <div class="battle-speedlines"></div>
       <div class="battle-banner" id="battle-banner">
         <span class="battle-banner-kicker">${escapeHtml(view.title)}</span>
         <b>${view.mode === 'wild' ? '精灵球收服！' : '队伍对战！'}</b>
       </div>
+      ${sourceBlock}
       <div class="battle-cards">
         <div class="battle-card enemy-card" id="enemy-card"></div>
         <div class="battle-card player-card" id="player-card"></div>
@@ -1108,13 +1122,14 @@ export class UIManager {
         moveGrid.innerHTML = `
           <div class="battle-no-moves">
             <b>野生宝可梦不能对战</b>
-            <span>投出精灵球，完成 3 道单词题来收服它。</span>
+            <span>投出精灵球，完成 6 道单词题来收服它。</span>
           </div>
         `;
       } else {
         moveGrid.innerHTML = player.moves.map((move) => `
-          <button class="move-button" data-move="${move.id}" style="--move-color:${TYPE_COLORS[move.type]}">
+          <button class="move-button" data-move="${move.id}" data-move-effect="${move.effect ?? ''}" data-move-quiz="${move.quiz}" style="--move-color:${TYPE_COLORS[move.type]}">
             <span class="move-top"><b>${move.name}</b><em>${TYPE_LABELS[move.type]}</em></span>
+            <span class="move-desc">${escapeHtml(move.description)}</span>
             <span class="move-quiz">${QUIZ_ICONS[move.quiz]} ${QUIZ_LABELS[move.quiz]}</span>
             <span class="move-power">威力 ${move.power}</span>
           </button>

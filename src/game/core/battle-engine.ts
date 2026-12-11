@@ -20,7 +20,8 @@ export function resolvePlayerDamage(
   attacker: PokemonInstance,
   defender: PokemonInstance,
   move: MoveDefinition,
-  random: RandomSource = Math.random
+  random: RandomSource = Math.random,
+  damageScale = 1
 ): DamageOutcome {
   const attackerSpecies = SPECIES[attacker.speciesId];
   const defenderSpecies = SPECIES[defender.speciesId];
@@ -34,7 +35,8 @@ export function resolvePlayerDamage(
         multiplier *
         (crit ? 1.5 : 1) *
         variance *
-        0.5
+        0.5 *
+        Math.max(0, damageScale)
     )
   );
   return { damage, multiplier, crit };
@@ -44,14 +46,17 @@ export function resolveEnemyDamage(
   attacker: PokemonInstance,
   defender: PokemonInstance,
   move: MoveDefinition,
-  random: RandomSource = Math.random
+  random: RandomSource = Math.random,
+  damageScale = 1
 ): DamageOutcome {
   const defenderSpecies = SPECIES[defender.speciesId];
   const multiplier = typeMultiplier(move.type, defenderSpecies.type);
   const variance = 0.9 + random() * 0.2;
   const damage = Math.max(
     4,
-    Math.round((move.power * 0.45 + attacker.level * 0.7) * multiplier * variance * 0.5)
+    Math.round(
+      (move.power * 0.45 + attacker.level * 0.7) * multiplier * variance * 0.5 * Math.max(0, damageScale)
+    )
   );
   return { damage, multiplier, crit: false };
 }
@@ -109,7 +114,18 @@ export function calculateCatchChance(
 ): number {
   const correct = Math.min(totalQuestions, Math.max(0, Math.round(correctCount)));
   if (correct >= totalQuestions) return 1;
-  const baseChance = correct === 2 ? 0.74 : correct === 1 ? 0.4 : 0.12;
+  const ratio = totalQuestions > 0 ? correct / totalQuestions : 0;
+  const baseChance = ratio >= 5 / 6
+    ? 0.8
+    : ratio >= 4 / 6
+      ? 0.6
+      : ratio >= 3 / 6
+        ? 0.4
+        : ratio >= 2 / 6
+          ? 0.24
+          : ratio >= 1 / 6
+            ? 0.1
+            : 0.03;
   const hpBonus = 1 - clamp01(enemyHpRatio) * 0.22;
   return Math.min(1, baseChance * hpBonus);
 }

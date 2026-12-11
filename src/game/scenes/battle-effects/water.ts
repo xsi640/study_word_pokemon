@@ -107,3 +107,75 @@ export async function bubbleEffect(
   sparkBurst(scene, defender.x, defender.y, 0xbdefff, 18, 8);
   await wait(scene, 240);
 }
+
+export async function aquaJetEffect(
+  scene: Phaser.Scene,
+  attacker: Sprite,
+  defender: Sprite,
+  direction: number
+): Promise<void> {
+  const jet = scene.add.graphics().setDepth(30);
+  const sx = attacker.x + direction * 30;
+  const sy = attacker.y - 14;
+  const tx = defender.x - direction * 8;
+  const ty = defender.y - 16;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const length = Math.max(1, Math.hypot(dx, dy));
+  const nx = -dy / length;
+  const ny = dx / length;
+  for (let i = 0; i < 6; i += 1) {
+    scene.time.delayedCall(i * 26, () => {
+      const streak = scene.add.graphics().setDepth(27);
+      streak.lineStyle(4, 0x9fdcff, 0.75);
+      const offset = (i - 2.5) * 14;
+      streak.lineBetween(sx - direction * 46, sy + offset, sx - direction * 8, sy + offset * 0.6);
+      scene.tweens.add({ targets: streak, alpha: 0, x: direction * 40, duration: 220, onComplete: () => streak.destroy() });
+    });
+  }
+  await animate(scene, 190, (t) => {
+    const reach = Math.min(1, t * 1.9);
+    const ex = sx + dx * reach;
+    const ey = sy + dy * reach;
+    const head = 5 + t * 22;
+    const tail = 2 + t * 5;
+    jet.clear();
+    jet.fillStyle(0x171522, 0.9);
+    jet.beginPath();
+    jet.moveTo(sx + nx * tail, sy + ny * tail);
+    jet.lineTo(sx - nx * tail, sy - ny * tail);
+    jet.lineTo(ex + nx * head, ey + ny * head);
+    jet.lineTo(ex - nx * head, ey - ny * head);
+    jet.closePath();
+    jet.fillPath();
+    jet.fillStyle(0x68b8ef, 1);
+    jet.beginPath();
+    jet.moveTo(sx + nx * Math.max(0, tail - 1), sy + ny * Math.max(0, tail - 1));
+    jet.lineTo(sx - nx * Math.max(0, tail - 1), sy - ny * Math.max(0, tail - 1));
+    jet.lineTo(ex + nx * Math.max(1, head - 5), ey + ny * Math.max(1, head - 5));
+    jet.lineTo(ex - nx * Math.max(1, head - 5), ey - ny * Math.max(1, head - 5));
+    jet.closePath();
+    jet.fillPath();
+    jet.lineStyle(5, 0xd6f4ff, 0.95);
+    jet.lineBetween(sx, sy, ex, ey);
+  }, 'Quad.in');
+  scene.tweens.add({ targets: attacker, x: attacker.x + direction * 110, duration: 130, yoyo: true, hold: 30, ease: 'Quad.out' });
+  ring(scene, defender.x, defender.y, 0x68b8ef, 24, 420, 3.1);
+  ring(scene, defender.x, defender.y, 0xffffff, 10, 300, 2.2);
+  sparkBurst(scene, defender.x, defender.y, 0xaee8ff, 24, 11);
+  scene.cameras.main.shake(110, 0.006);
+  for (let i = 0; i < 7; i += 1) {
+    const drop = scene.add.circle(defender.x + Phaser.Math.Between(-40, 40), defender.y + 20, 5, 0x9fdcff, 0.9).setDepth(29);
+    scene.tweens.add({
+      targets: drop,
+      y: drop.y - Phaser.Math.Between(40, 90),
+      x: drop.x + direction * Phaser.Math.Between(10, 46),
+      alpha: 0,
+      duration: 360,
+      ease: 'Quad.out',
+      onComplete: () => drop.destroy()
+    });
+  }
+  scene.tweens.add({ targets: jet, alpha: 0, duration: 160, onComplete: () => jet.destroy() });
+  await wait(scene, 300);
+}

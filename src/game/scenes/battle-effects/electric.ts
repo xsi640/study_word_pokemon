@@ -84,3 +84,49 @@ export async function thunderWaveEffect(
   scene.tweens.add({ targets: arc, alpha: 0, duration: 330, onComplete: () => arc.destroy() });
   await wait(scene, 560);
 }
+
+export async function thunderboltEffect(
+  scene: Phaser.Scene,
+  attacker: Sprite,
+  defender: Sprite,
+  direction: number
+): Promise<void> {
+  scene.cameras.main.flash(160, 255, 255, 220);
+  for (let i = 0; i < 5; i += 1) {
+    scene.time.delayedCall(i * 58, () => {
+      const bolt = drawBolt(
+        scene,
+        defender.x + Phaser.Math.Between(-84, 84),
+        -24,
+        defender.x + Phaser.Math.Between(-26, 26),
+        defender.y + Phaser.Math.Between(-18, 18),
+        17 - i,
+        i % 2 === 0 ? 0xfff36a : 0x7fe8ff
+      );
+      scene.tweens.add({ targets: bolt, alpha: 0, duration: 220, onComplete: () => bolt.destroy() });
+      sparkBurst(
+        scene,
+        defender.x + Phaser.Math.Between(-46, 46),
+        defender.y + Phaser.Math.Between(-42, 36),
+        i % 2 === 0 ? 0xffef8a : 0xbdf6ff,
+        13,
+        8
+      );
+      scene.cameras.main.shake(90, 0.01);
+    });
+  }
+  const link = drawBolt(
+    scene,
+    attacker.x + direction * 34,
+    attacker.y - 22,
+    defender.x,
+    defender.y,
+    11,
+    0xfff7b0
+  );
+  scene.tweens.add({ targets: link, alpha: 0, duration: 340, onComplete: () => link.destroy() });
+  ring(scene, defender.x, defender.y, 0xf7d84a, 28, 480, 3.4);
+  ring(scene, defender.x, defender.y, 0x9ff3ff, 14, 340, 2.5);
+  sparkBurst(scene, defender.x, defender.y, 0xfffbd2, 30, 13);
+  await wait(scene, 620);
+}
