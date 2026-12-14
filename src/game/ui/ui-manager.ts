@@ -19,7 +19,7 @@ import type {
   QuizQuestion,
   WordEntry
 } from '../types';
-import { answersMatch, QUIZ_ICONS, QUIZ_LABELS } from '../core/quiz-engine';
+import { answersMatch, maskSpelling, QUIZ_ICONS, QUIZ_LABELS } from '../core/quiz-engine';
 
 interface WorldControlHandlers {
   onAction: (action: InputAction) => void;
@@ -66,6 +66,8 @@ const masteryStars = (value: number) => {
   const full = Math.round(value);
   return '★'.repeat(Math.max(0, Math.min(5, full))) + '☆'.repeat(Math.max(0, 5 - full));
 };
+const studyChunksFor = (value: string): string[] => value.trim().split(/[\s-]+/).filter(Boolean);
+const studyLetterCount = (value: string): number => [...value].filter((letter) => /[a-z]/i.test(letter)).length;
 
 const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
   `<img class="${className}" src="${import.meta.env.BASE_URL}sprites/${speciesId}.png" alt="${SPECIES[speciesId]?.name ?? speciesId}" draggable="false" />`;
@@ -1222,51 +1224,12 @@ export class UIManager {
     if (keyboardManager) keyboardManager.preventDefault = false;
     const layer = this.questionLayer;
     const speakText = question.speakText ?? question.word.word;
-    const speakingButton = `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>`;
-    layer.innerHTML = `
-      <div class="question-backdrop"></div>
-      <section class="question-panel kind-${question.kind}" data-question-mode="${mode}">
-        <div class="question-head">
-          <span class="question-kind">${QUIZ_ICONS[question.kind]} ${opts.label ?? QUIZ_LABELS[question.kind]}</span>
-          ${opts.progress ? `<span class="question-progress">${escapeHtml(opts.progress)}</span>` : ''}
-        </div>
-        <div class="question-prompt">
-          ${speakingButton}
-          <div>
-            <h2>${escapeHtml(question.prompt)}</h2>
-            ${question.promptZh ? `<p>${escapeHtml(question.promptZh)}</p>` : ''}
-          </div>
-        </div>
-        <div class="question-fill-hint">填空 · 输入完整英文</div>
-        ${question.hint ? `<div class="question-hint">中文提示：${escapeHtml(question.hint)}</div>` : ''}
-        ${question.hintEn ? `<div class="question-hint-en">English clue: ${escapeHtml(question.hintEn)}</div>` : ''}
-        <div class="question-input-wrap">
-          <input id="question-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填写英文单词或短语" aria-label="填写英文答案" />
-          <button id="question-submit" class="icon-only" type="button" aria-label="提交答案" title="提交答案">${uiIcon('submit')}</button>
-        </div>
-        <div class="question-feedback" id="question-feedback"></div>
-      </section>
-    `;
-    if (question.kind === 'listen') {
-      window.setTimeout(() => this.speakEnglish(speakText), 180);
-    }
-    layer.querySelector('#question-speaker')?.addEventListener('click', () => {
-      this.speakEnglish(speakText);
-    });
-
-    const input = layer.querySelector<HTMLInputElement>('#question-input');
-    const submit = layer.querySelector<HTMLButtonElement>('#question-submit');
-    const stopGameKeys = (event: KeyboardEvent) => event.stopPropagation();
-    input?.addEventListener('keydown', stopGameKeys);
-    input?.addEventListener('keyup', stopGameKeys);
-    input?.addEventListener('pointerdown', (event) => event.stopPropagation());
-    submit?.addEventListener('keydown', stopGameKeys);
-    input?.focus({ preventScroll: true });
-    window.setTimeout(() => input?.focus({ preventScroll: true }), 0);
-
     return new Promise<boolean>((resolve) => {
+      const ui = this;
       let answered = false;
       let settled = false;
+      let learnedOnce = false;
+      let recallMask = maskSpelling(question.word.word);
       const finish = (correct: boolean): void => {
         if (settled) return;
         settled = true;
@@ -1276,45 +1239,273 @@ export class UIManager {
         resolve(correct);
       };
       entry.close = () => finish(false);
-      const submitAnswer = (): void => {
-        if (answered || !input) return;
-        answered = true;
-        const correct = answersMatch(input.value, question.answer);
-        audio.playSfx(correct ? 'correct' : 'wrong');
-        input.disabled = true;
-        input.classList.add(correct ? 'correct' : 'wrong');
-        if (submit) submit.disabled = true;
-        const feedback = layer.querySelector<HTMLElement>('#question-feedback')!;
-        feedback.classList.add('show', correct ? 'good' : 'bad');
-        feedback.innerHTML = `
-          <div class="feedback-stamp">${correct ? copy.correct : copy.wrong}</div>
-          <div class="feedback-answer">
-            <b>${escapeHtml(question.word.word)}</b>
-            <span>${escapeHtml([question.word.phonetic, question.word.meaning].filter(Boolean).join(' · '))}</span>
-            ${question.word.definition
-              ? `<small class="feedback-definition">English: ${escapeHtml(question.word.definition)}</small>`
-              : question.hintEn
-                ? `<small class="feedback-definition">English: ${escapeHtml(question.hintEn)}</small>`
-                : ''}
-            ${question.word.example
-              ? `<small>${escapeHtml(question.word.example)}${question.word.exampleZh ? `  ${escapeHtml(question.word.exampleZh)}` : ''}</small>`
-              : ''}
-          </div>
-          <button class="feedback-speaker icon-only" type="button" aria-label="再次播放发音" title="再次播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>
-          <button class="comic-button primary icon-only" id="question-continue" type="button" aria-label="${correct ? copy.next : copy.retry}" title="${correct ? copy.next : copy.retry}">${uiIcon('next')}</button>
-        `;
-        layer.querySelector('.feedback-speaker')?.addEventListener('click', () => this.speakEnglish(speakText));
-        layer.querySelector('#question-continue')?.addEventListener('click', () => {
-          finish(correct);
-        });
-        window.setTimeout(() => this.speakEnglish(speakText), 120);
+
+      const stopGameKeys = (event: Event): void => event.stopPropagation();
+      const bindInteractionGuards = (panel: HTMLElement | null): void => {
+        if (!panel) return;
+        panel.addEventListener('keydown', stopGameKeys);
+        panel.addEventListener('keyup', stopGameKeys);
+        panel.addEventListener('pointerdown', stopGameKeys);
       };
-      submit?.addEventListener('click', submitAnswer);
-      input?.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        submitAnswer();
-      });
+      const focusInput = (input: HTMLInputElement | null): void => {
+        if (!input) return;
+        input.focus({ preventScroll: true });
+        window.setTimeout(() => input.focus({ preventScroll: true }), 0);
+      };
+      const studyStepLabels = ['认一认', '拆一拆', '跟拼', '遮一遮'];
+      const studyProgress = (active: number): string => `
+        <div class="study-progress" aria-label="学习进度">
+          ${studyStepLabels.map((label, index) => `
+            <span class="${index === active ? 'active' : index < active ? 'done' : ''}" ${index === active ? 'aria-current="step"' : ''}>${index + 1}. ${label}</span>
+          `).join('')}
+        </div>
+      `;
+
+      function renderQuestion(): void {
+        const speakingButton = `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>`;
+        layer.innerHTML = `
+          <div class="question-backdrop"></div>
+          <section class="question-panel kind-${question.kind}" data-question-mode="${mode}">
+            <div class="question-head">
+              <span class="question-kind">${QUIZ_ICONS[question.kind]} ${opts.label ?? QUIZ_LABELS[question.kind]}</span>
+              ${opts.progress ? `<span class="question-progress">${escapeHtml(opts.progress)}</span>` : ''}
+            </div>
+            <div class="question-prompt">
+              ${speakingButton}
+              <div>
+                <h2>${escapeHtml(question.prompt)}</h2>
+                ${question.promptZh ? `<p>${escapeHtml(question.promptZh)}</p>` : ''}
+              </div>
+            </div>
+            <div class="question-fill-hint">填空 · 输入完整英文</div>
+            ${question.hint ? `<div class="question-hint">中文提示：${escapeHtml(question.hint)}</div>` : ''}
+            ${question.hintEn ? `<div class="question-hint-en">English clue: ${escapeHtml(question.hintEn)}</div>` : ''}
+            <div class="question-input-wrap">
+              <input id="question-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填写英文单词或短语" aria-label="填写英文答案" />
+              <button id="question-submit" class="icon-only" type="button" aria-label="提交答案" title="提交答案">${uiIcon('submit')}</button>
+            </div>
+            <div class="question-tools">
+              <button class="comic-button question-learn-button" id="question-learn" type="button" ${learnedOnce ? 'disabled aria-disabled="true"' : ''}>
+                ${uiIcon('inspect')}
+                <span>${learnedOnce ? '本词已学习 · 请作答' : '不会？先学一下'}</span>
+              </button>
+              <span class="question-learn-note">${learnedOnce ? '学习不代替答题，答案仍要自己填写' : '约 40 秒微学习 · 不消耗回合'}</span>
+            </div>
+            <div class="question-feedback" id="question-feedback"></div>
+          </section>
+        `;
+        const panel = layer.querySelector<HTMLElement>('.question-panel');
+        bindInteractionGuards(panel);
+        const input = layer.querySelector<HTMLInputElement>('#question-input');
+        const submit = layer.querySelector<HTMLButtonElement>('#question-submit');
+        layer.querySelector('#question-speaker')?.addEventListener('click', () => {
+          ui.speakEnglish(speakText);
+        });
+        layer.querySelector('#question-learn')?.addEventListener('click', () => {
+          if (learnedOnce) return;
+          learnedOnce = true;
+          renderStudy('recognize');
+          ui.speakEnglish(speakText);
+        });
+        input?.addEventListener('keydown', stopGameKeys);
+        input?.addEventListener('keyup', stopGameKeys);
+        input?.addEventListener('pointerdown', (event) => event.stopPropagation());
+        submit?.addEventListener('keydown', stopGameKeys);
+        focusInput(input);
+
+        const submitAnswer = (): void => {
+          if (answered || !input) return;
+          answered = true;
+          const correct = answersMatch(input.value, question.answer);
+          audio.playSfx(correct ? 'correct' : 'wrong');
+          input.disabled = true;
+          input.classList.add(correct ? 'correct' : 'wrong');
+          if (submit) submit.disabled = true;
+          const feedback = layer.querySelector<HTMLElement>('#question-feedback');
+          if (!feedback) return;
+          feedback.classList.add('show', correct ? 'good' : 'bad');
+          feedback.innerHTML = `
+            <div class="feedback-stamp">${correct ? copy.correct : copy.wrong}</div>
+            <div class="feedback-answer">
+              <b>${escapeHtml(question.word.word)}</b>
+              <span>${escapeHtml([question.word.phonetic, question.word.meaning].filter(Boolean).join(' · '))}</span>
+              ${question.word.definition
+                ? `<small class="feedback-definition">English: ${escapeHtml(question.word.definition)}</small>`
+                : question.hintEn
+                  ? `<small class="feedback-definition">English: ${escapeHtml(question.hintEn)}</small>`
+                  : ''}
+              ${question.word.example
+                ? `<small>${escapeHtml(question.word.example)}${question.word.exampleZh ? `  ${escapeHtml(question.word.exampleZh)}` : ''}</small>`
+                : ''}
+            </div>
+            <button class="feedback-speaker icon-only" type="button" aria-label="再次播放发音" title="再次播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>
+            <button class="comic-button primary icon-only" id="question-continue" type="button" aria-label="${correct ? copy.next : copy.retry}" title="${correct ? copy.next : copy.retry}">${uiIcon('next')}</button>
+          `;
+          layer.querySelector('.feedback-speaker')?.addEventListener('click', () => ui.speakEnglish(speakText));
+          layer.querySelector('#question-continue')?.addEventListener('click', () => {
+            finish(correct);
+          });
+          window.setTimeout(() => ui.speakEnglish(speakText), 120);
+        };
+        submit?.addEventListener('click', submitAnswer);
+        input?.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          submitAnswer();
+        });
+      }
+
+      function renderStudy(step: 'recognize' | 'chunk' | 'spell' | 'recall'): void {
+        const activeStep = { recognize: 0, chunk: 1, spell: 2, recall: 3 }[step];
+        const word = question.word;
+        const letters = studyLetterCount(word.word);
+        const chunks = studyChunksFor(word.word);
+        const englishClue = word.definition ?? question.hintEn ?? '';
+        const head = `
+          <div class="question-head">
+            <span class="question-kind">${uiIcon('inspect')} 先学后答</span>
+            <button class="comic-button study-exit-button" id="study-exit" type="button">返回原题</button>
+          </div>
+        `;
+        let content = '';
+
+        if (step === 'recognize') {
+          const phonetic = word.phonetic
+            ? `<span class="study-phonetic">${escapeHtml(word.phonetic)}</span>`
+            : '<span class="study-phonetic">音标暂未收录，可点喇叭听发音</span>';
+          const example = word.example
+            ? `<div class="study-example"><p>${escapeHtml(word.example)}</p>${word.exampleZh ? `<span>${escapeHtml(word.exampleZh)}</span>` : ''}</div>`
+            : '<div class="study-example empty"><p>例句暂未收录，先记住上面的英文解释。</p></div>';
+          content = `
+            <div class="study-word-card">
+              <button class="speaker-button study-speaker" id="study-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(word.word)} 的发音">${uiIcon('speaker')}</button>
+              <div class="study-word-main">
+                <div class="study-word">${escapeHtml(word.word)}</div>
+                <div class="study-word-meta">${phonetic}<span class="study-meaning">${escapeHtml(word.meaning)}</span></div>
+              </div>
+            </div>
+            <div class="study-definition-box"><b>English clue</b><p>${escapeHtml(englishClue)}</p></div>
+            ${example}
+            <div class="study-note">先认词形和意思。下一步只拆真实词块，不伪造音节。</div>
+            <div class="study-actions">
+              <span></span>
+              <button class="comic-button primary" id="study-next" type="button">拆一拆 ${uiIcon('next')}</button>
+            </div>
+          `;
+        } else if (step === 'chunk') {
+          const first = [...word.word].find((letter) => /[a-z]/i.test(letter)) ?? '';
+          const last = [...word.word].reverse().find((letter) => /[a-z]/i.test(letter)) ?? '';
+          const middle = '_'.repeat(Math.max(0, letters - 2));
+          const shape = middle ? `${first} ${[...middle].join(' ')} ${last}` : word.word;
+          const chunkHtml = chunks.map((chunk, index) => `
+            <div class="study-chunk"><b>${escapeHtml(chunk)}</b><small>${studyLetterCount(chunk)} 个字母</small></div>
+            ${index < chunks.length - 1 ? '<span class="study-plus">+</span>' : ''}
+          `).join('');
+          content = `
+            <div class="study-instruction"><b>拆一拆</b><span>${chunks.length > 1 ? '空格或连字符把短语分成真实词块，作答时要保留间隔。' : '这是一个完整单词，先记住首尾字母和字母数量。'}</span></div>
+            <div class="study-chunks">${chunkHtml}</div>
+            <div class="study-shape">${escapeHtml(shape)}</div>
+            <div class="study-note">共 ${letters} 个字母${chunks.length > 1 ? `，${chunks.length} 个词块` : ''}。按真实词块记忆，不猜音节。</div>
+            <div class="study-actions">
+              <button class="comic-button" id="study-back" type="button">再看释义</button>
+              <button class="comic-button primary" id="study-next" type="button">跟拼一次 ${uiIcon('next')}</button>
+            </div>
+          `;
+        } else if (step === 'spell') {
+          content = `
+            <div class="study-instruction"><b>跟拼一次</b><span>照着完整词形输入一遍，让眼睛和手指先熟悉拼写。</span></div>
+            <div class="study-target">${escapeHtml(word.word)}</div>
+            <div class="study-input-row">
+              <input id="study-input" class="study-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="照着上面的单词输入" aria-label="照着输入英文单词" />
+              <button class="comic-button primary study-check" id="study-check" type="button">检查拼写</button>
+            </div>
+            <div class="study-feedback" id="study-feedback"></div>
+            <div class="study-actions">
+              <button class="comic-button" id="study-back" type="button">再看释义</button>
+              <button class="comic-button primary hidden" id="study-next" type="button">遮一遮 ${uiIcon('next')}</button>
+            </div>
+          `;
+        } else {
+          recallMask = maskSpelling(word.word);
+          content = `
+            <div class="study-instruction"><b>遮一遮</b><span>至少一半字母已被遮住。根据词形和发音，主动写出完整单词。</span></div>
+            <div class="study-mask" data-mask="${escapeHtml(recallMask)}">${escapeHtml(recallMask)}</div>
+            <div class="study-input-row">
+              <input id="study-input" class="study-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="填写完整英文单词或短语" aria-label="回忆并填写英文单词" />
+              <button class="comic-button primary study-check" id="study-check" type="button">检查回忆</button>
+            </div>
+            <div class="study-feedback" id="study-feedback"></div>
+            <div class="study-actions">
+              <button class="comic-button" id="study-back" type="button">回到跟拼</button>
+              <button class="comic-button primary hidden" id="study-return" type="button">回到原题作答 ${uiIcon('next')}</button>
+            </div>
+          `;
+        }
+
+        layer.innerHTML = `
+          <div class="question-backdrop"></div>
+          <section class="question-panel study-panel" data-study-step="${step}">
+            ${head}
+            ${studyProgress(activeStep)}
+            ${content}
+          </section>
+        `;
+        const panel = layer.querySelector<HTMLElement>('.study-panel');
+        bindInteractionGuards(panel);
+        layer.querySelector('#study-exit')?.addEventListener('click', () => renderQuestion());
+        layer.querySelector('#study-speaker')?.addEventListener('click', () => ui.speakEnglish(speakText));
+        layer.querySelector('#study-next')?.addEventListener('click', () => {
+          if (step === 'recognize') renderStudy('chunk');
+          else if (step === 'chunk') renderStudy('spell');
+          else if (step === 'spell') renderStudy('recall');
+        });
+        layer.querySelector('#study-back')?.addEventListener('click', () => {
+          if (step === 'chunk') renderStudy('recognize');
+          else if (step === 'spell') renderStudy('recognize');
+          else if (step === 'recall') renderStudy('spell');
+        });
+        layer.querySelector('#study-return')?.addEventListener('click', () => renderQuestion());
+
+        if (step === 'spell' || step === 'recall') {
+          const input = layer.querySelector<HTMLInputElement>('#study-input');
+          const check = layer.querySelector<HTMLButtonElement>('#study-check');
+          const feedback = layer.querySelector<HTMLElement>('#study-feedback');
+          const next = layer.querySelector<HTMLButtonElement>(step === 'spell' ? '#study-next' : '#study-return');
+          const direct = step === 'spell';
+          const verify = (): void => {
+            if (!input || !check || check.disabled) return;
+            const correct = answersMatch(input.value, word.word);
+            audio.playSfx(correct ? 'correct' : 'wrong');
+            if (!feedback) return;
+            feedback.classList.add('show', correct ? 'good' : 'bad');
+            if (correct) {
+              input.disabled = true;
+              check.disabled = true;
+              next?.classList.remove('hidden');
+              feedback.innerHTML = direct
+                ? '<div class="study-feedback-copy"><b>跟拼正确！</b><span>下一关会遮住至少一半字母，靠回忆写出来。</span></div>'
+                : '<div class="study-feedback-copy"><b>回忆正确！</b><span>学习结束。现在回到原题，自己完成作答。</span></div>';
+              return;
+            }
+            feedback.innerHTML = direct
+              ? `<div class="study-feedback-copy"><b>再看一眼完整词形</b><span>${escapeHtml(word.word)}</span></div>`
+              : `<div class="study-feedback-copy"><b>再回忆一次</b><span>完整词形是 <strong>${escapeHtml(word.word)}</strong>，看清后重新输入。</span></div>`;
+            input.select();
+          };
+          check?.addEventListener('click', verify);
+          input?.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            verify();
+          });
+          focusInput(input);
+        }
+      }
+
+      renderQuestion();
+      if (question.kind === 'listen') {
+        window.setTimeout(() => ui.speakEnglish(speakText), 180);
+      }
     });
   }
 

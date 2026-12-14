@@ -64,6 +64,119 @@ if (
   throw new Error(`Title music did not initialize from settings: ${JSON.stringify(titleMusic)}`);
 }
 
+const runStudyFlow = async () => {
+const studyFixture = await page.evaluate(async () => {
+  const { ui, state } = window.__wordPokemon;
+  const vocab = await import('/src/game/data/vocabulary.ts');
+  const definitions = await import('/src/game/data/definitions.ts');
+  const word = vocab.WORDS.find((entry) => entry.word === 'a knife and fork');
+  if (!word) throw new Error('Study fixture word is missing');
+  window.__studyWordId = word.id;
+  window.__studyBefore = JSON.stringify(state.wordProgress[word.id] ?? null);
+  window.__studyResult = null;
+  window.__studyPromise = ui.askQuestion(
+    {
+      kind: 'meaning',
+      word,
+      prompt: word.meaning,
+      promptZh: '看中文，写出英文单词/短语',
+      hint: '学习流程测试',
+      hintEn: definitions.englishDefinitionFor(word.id),
+      answer: word.word,
+      speakText: word.word
+    },
+    { mode: 'battle', label: '学习测试' }
+  );
+  window.__studyPromise.then((value) => {
+    window.__studyResult = value;
+  });
+  return {
+    word: word.word,
+    meaning: word.meaning,
+    definition: definitions.englishDefinitionFor(word.id)
+  };
+});
+await page.waitForSelector('#question-learn', { timeout: 5000 });
+await page.click('#question-learn');
+await page.waitForSelector('.study-panel[data-study-step="recognize"]', { timeout: 5000 });
+const recognized = await page.evaluate(() => ({
+  word: document.querySelector('.study-word')?.textContent?.trim() ?? '',
+  meaning: document.querySelector('.study-meaning')?.textContent?.trim() ?? '',
+  definition: document.querySelector('.study-definition-box p')?.textContent?.trim() ?? '',
+  hasSpeaker: Boolean(document.querySelector('#study-speaker'))
+}));
+if (
+  recognized.word !== studyFixture.word ||
+  recognized.meaning !== studyFixture.meaning ||
+  recognized.definition !== studyFixture.definition ||
+  !recognized.hasSpeaker
+) {
+  throw new Error(`Study recognition card is incomplete: ${JSON.stringify(recognized)}`);
+}
+await page.click('#study-next');
+await page.waitForSelector('.study-panel[data-study-step="chunk"]', { timeout: 5000 });
+const chunkText = (await page.locator('.study-chunks').textContent()) ?? '';
+if (!['a', 'knife', 'and', 'fork'].every((chunk) => chunkText.includes(chunk))) {
+  throw new Error(`Study chunks must preserve real phrase parts: ${chunkText}`);
+}
+await page.click('#study-next');
+await page.waitForSelector('.study-panel[data-study-step="spell"]', { timeout: 5000 });
+await page.locator('#study-input').fill(studyFixture.word.toUpperCase());
+await page.locator('#study-input').press('Enter');
+await page.waitForSelector('.study-feedback.good', { timeout: 5000 });
+await page.click('#study-next');
+await page.waitForSelector('.study-panel[data-study-step="recall"]', { timeout: 5000 });
+const recallMask = await page.locator('.study-mask').getAttribute('data-mask');
+const recallLetters = [...studyFixture.word].filter((letter) => /[a-z]/i.test(letter)).length;
+const hiddenLetters = [...(recallMask ?? '')].filter((letter) => letter === '_').length;
+if (hiddenLetters < Math.ceil(recallLetters * 0.5)) {
+  throw new Error(`Study recall must hide at least half the letters: ${JSON.stringify({ recallMask, recallLetters })}`);
+}
+await page.locator('#study-input').fill(studyFixture.word);
+await page.locator('#study-input').press('Enter');
+await page.waitForSelector('.study-feedback.good', { timeout: 5000 });
+const progressAfterStudy = await page.evaluate(() => JSON.stringify(
+  window.__wordPokemon.state.wordProgress[window.__studyWordId] ?? null
+));
+if (progressAfterStudy !== await page.evaluate(() => window.__studyBefore)) {
+  throw new Error('Studying a word must not write answer progress');
+}
+await page.click('#study-return');
+await page.waitForSelector('#question-input', { timeout: 5000 });
+const returnedToQuestion = await page.evaluate(() => ({
+  value: document.querySelector('#question-input')?.value ?? null,
+  learnDisabled: Boolean(document.querySelector('#question-learn')?.disabled),
+  learnText: document.querySelector('#question-learn')?.textContent?.trim() ?? '',
+  studyPanels: document.querySelectorAll('.study-panel').length
+}));
+if (
+  returnedToQuestion.value !== '' ||
+  !returnedToQuestion.learnDisabled ||
+  !returnedToQuestion.learnText.includes('已学习') ||
+  returnedToQuestion.studyPanels !== 0
+) {
+  throw new Error(`Study must return to a fresh original question exactly once: ${JSON.stringify(returnedToQuestion)}`);
+}
+await page.evaluate(() => document.querySelector('#question-learn')?.click());
+await wait(120);
+if ((await page.locator('.study-panel').count()) !== 0) {
+  throw new Error('A question must not be studied more than once');
+}
+await page.locator('#question-input').fill(studyFixture.word.toUpperCase());
+await page.locator('#question-input').press('Enter');
+await page.waitForSelector('.question-feedback.show', { timeout: 5000 });
+await page.locator('#question-continue').click();
+await page.waitForFunction(() => window.__studyResult !== null, null, { timeout: 5000 });
+const studyResult = await page.evaluate(() => ({
+  result: window.__studyResult,
+  progress: JSON.stringify(window.__wordPokemon.state.wordProgress[window.__studyWordId] ?? null),
+  before: window.__studyBefore
+}));
+if (studyResult.result !== true || studyResult.progress !== studyResult.before) {
+  throw new Error(`Study flow must resolve the original answer without changing progress: ${JSON.stringify(studyResult)}`);
+}
+};
+
 const mapMusicTracks = await page.evaluate(async () => {
   const { musicTrackForMap } = await import('/src/game/core/audio-manager.ts');
   const { MAPS } = await import('/src/game/data/maps.ts');
@@ -346,6 +459,8 @@ const worldMusic = await page.evaluate(() => window.__wordPokemon.audio.getDebug
 if (worldMusic.track !== 'town' || worldMusic.contextState !== 'running' || !worldMusic.playing) {
   throw new Error(`World music did not start after the first user gesture: ${JSON.stringify(worldMusic)}`);
 }
+
+await runStudyFlow();
 
 const stepsBefore = await page.evaluate(() => window.__wordPokemon.state.totalSteps);
 await page.locator('.dpad-button.down').click();
