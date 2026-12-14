@@ -68,6 +68,19 @@ const masteryStars = (value: number) => {
 };
 const studyChunksFor = (value: string): string[] => value.trim().split(/[\s-]+/).filter(Boolean);
 const studyLetterCount = (value: string): number => [...value].filter((letter) => /[a-z]/i.test(letter)).length;
+const speechTextFor = (value: string): string => value.replace(/[_/]+/g, ' ').replace(/\s+/g, ' ').trim();
+const englishVoiceFor = (voices: readonly SpeechSynthesisVoice[]): SpeechSynthesisVoice | null => {
+  const english = voices.filter((voice) => /^en(?:-|$)/i.test(voice.lang));
+  const preferred = english.find((voice) =>
+    voice.localService && /zira|aria|samantha|google us english|natural/i.test(voice.name)
+  );
+  return preferred
+    ?? english.find((voice) => voice.localService && /^en-US/i.test(voice.lang))
+    ?? english.find((voice) => voice.localService)
+    ?? english.find((voice) => /^en-US/i.test(voice.lang))
+    ?? english[0]
+    ?? null;
+};
 
 const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
   `<img class="${className}" src="${import.meta.env.BASE_URL}sprites/${speciesId}.png" alt="${SPECIES[speciesId]?.name ?? speciesId}" draggable="false" />`;
@@ -139,6 +152,7 @@ export class UIManager {
   private overlays: OverlayEntry[] = [];
   private overlaySequence = 0;
   private speechToken = 0;
+  private speechFailureNotified = false;
 
   lastQuestion: QuizQuestion | null = null;
 
@@ -1529,28 +1543,77 @@ export class UIManager {
   }
 
   speakEnglish(text: string): void {
-    if (!('speechSynthesis' in window)) return;
+    const spokenText = speechTextFor(text);
+    if (!spokenText) return;
+    if (!('speechSynthesis' in window)) {
+      this.notifySpeechFailure('当前浏览器不支持单词朗读');
+      return;
+    }
+    const synth = window.speechSynthesis;
+    if (synth.paused) synth.resume();
     const token = ++this.speechToken;
+    let started = false;
+    let voiceWaitTimer = 0;
+    let startTimer = 0;
+    let waitingForVoices = false;
     const releaseDucking = (): void => {
-      if (token === this.speechToken) audio.setSpeechDucking(false);
+      if (token !== this.speechToken) return;
+      window.clearTimeout(startTimer);
+      window.clearTimeout(voiceWaitTimer);
+      audio.setSpeechDucking(false);
     };
-    window.speechSynthesis.cancel();
-    audio.setSpeechDucking(false);
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    const voice =
-      voices.find((candidate) => /^en-US/i.test(candidate.lang) && /samantha|aria|google us english|zira/i.test(candidate.name)) ??
-      voices.find((candidate) => /^en-US/i.test(candidate.lang)) ??
-      voices.find((candidate) => /^en/i.test(candidate.lang));
-    if (voice) utterance.voice = voice;
-    utterance.lang = 'en-US';
-    utterance.rate = 0.78;
-    utterance.pitch = 1.06;
-    utterance.volume = 1;
-    utterance.onend = releaseDucking;
-    utterance.onerror = releaseDucking;
-    audio.setSpeechDucking(true);
-    window.speechSynthesis.speak(utterance);
+    const speakNow = (): void => {
+      if (waitingForVoices) {
+        waitingForVoices = false;
+        synth.removeEventListener('voiceschanged', speakNow);
+      }
+      if (token !== this.speechToken) return;
+      window.clearTimeout(voiceWaitTimer);
+      const voice = englishVoiceFor(synth.getVoices());
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      if (voice) utterance.voice = voice;
+      utterance.lang = voice?.lang ?? 'en-US';
+      utterance.rate = 0.82;
+      utterance.pitch = 1.04;
+      utterance.volume = 1;
+      utterance.onstart = () => {
+        if (token !== this.speechToken) return;
+        started = true;
+        window.clearTimeout(startTimer);
+        audio.setSpeechDucking(true);
+      };
+      utterance.onend = releaseDucking;
+      utterance.onerror = (event) => {
+        releaseDucking();
+        if (event.error !== 'interrupted' && event.error !== 'canceled') {
+          this.notifySpeechFailure('单词朗读失败，请检查系统英文语音');
+        }
+      };
+      synth.cancel();
+      window.setTimeout(() => {
+        if (token !== this.speechToken) return;
+        audio.setSpeechDucking(true);
+        synth.speak(utterance);
+      }, 40);
+    };
+    startTimer = window.setTimeout(() => {
+      if (token !== this.speechToken || started) return;
+      releaseDucking();
+      this.notifySpeechFailure('没有听到朗读声，请检查浏览器或系统的英文语音');
+    }, 3200);
+    if (synth.getVoices().length > 0) {
+      speakNow();
+      return;
+    }
+    waitingForVoices = true;
+    synth.addEventListener('voiceschanged', speakNow);
+    voiceWaitTimer = window.setTimeout(speakNow, 450);
+  }
+
+  private notifySpeechFailure(message: string): void {
+    if (this.speechFailureNotified) return;
+    this.speechFailureNotified = true;
+    this.showToast(message, 'warn');
   }
 
   refreshHUD(mapName: string, mapSubtitle: string): void {

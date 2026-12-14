@@ -1370,6 +1370,67 @@ if (
 ) {
   throw new Error(`Question pronunciation and icon controls are incomplete: ${JSON.stringify(pronunciationUi)}`);
 }
+const speechProbe = await overlayPage.evaluate(async () => {
+  const originalSynth = window.speechSynthesis;
+  const originalUtterance = window.SpeechSynthesisUtterance;
+  const events = [];
+  const listeners = new Map();
+  const voices = [
+    { name: 'Microsoft Zira Desktop', lang: 'en-US', localService: true },
+    { name: 'Microsoft Huihui', lang: 'zh-CN', localService: true }
+  ];
+  class FakeUtterance {
+    constructor(text) {
+      this.text = text;
+      this.lang = '';
+      this.rate = 1;
+      this.pitch = 1;
+      this.volume = 1;
+      this.voice = null;
+    }
+  }
+  const synth = {
+    speaking: false,
+    paused: false,
+    getVoices: () => [],
+    cancel() { events.push('cancel'); },
+    resume() {},
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    removeEventListener(type) { listeners.delete(type); },
+    speak(utterance) {
+      events.push({ type: 'speak', text: utterance.text, voice: utterance.voice?.name ?? null, lang: utterance.lang });
+      this.speaking = true;
+      utterance.onstart?.();
+      this.speaking = false;
+      utterance.onend?.();
+    }
+  };
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance });
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth });
+  try {
+    window.setTimeout(() => {
+      synth.getVoices = () => voices;
+      listeners.get('voiceschanged')?.();
+    }, 60);
+    document.querySelector('#question-speaker')?.click();
+    await new Promise((resolve) => window.setTimeout(resolve, 300));
+  } finally {
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: originalUtterance });
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: originalSynth });
+  }
+  return events;
+});
+const speechStartIndex = speechProbe.indexOf('cancel');
+const speechEvent = speechProbe.find((event) => typeof event === 'object');
+if (
+  speechStartIndex !== 0 ||
+  !speechEvent ||
+  speechEvent.type !== 'speak' ||
+  speechEvent.voice !== 'Microsoft Zira Desktop' ||
+  speechEvent.lang !== 'en-US'
+) {
+  throw new Error(`Word pronunciation must wait for voices and speak with the local English voice: ${JSON.stringify(speechProbe)}`);
+}
 await overlayPage.keyboard.press('b');
 await overlayWait(250);
 const layeredQuestion = await overlayPage.evaluate(() => ({
