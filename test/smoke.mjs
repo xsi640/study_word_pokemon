@@ -1370,66 +1370,85 @@ if (
 ) {
   throw new Error(`Question pronunciation and icon controls are incomplete: ${JSON.stringify(pronunciationUi)}`);
 }
-const speechProbe = await overlayPage.evaluate(async () => {
-  const originalSynth = window.speechSynthesis;
-  const originalUtterance = window.SpeechSynthesisUtterance;
-  const events = [];
-  const listeners = new Map();
-  const voices = [
-    { name: 'Microsoft Zira Desktop', lang: 'en-US', localService: true },
-    { name: 'Microsoft Huihui', lang: 'zh-CN', localService: true }
-  ];
-  class FakeUtterance {
-    constructor(text) {
-      this.text = text;
-      this.lang = '';
-      this.rate = 1;
-      this.pitch = 1;
-      this.volume = 1;
-      this.voice = null;
+const localSpeech = await overlayPage.evaluate(async () => {
+  const vocab = await import('/src/game/data/vocabulary.ts');
+  const pronunciations = await import('/src/game/data/pronunciations.ts');
+  const entries = Object.entries(pronunciations.PRONUNCIATION_FILES);
+  const missing = vocab.WORDS.filter((word) => !pronunciations.PRONUNCIATION_FILES[word.id]).map((word) => word.id);
+  const invalid = entries.filter(([, file]) => !/^audio\/words\/[a-z0-9-]+\.(?:mp3|wav)$/.test(file));
+  const expectedId = window.__wordPokemon.ui.lastQuestion?.word?.id ?? '';
+  const expectedFile = pronunciations.PRONUNCIATION_FILES[expectedId] ?? '';
+  const originalAudio = window.Audio;
+  const plays = [];
+  const instances = [];
+  class FakeAudio {
+    constructor() {
+      this.src = '';
+      this.preload = '';
+      this.onplaying = null;
+      this.onended = null;
+      this.onerror = null;
+      instances.push(this);
     }
+    play() {
+      plays.push(this.src);
+      window.setTimeout(() => this.onplaying?.(), 0);
+      return Promise.resolve();
+    }
+    pause() {}
+    removeAttribute(name) {
+      if (name === 'src') this.src = '';
+    }
+    load() {}
   }
-  const synth = {
-    speaking: false,
-    paused: false,
-    getVoices: () => [],
-    cancel() { events.push('cancel'); },
-    resume() {},
-    addEventListener(type, listener) { listeners.set(type, listener); },
-    removeEventListener(type) { listeners.delete(type); },
-    speak(utterance) {
-      events.push({ type: 'speak', text: utterance.text, voice: utterance.voice?.name ?? null, lang: utterance.lang });
-      this.speaking = true;
-      utterance.onstart?.();
-      this.speaking = false;
-      utterance.onend?.();
-    }
-  };
-  Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance });
-  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth });
+  Object.defineProperty(window, 'Audio', { configurable: true, value: FakeAudio });
   try {
-    window.setTimeout(() => {
-      synth.getVoices = () => voices;
-      listeners.get('voiceschanged')?.();
-    }, 60);
     document.querySelector('#question-speaker')?.click();
-    await new Promise((resolve) => window.setTimeout(resolve, 300));
+    await new Promise((resolve) => window.setTimeout(resolve, 80));
   } finally {
-    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: originalUtterance });
-    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: originalSynth });
+    instances.at(-1)?.onended?.();
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    Object.defineProperty(window, 'Audio', { configurable: true, value: originalAudio });
   }
-  return events;
+  const sampleIds = [expectedId, 'use', 'g6b-m10-physics'];
+  const sampleAudio = await Promise.all(sampleIds.map(async (id) => {
+    const file = pronunciations.PRONUNCIATION_FILES[id];
+    const response = await fetch(new URL(file, document.baseURI));
+    const buffer = await response.arrayBuffer();
+    return {
+      id,
+      status: response.status,
+      contentType: response.headers.get('content-type') ?? '',
+      bytes: buffer.byteLength
+    };
+  }));
+  return {
+    count: entries.length,
+    missing,
+    invalid,
+    expectedFile,
+    plays,
+    sameOrigin: plays.every((src) => new URL(src, document.location.href).origin === document.location.origin),
+    sampleAudio
+  };
 });
-const speechStartIndex = speechProbe.indexOf('cancel');
-const speechEvent = speechProbe.find((event) => typeof event === 'object');
 if (
-  speechStartIndex !== 0 ||
-  !speechEvent ||
-  speechEvent.type !== 'speak' ||
-  speechEvent.voice !== 'Microsoft Zira Desktop' ||
-  speechEvent.lang !== 'en-US'
+  localSpeech.count !== 677 ||
+  localSpeech.missing.length > 0 ||
+  localSpeech.invalid.length > 0 ||
+  !localSpeech.expectedFile
 ) {
-  throw new Error(`Word pronunciation must wait for voices and speak with the local English voice: ${JSON.stringify(speechProbe)}`);
+  throw new Error(`Local pronunciation manifest is incomplete: ${JSON.stringify(localSpeech)}`);
+}
+if (
+  localSpeech.plays.length !== 1 ||
+  !localSpeech.plays[0].endsWith(localSpeech.expectedFile) ||
+  !localSpeech.sameOrigin
+) {
+  throw new Error(`Question pronunciation must play bundled local audio: ${JSON.stringify(localSpeech)}`);
+}
+if (localSpeech.sampleAudio.some((sample) => sample.status !== 200 || !sample.contentType.startsWith('audio/') || sample.bytes < 1000)) {
+  throw new Error(`Bundled pronunciation audio must be served as valid audio: ${JSON.stringify(localSpeech.sampleAudio)}`);
 }
 await overlayPage.keyboard.press('b');
 await overlayWait(250);

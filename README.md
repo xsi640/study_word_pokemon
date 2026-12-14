@@ -175,7 +175,10 @@ BASE_URL=http://127.0.0.1:5180 npm run test:e2e
 ├── vite.config.ts                     # Vite 配置，端口 5173
 ├── tsconfig.json                      # TypeScript 配置
 ├── public/
+│   ├── audio/words/                   # 677 个词条的本地发音音频
 │   └── sprites/                       # 宝可梦 PNG 精灵图
+├── scripts/
+│   └── generate-pronunciations.mjs    # 校验音频资源并生成词条音频清单
 ├── src/
 │   ├── main.ts                        # Phaser 启动、场景切换、自动存档定时器
 │   ├── styles.css                     # 漫画风 UI、HUD、移动端控件样式
@@ -186,6 +189,7 @@ BASE_URL=http://127.0.0.1:5180 npm run test:e2e
 │       │   └── quiz-engine.ts         # 四种键盘填空题与出题权重
 │       ├── data/
 │       │   ├── maps.ts                # 地图、NPC、传送门、遇敌表、词池
+│       │   ├── pronunciations.ts      # 词条 ID 到本地音频的映射
 │       │   ├── species.ts             # 宝可梦、招式、属性克制
 │       │   └── vocabulary.ts          # 8 册、80 Module、677 词课程库
 │       ├── scenes/
@@ -203,6 +207,7 @@ BASE_URL=http://127.0.0.1:5180 npm run test:e2e
 ## 开发者入口
 
 - 修改教材词汇：`src/game/data/vocabulary.ts`
+- 更新词条音频清单：`npm run generate:pronunciations`
 - 修改关卡、NPC、遇敌和词池：`src/game/data/maps.ts`
 - 修改宝可梦、招式和属性克制：`src/game/data/species.ts`
 - 修改题型和出题权重：`src/game/core/quiz-engine.ts`
@@ -218,6 +223,6 @@ BASE_URL=http://127.0.0.1:5180 npm run test:e2e
 - **剧情范围有限**：主线到击败尼比道馆小刚、获得灰色徽章为止；常磐道馆目前只有建筑和守卫提示，不能挑战。
 - **洞窟是单张地图**：月见山洞窟是主线必经区域，但目前没有多层结构或深层 Boss。
 - **单词图鉴而非宝可梦图鉴**：当前图鉴页面只展示单词掌握情况，没有独立的宝可梦收服图鉴页面。
-- **发音依赖浏览器**：听音题和图鉴发音使用 Web Speech API；新词没有伪造音标，若浏览器不支持 `speechSynthesis`，将没有声音，也没有内置真人录音作为后备。
+- **发音使用内置音频**：听音题、学习面板和图鉴发音直接播放随应用打包在 `public/audio/words/` 的 677 个本地音频（优先英式发音），不依赖浏览器语音合成或外部语音服务，断网也能正常朗读。新词没有伪造音标，若音频资源缺失会给出明确提示。
 - **单一本地存档**：没有多存档位、导出或跨设备同步；清除浏览器站点数据会删除进度。
 - **后续内容未实现**：更多城镇、更多道馆、完整火箭队主线、后续七章地图和联机对战都不在当前版本中；后续词条只在图鉴与课程规划中可见。

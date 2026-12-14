@@ -8,6 +8,7 @@ import {
   WORDS,
   WORD_MAP
 } from '../data/vocabulary';
+import { PRONUNCIATION_FILES } from '../data/pronunciations';
 import { state, saveNow, healParty } from '../core/game-state';
 import { audio } from '../core/audio-manager';
 import type { InputAction } from '../core/input-actions';
@@ -69,17 +70,13 @@ const masteryStars = (value: number) => {
 const studyChunksFor = (value: string): string[] => value.trim().split(/[\s-]+/).filter(Boolean);
 const studyLetterCount = (value: string): number => [...value].filter((letter) => /[a-z]/i.test(letter)).length;
 const speechTextFor = (value: string): string => value.replace(/[_/]+/g, ' ').replace(/\s+/g, ' ').trim();
-const englishVoiceFor = (voices: readonly SpeechSynthesisVoice[]): SpeechSynthesisVoice | null => {
-  const english = voices.filter((voice) => /^en(?:-|$)/i.test(voice.lang));
-  const preferred = english.find((voice) =>
-    voice.localService && /zira|aria|samantha|google us english|natural/i.test(voice.name)
-  );
-  return preferred
-    ?? english.find((voice) => voice.localService && /^en-US/i.test(voice.lang))
-    ?? english.find((voice) => voice.localService)
-    ?? english.find((voice) => /^en-US/i.test(voice.lang))
-    ?? english[0]
-    ?? null;
+const isAutoplayBlocked = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'name' in error && (error as { name?: string }).name === 'NotAllowedError';
+const pronunciationFileFor = (wordId: string | undefined, spokenText: string): string | undefined => {
+  if (wordId && PRONUNCIATION_FILES[wordId]) return PRONUNCIATION_FILES[wordId];
+  const normalized = spokenText.toLowerCase();
+  const match = WORDS.find((entry) => speechTextFor(entry.word).toLowerCase() === normalized);
+  return match ? PRONUNCIATION_FILES[match.id] : undefined;
 };
 
 const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
@@ -153,6 +150,8 @@ export class UIManager {
   private overlaySequence = 0;
   private speechToken = 0;
   private speechFailureNotified = false;
+  private speechAudio: HTMLAudioElement | null = null;
+  private speechRetryCleanup: (() => void) | null = null;
 
   lastQuestion: QuizQuestion | null = null;
 
@@ -213,6 +212,7 @@ export class UIManager {
   private removeOverlay(entry: OverlayEntry): boolean {
     const index = this.overlays.findIndex((candidate) => candidate.id === entry.id);
     if (index < 0) return false;
+    this.cancelSpeech();
     const wasTop = index === this.overlays.length - 1;
     this.overlays.splice(index, 1);
     if (!this.overlays.some((candidate) => candidate.layer === entry.layer)) {
@@ -697,7 +697,7 @@ export class UIManager {
       button.addEventListener('click', () => {
         const word = WORD_MAP[button.dataset.word!];
         if (word) {
-          this.speakEnglish(word.word);
+          this.speakEnglish(word.word, word.id);
           button.classList.add('speaking');
           window.setTimeout(() => button.classList.remove('speaking'), 500);
         }
@@ -1313,13 +1313,13 @@ export class UIManager {
         const input = layer.querySelector<HTMLInputElement>('#question-input');
         const submit = layer.querySelector<HTMLButtonElement>('#question-submit');
         layer.querySelector('#question-speaker')?.addEventListener('click', () => {
-          ui.speakEnglish(speakText);
+          ui.speakEnglish(speakText, question.word.id);
         });
         layer.querySelector('#question-learn')?.addEventListener('click', () => {
           if (learnedOnce) return;
           learnedOnce = true;
           renderStudy('recognize');
-          ui.speakEnglish(speakText);
+          ui.speakEnglish(speakText, question.word.id);
         });
         input?.addEventListener('keydown', stopGameKeys);
         input?.addEventListener('keyup', stopGameKeys);
@@ -1355,11 +1355,11 @@ export class UIManager {
             <button class="feedback-speaker icon-only" type="button" aria-label="再次播放发音" title="再次播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>
             <button class="comic-button primary icon-only" id="question-continue" type="button" aria-label="${correct ? copy.next : copy.retry}" title="${correct ? copy.next : copy.retry}">${uiIcon('next')}</button>
           `;
-          layer.querySelector('.feedback-speaker')?.addEventListener('click', () => ui.speakEnglish(speakText));
+          layer.querySelector('.feedback-speaker')?.addEventListener('click', () => ui.speakEnglish(speakText, question.word.id));
           layer.querySelector('#question-continue')?.addEventListener('click', () => {
             finish(correct);
           });
-          window.setTimeout(() => ui.speakEnglish(speakText), 120);
+          window.setTimeout(() => ui.speakEnglish(speakText, question.word.id), 120);
         };
         submit?.addEventListener('click', submitAnswer);
         input?.addEventListener('keydown', (event) => {
@@ -1467,7 +1467,7 @@ export class UIManager {
         const panel = layer.querySelector<HTMLElement>('.study-panel');
         bindInteractionGuards(panel);
         layer.querySelector('#study-exit')?.addEventListener('click', () => renderQuestion());
-        layer.querySelector('#study-speaker')?.addEventListener('click', () => ui.speakEnglish(speakText));
+        layer.querySelector('#study-speaker')?.addEventListener('click', () => ui.speakEnglish(speakText, question.word.id));
         layer.querySelector('#study-next')?.addEventListener('click', () => {
           if (step === 'recognize') renderStudy('chunk');
           else if (step === 'chunk') renderStudy('spell');
@@ -1518,7 +1518,7 @@ export class UIManager {
 
       renderQuestion();
       if (question.kind === 'listen') {
-        window.setTimeout(() => ui.speakEnglish(speakText), 180);
+        window.setTimeout(() => ui.speakEnglish(speakText, question.word.id), 180);
       }
     });
   }
@@ -1542,72 +1542,119 @@ export class UIManager {
     this.toastLayer.replaceChildren();
   }
 
-  speakEnglish(text: string): void {
+  speakEnglish(text: string, wordId?: string): void {
     const spokenText = speechTextFor(text);
     if (!spokenText) return;
-    if (!('speechSynthesis' in window)) {
-      this.notifySpeechFailure('当前浏览器不支持单词朗读');
-      return;
-    }
-    const synth = window.speechSynthesis;
-    if (synth.paused) synth.resume();
     const token = ++this.speechToken;
-    let started = false;
-    let voiceWaitTimer = 0;
-    let startTimer = 0;
-    let waitingForVoices = false;
-    const releaseDucking = (): void => {
-      if (token !== this.speechToken) return;
-      window.clearTimeout(startTimer);
-      window.clearTimeout(voiceWaitTimer);
-      audio.setSpeechDucking(false);
-    };
-    const speakNow = (): void => {
-      if (waitingForVoices) {
-        waitingForVoices = false;
-        synth.removeEventListener('voiceschanged', speakNow);
-      }
-      if (token !== this.speechToken) return;
-      window.clearTimeout(voiceWaitTimer);
-      const voice = englishVoiceFor(synth.getVoices());
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      if (voice) utterance.voice = voice;
-      utterance.lang = voice?.lang ?? 'en-US';
-      utterance.rate = 0.82;
-      utterance.pitch = 1.04;
-      utterance.volume = 1;
-      utterance.onstart = () => {
-        if (token !== this.speechToken) return;
-        started = true;
-        window.clearTimeout(startTimer);
-        audio.setSpeechDucking(true);
-      };
-      utterance.onend = releaseDucking;
-      utterance.onerror = (event) => {
-        releaseDucking();
-        if (event.error !== 'interrupted' && event.error !== 'canceled') {
-          this.notifySpeechFailure('单词朗读失败，请检查系统英文语音');
-        }
-      };
-      synth.cancel();
-      window.setTimeout(() => {
-        if (token !== this.speechToken) return;
-        audio.setSpeechDucking(true);
-        synth.speak(utterance);
-      }, 40);
-    };
-    startTimer = window.setTimeout(() => {
-      if (token !== this.speechToken || started) return;
-      releaseDucking();
-      this.notifySpeechFailure('没有听到朗读声，请检查浏览器或系统的英文语音');
-    }, 3200);
-    if (synth.getVoices().length > 0) {
-      speakNow();
+    this.stopSpeechAudio();
+    audio.setSpeechDucking(false);
+
+    const pronunciationFile = pronunciationFileFor(wordId, spokenText);
+    if (!pronunciationFile) {
+      this.notifySpeechFailure(`没有找到 “${spokenText}” 的本地发音`);
       return;
     }
-    waitingForVoices = true;
-    synth.addEventListener('voiceschanged', speakNow);
-    voiceWaitTimer = window.setTimeout(speakNow, 450);
+    if (typeof Audio === 'undefined') {
+      this.notifySpeechFailure('当前环境无法播放单词发音');
+      return;
+    }
+
+    const element = new Audio();
+    this.speechAudio = element;
+    element.preload = 'auto';
+    let started = false;
+    let settled = false;
+
+    const finish = (failed: boolean, error?: unknown): void => {
+      if (settled) return;
+      settled = true;
+      this.clearSpeechRetry();
+      if (this.speechAudio === element) this.speechAudio = null;
+      element.onplaying = null;
+      element.onended = null;
+      element.onerror = null;
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+      if (token !== this.speechToken) return;
+      audio.setSpeechDucking(false);
+      if (failed && !isAutoplayBlocked(error)) {
+        this.notifySpeechFailure(`“${spokenText}” 的本地发音播放失败，请检查设备音量或刷新页面重试`);
+      }
+    };
+
+    const markStarted = (): void => {
+      if (settled || started || token !== this.speechToken) return;
+      started = true;
+      this.speechFailureNotified = false;
+      audio.setSpeechDucking(true);
+    };
+
+    element.onplaying = markStarted;
+    element.onended = () => finish(false);
+    element.onerror = () => finish(true, new Error('Audio playback failed'));
+
+    const retryOnGesture = (event: Event): void => {
+      if (settled || token !== this.speechToken) {
+        this.clearSpeechRetry();
+        return;
+      }
+      const target = event.target;
+      if (target instanceof Element && target.closest('#question-speaker, #study-speaker, .feedback-speaker, .dex-card')) {
+        this.clearSpeechRetry();
+        return;
+      }
+      this.clearSpeechRetry();
+      this.speakEnglish(spokenText, wordId);
+    };
+    const awaitGesture = (): void => {
+      this.clearSpeechRetry();
+      const cleanup = (): void => {
+        document.removeEventListener('pointerdown', retryOnGesture, true);
+        document.removeEventListener('keydown', retryOnGesture, true);
+        if (this.speechRetryCleanup === cleanup) this.speechRetryCleanup = null;
+      };
+      this.speechRetryCleanup = cleanup;
+      document.addEventListener('pointerdown', retryOnGesture, true);
+      document.addEventListener('keydown', retryOnGesture, true);
+    };
+
+    element.src = `${import.meta.env.BASE_URL}${pronunciationFile}`;
+    void element.play()
+      .then(markStarted)
+      .catch((error: unknown) => {
+        if (token !== this.speechToken || settled) return;
+        if (isAutoplayBlocked(error)) {
+          element.pause();
+          awaitGesture();
+          return;
+        }
+        finish(!started, error);
+      });
+  }
+
+  private cancelSpeech(): void {
+    this.speechToken += 1;
+    this.stopSpeechAudio();
+    audio.setSpeechDucking(false);
+  }
+
+  private clearSpeechRetry(): void {
+    this.speechRetryCleanup?.();
+    this.speechRetryCleanup = null;
+  }
+
+  private stopSpeechAudio(): void {
+    this.clearSpeechRetry();
+    const element = this.speechAudio;
+    if (!element) return;
+    this.speechAudio = null;
+    element.onplaying = null;
+    element.onended = null;
+    element.onerror = null;
+    element.pause();
+    element.removeAttribute('src');
+    element.load();
   }
 
   private notifySpeechFailure(message: string): void {
