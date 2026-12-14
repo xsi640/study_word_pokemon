@@ -818,7 +818,7 @@ export class UIManager {
           <span class="settings-badge">${uiIcon('music')}</span>
           <span class="settings-copy">
             <b>背景音乐</b>
-            <small>原创 8-bit 循环配乐，会随标题、地图和战斗自动切换。</small>
+            <small>原创多层合成配乐，会随标题、地图和战斗自动切换。</small>
           </span>
           <label class="settings-switch" for="setting-music-enabled" aria-label="开启或关闭背景音乐">
             <input id="setting-music-enabled" type="checkbox" ${musicEnabled ? 'checked' : ''} />

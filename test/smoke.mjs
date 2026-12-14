@@ -207,6 +207,40 @@ if (mapMusicMismatch.length > 0 || Object.keys(mapMusicTracks).length !== Object
   throw new Error('Map-scene music mapping is wrong: ' + JSON.stringify(mapMusicTracks));
 }
 
+const musicArchitecture = await page.evaluate(async () => {
+  const { TRACKS, parseTrackBars } = await import('/src/game/core/audio-tracks.ts');
+  return Object.entries(TRACKS).map(([id, definition]) => {
+    const parsed = parseTrackBars(definition);
+    return {
+      id,
+      bpm: definition.bpm,
+      timbre: definition.leadTimbre,
+      bassStyle: definition.bassStyle,
+      arpMode: definition.arpMode,
+      steps: parsed.steps,
+      barCounts: [
+        definition.bars.lead.length,
+        definition.bars.pad.length,
+        definition.bars.bass.length,
+        definition.bars.drums.length
+      ],
+      layerCounts: [parsed.lead.size, parsed.pad.size, parsed.bass.size, parsed.drums.size]
+    };
+  });
+});
+if (
+  musicArchitecture.length !== 8 ||
+  musicArchitecture.some((track) =>
+    track.steps !== 128 ||
+    track.barCounts.some((count) => count !== 8) ||
+    track.layerCounts.some((count) => count === 0)
+  ) ||
+  new Set(musicArchitecture.map((track) => track.bpm)).size !== 8 ||
+  new Set(musicArchitecture.map((track) => `${track.timbre}-${track.bassStyle}-${track.arpMode}`)).size < 6
+) {
+  throw new Error(`Modern music architecture is incomplete: ${JSON.stringify(musicArchitecture)}`);
+}
+
 const curriculum = await page.evaluate(async () => {
   const vocab = await import('/src/game/data/vocabulary.ts');
   const chapters = await import('/src/game/data/chapters.ts');
@@ -458,6 +492,80 @@ if (
 const worldMusic = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
 if (worldMusic.track !== 'town' || worldMusic.contextState !== 'running' || !worldMusic.playing) {
   throw new Error(`World music did not start after the first user gesture: ${JSON.stringify(worldMusic)}`);
+}
+
+const audioSfxIds = [
+  'uiClick',
+  'confirm',
+  'cancel',
+  'warning',
+  'step',
+  'grass',
+  'bump',
+  'dialogue',
+  'correct',
+  'wrong',
+  'encounterWild',
+  'encounterTrainer',
+  'attack',
+  'hit',
+  'superEffective',
+  'faint',
+  'catchThrow',
+  'catchShake',
+  'catchSuccess',
+  'catchFail',
+  'heal',
+  'purchase',
+  'levelUp',
+  'victory',
+  'defeat',
+  'run'
+];
+const audioRuntime = await page.evaluate((sfxIds) => {
+  const audio = window.__wordPokemon.audio;
+  const failures = [];
+  const tracks = ['title', 'town', 'route', 'forest', 'cave', 'indoor', 'gym', 'battle'];
+  const trackStates = [];
+  for (const id of tracks) {
+    try {
+      audio.play(id);
+      const debug = audio.getDebugState();
+      trackStates.push({ id, track: debug.track, playing: debug.playing });
+    } catch (error) {
+      failures.push(`track:${id}:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  audio.play('town');
+  for (const id of sfxIds) {
+    try {
+      audio.playSfx(id);
+    } catch (error) {
+      failures.push(`sfx:${id}:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const debug = audio.getDebugState();
+  return {
+    failures,
+    trackStates,
+    lastSfx: debug.lastSfx,
+    track: debug.track,
+    contextState: debug.contextState,
+    playing: debug.playing
+  };
+}, audioSfxIds);
+await wait(750);
+if (
+  audioRuntime.failures.length > 0 ||
+  audioRuntime.trackStates.length !== 8 ||
+  audioRuntime.trackStates.some((state) => state.track !== state.id || !state.playing) ||
+  audioRuntime.lastSfx !== 'run' ||
+  audioRuntime.track !== 'town' ||
+  audioRuntime.contextState !== 'running' ||
+  !audioRuntime.playing ||
+  errors.length > 0
+) {
+  throw new Error(`Modern music and SFX failed at runtime: ${JSON.stringify(audioRuntime)} ${errors.join('\n')}`);
 }
 
 await runStudyFlow();
