@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
-import { animate, clawMarks, lunge, ring, sparkBurst, teethJaw, wait, type Sprite } from './core';
+import { animate, clawMarks, dustPuff, groundShockwave, impactBurst, lunge, ring, slashArc, sparkBurst, speedLines, teethJaw, wait, type Sprite } from './core';
 
 export async function tackleEffect(scene: Phaser.Scene, attacker: Sprite, defender: Sprite): Promise<void> {
   lunge(scene, attacker, defender.x, defender.y, 118, 150);
   await wait(scene, 185);
   sparkBurst(scene, defender.x, defender.y - 6, 0xf2e8c9, 16, 7);
+  impactBurst(scene, defender.x, defender.y - 6, 0xf2e8c9, 56);
+  dustPuff(scene, defender.x, defender.y + 34, 0xe6d6b8, 0, 5);
   await wait(scene, 150);
 }
 
@@ -12,6 +14,7 @@ export async function scratchEffect(scene: Phaser.Scene, attacker: Sprite, defen
   lunge(scene, attacker, defender.x, defender.y, 132, 120);
   await wait(scene, 135);
   clawMarks(scene, defender.x, defender.y, 0xfff4d5);
+  slashArc(scene, defender.x, defender.y, 0xfff4d5, 74, -26);
   await wait(scene, 270);
 }
 
@@ -40,8 +43,10 @@ export async function quickEffect(scene: Phaser.Scene, attacker: Sprite, defende
     hold: 20,
     ease: 'Quad.out'
   });
+  speedLines(scene, attacker.x, attacker.y - 10, defender.x, defender.y, 0xd8ecff, 11, 136, 240);
   await wait(scene, 135);
   sparkBurst(scene, defender.x, defender.y, 0xd8ecff, 18, 9);
+  impactBurst(scene, defender.x, defender.y, 0xd8ecff, 64);
   await wait(scene, 220);
 }
 
@@ -51,6 +56,7 @@ export async function shellEffect(
   defender: Sprite,
   direction: number
 ): Promise<void> {
+  const baseScale = attacker.scaleX;
   scene.tweens.add({
     targets: attacker,
     scaleX: 0.42,
@@ -74,7 +80,7 @@ export async function shellEffect(
   ring(scene, defender.x, defender.y, 0xbfefff, 12, 340, 2.2);
   sparkBurst(scene, defender.x, defender.y, 0x8fdcff, 20, 9);
   await wait(scene, 180);
-  scene.tweens.add({ targets: attacker, scaleX: 0.65, scaleY: 0.65, angle: 0, duration: 170 });
+  scene.tweens.add({ targets: attacker, scaleX: baseScale, scaleY: baseScale, angle: 0, duration: 170 });
   await wait(scene, 120);
 }
 
@@ -84,6 +90,8 @@ export async function fireFangEffect(scene: Phaser.Scene, attacker: Sprite, defe
   const flames = scene.add.circle(defender.x, defender.y, 62, 0xff7b35, 0.25).setDepth(29);
   scene.tweens.add({ targets: flames, scale: 1.55, alpha: 0, duration: 460, onComplete: () => flames.destroy() });
   teethJaw(scene, defender.x, defender.y, 0xffa53d, 0xff5a2e, 1.12);
+  impactBurst(scene, defender.x, defender.y, 0xff7b35, 74);
+  groundShockwave(scene, defender.x, defender.y + 48, 0xff7b35, 200, 460);
   for (let i = 0; i < 4; i += 1) {
     scene.time.delayedCall(i * 55, () => {
       sparkBurst(

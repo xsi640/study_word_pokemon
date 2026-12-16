@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { animate, fadeAndDestroy, ring, sparkBurst, travel, wait, type Sprite } from './core';
+import { shakeCamera } from '../../core/effects';
+import { addTrail, animate, debris, fadeAndDestroy, groundShockwave, impactBurst, ring, sparkBurst, speedLines, travel, wait, type Sprite } from './core';
 
 export async function emberEffect(
   scene: Phaser.Scene,
@@ -48,6 +49,7 @@ export async function emberEffect(
     });
   }
   ring(scene, defender.x, defender.y, 0xf0753e, 24, 430, 3);
+  impactBurst(scene, defender.x, defender.y, 0xf0753e, 58);
   await wait(scene, 380);
 }
 
@@ -58,25 +60,43 @@ export async function flameWheelEffect(
   direction: number
 ): Promise<void> {
   const wheel = scene.add.container(attacker.x + direction * 28, attacker.y - 4).setDepth(30);
+  const glow = scene.add.circle(0, 0, 66, 0xff7b36, 0.2);
   const outer = scene.add.circle(0, 0, 44, 0xf0753e, 0.9).setStrokeStyle(5, 0x171522);
   const inner = scene.add.circle(0, 0, 26, 0xffd05a, 0.95);
   const core = scene.add.circle(0, 0, 13, 0xffffff, 0.85);
-  wheel.add([outer, inner, core]);
+  wheel.add([glow, outer, inner, core]);
   for (let i = 0; i < 8; i += 1) {
     const spoke = scene.add.rectangle(0, 0, 7, 84, 0xff7b36, 0.8).setAngle((360 / 8) * i);
     wheel.addAt(spoke, 0);
   }
+  for (let i = 0; i < 10; i += 1) {
+    const angle = (Math.PI * 2 * i) / 10;
+    const flame = scene.add.ellipse(Math.cos(angle) * 50, Math.sin(angle) * 50, 17, 28, i % 2 === 0 ? 0xff9b3d : 0xffd05a, 0.92)
+      .setStrokeStyle(3, 0x171522, 0.85)
+      .setAngle((angle * 180) / Math.PI + 90);
+    wheel.addAt(flame, 0);
+  }
   const spinTween = scene.tweens.add({ targets: wheel, angle: direction * 760, duration: 640, ease: 'Linear' });
   scene.tweens.add({ targets: attacker, x: attacker.x + direction * 120, duration: 240, yoyo: true, hold: 40, ease: 'Quad.out' });
+  speedLines(scene, attacker.x, attacker.y - 8, defender.x, defender.y, 0xff9b3d, 12, 145, 280);
+  let trailTick = -1;
   await animate(scene, 300, (t) => {
     wheel.x = attacker.x + direction * (40 + t * 150);
     wheel.y = attacker.y - 8 - Math.sin(t * Math.PI) * 36;
     wheel.setScale(0.55 + t * 0.6);
+    const nextTick = Math.floor(t * 18);
+    if (nextTick !== trailTick) {
+      trailTick = nextTick;
+      addTrail(scene, wheel.x - direction * 32, wheel.y + Phaser.Math.Between(-22, 22), nextTick % 2 === 0 ? 0xff9b3d : 0xffd05a, 8);
+    }
   }, 'Quad.out');
   wheel.setPosition(defender.x, defender.y - 6);
   sparkBurst(scene, defender.x, defender.y, 0xff9b3d, 26, 11);
+  impactBurst(scene, defender.x, defender.y, 0xff7b36, 86);
   ring(scene, defender.x, defender.y, 0xf0753e, 26, 460, 3.2);
-  scene.cameras.main.shake(130, 0.007);
+  groundShockwave(scene, defender.x, defender.y + 52, 0xf0753e, 235, 500);
+  debris(scene, defender.x, defender.y, 0xffb347, 14, 108);
+  shakeCamera(scene, 130, 0.007);
   spinTween.stop();
   await wait(scene, 260);
   fadeAndDestroy(scene, wheel, 220);

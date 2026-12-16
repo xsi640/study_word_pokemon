@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { animate, fadeAndDestroy, ring, sparkBurst, travel, wait, type Sprite } from './core';
+import { animate, debris, fadeAndDestroy, groundShockwave, impactBurst, ring, sparkBurst, speedLines, travel, wait, type Sprite } from './core';
 
 function drawVinePath(
   g: Phaser.GameObjects.Graphics,
@@ -164,6 +164,19 @@ export async function petalDanceEffect(
   defender: Sprite,
   direction: number
 ): Promise<void> {
+  const vortex = scene.add.graphics().setPosition(defender.x, defender.y - 8).setDepth(27).setAlpha(0.8);
+  for (let i = 0; i < 4; i += 1) {
+    vortex.lineStyle(8, 0x171522, 0.24);
+    vortex.beginPath();
+    vortex.arc(0, 0, 34 + i * 22, i * 1.1, i * 1.1 + 3.4);
+    vortex.strokePath();
+    vortex.lineStyle(4, i % 2 === 0 ? 0xff9ec9 : 0x9fe06f, 0.9);
+    vortex.beginPath();
+    vortex.arc(0, 0, 34 + i * 22, i * 1.1, i * 1.1 + 3.4);
+    vortex.strokePath();
+  }
+  scene.tweens.add({ targets: vortex, angle: 420, scale: 1.34, alpha: 0, duration: 920, ease: 'Quad.out', onComplete: () => vortex.destroy() });
+  speedLines(scene, attacker.x, attacker.y - 20, defender.x, defender.y, 0xff9ec9, 12, 128, 320);
   const petals: Phaser.GameObjects.Container[] = [];
   for (let i = 0; i < 12; i += 1) {
     const petal = scene.add.container(defender.x, defender.y).setDepth(29);
@@ -191,6 +204,9 @@ export async function petalDanceEffect(
     ring(scene, defender.x, defender.y, i % 2 === 0 ? 0xffa7cd : 0x9fe06f, 22 + i * 10, 430, 2.9);
     scene.time.delayedCall(i * 80, () => sparkBurst(scene, defender.x, defender.y, 0xffc2dd, 12, 7));
   }
+  impactBurst(scene, defender.x, defender.y, 0xff9ec9, 82);
+  groundShockwave(scene, defender.x, defender.y + 48, 0x9fe06f, 230, 520);
+  debris(scene, defender.x, defender.y, 0xffa7cd, 16, 110);
   petals.forEach((petal) => fadeAndDestroy(scene, petal, 240));
   await wait(scene, 380);
 }

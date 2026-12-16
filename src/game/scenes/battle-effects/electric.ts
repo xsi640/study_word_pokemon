@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { drawBolt, ring, sparkBurst, wait, type Sprite } from './core';
+import { flashCamera, shakeCamera } from '../../core/effects';
+import { debris, drawBolt, groundShockwave, impactBurst, ring, sparkBurst, speedLines, wait, type Sprite } from './core';
 
 export async function thunderEffect(
   scene: Phaser.Scene,
@@ -7,8 +8,9 @@ export async function thunderEffect(
   defender: Sprite,
   direction: number
 ): Promise<void> {
-  scene.cameras.main.flash(90, 255, 242, 150);
-  for (let i = 0; i < 3; i += 1) {
+  flashCamera(scene, 90, 255, 242, 150);
+  speedLines(scene, attacker.x, attacker.y - 24, defender.x, defender.y, 0xf7d84a, 9, 126, 230);
+  for (let i = 0; i < 4; i += 1) {
     scene.time.delayedCall(i * 85, () => {
       const bolt = drawBolt(
         scene,
@@ -28,7 +30,7 @@ export async function thunderEffect(
         7
       );
       scene.tweens.add({ targets: bolt, alpha: 0, duration: 190, onComplete: () => bolt.destroy() });
-      scene.cameras.main.shake(70, 0.006);
+      shakeCamera(scene, 70, 0.006);
     });
   }
   const link = drawBolt(
@@ -43,6 +45,8 @@ export async function thunderEffect(
   scene.tweens.add({ targets: link, alpha: 0, duration: 260, onComplete: () => link.destroy() });
   ring(scene, defender.x, defender.y, 0xf7d84a, 24, 420, 3.1);
   ring(scene, defender.x, defender.y, 0xffffff, 12, 300, 2.2);
+  impactBurst(scene, defender.x, defender.y - 4, 0xf7d84a, 58);
+  groundShockwave(scene, defender.x, defender.y + 48, 0xf7d84a, 160, 430);
   await wait(scene, 500);
 }
 
@@ -91,8 +95,11 @@ export async function thunderboltEffect(
   defender: Sprite,
   direction: number
 ): Promise<void> {
-  scene.cameras.main.flash(160, 255, 255, 220);
-  for (let i = 0; i < 5; i += 1) {
+  flashCamera(scene, 160, 255, 255, 220);
+  speedLines(scene, attacker.x, attacker.y - 22, defender.x, defender.y, 0xfff36a, 14, 170, 330);
+  const storm = drawBolt(scene, defender.x + 18, -30, defender.x - 10, defender.y - 4, 22, 0xfff36a);
+  scene.tweens.add({ targets: storm, alpha: 0, duration: 360, onComplete: () => storm.destroy() });
+  for (let i = 0; i < 6; i += 1) {
     scene.time.delayedCall(i * 58, () => {
       const bolt = drawBolt(
         scene,
@@ -112,7 +119,7 @@ export async function thunderboltEffect(
         13,
         8
       );
-      scene.cameras.main.shake(90, 0.01);
+      shakeCamera(scene, 90, 0.01);
     });
   }
   const link = drawBolt(
@@ -128,5 +135,8 @@ export async function thunderboltEffect(
   ring(scene, defender.x, defender.y, 0xf7d84a, 28, 480, 3.4);
   ring(scene, defender.x, defender.y, 0x9ff3ff, 14, 340, 2.5);
   sparkBurst(scene, defender.x, defender.y, 0xfffbd2, 30, 13);
+  impactBurst(scene, defender.x, defender.y, 0xfff36a, 90);
+  groundShockwave(scene, defender.x, defender.y + 50, 0xfff36a, 240, 520);
+  debris(scene, defender.x, defender.y, 0xfff36a, 14, 104);
   await wait(scene, 620);
 }

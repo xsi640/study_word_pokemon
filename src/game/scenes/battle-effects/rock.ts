@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { ring, sparkBurst, wait, type Sprite } from './core';
+import { shakeCamera } from '../../core/effects';
+import { debris, dustPuff, groundShockwave, impactBurst, ring, sparkBurst, wait, type Sprite } from './core';
 
 function makeRock(scene: Phaser.Scene, x: number, y: number, scale = 1): Phaser.GameObjects.Container {
   const rock = scene.add.container(x, y).setDepth(29).setScale(scale);
@@ -59,9 +60,12 @@ export async function rockEffect(
     );
   }
   await Promise.all(drops);
-  scene.cameras.main.shake(120, 0.007);
+  shakeCamera(scene, 120, 0.007);
   ring(scene, defender.x, defender.y, 0xcbb17e, 30, 460, 3.1);
   sparkBurst(scene, defender.x, defender.y, 0xe3cf9f, 23, 10);
+  impactBurst(scene, defender.x, defender.y, 0xcbb17e, 68);
+  groundShockwave(scene, defender.x, defender.y + 48, 0xcbb17e, 190, 450);
+  dustPuff(scene, defender.x, defender.y + 38, 0xd7c5a3, 0, 7);
   await wait(scene, 280);
 }
 
@@ -120,13 +124,17 @@ export async function rockTombEffect(
       ring(scene, defender.x, defender.y, 0xcbb17e, 36, 500, 3.2);
       ring(scene, defender.x, defender.y, 0xe6d4aa, 20, 380, 2.4);
       sparkBurst(scene, defender.x, defender.y, 0xdfc795, 26, 11);
+      impactBurst(scene, defender.x, defender.y, 0xcbb17e, 94);
+      groundShockwave(scene, defender.x, defender.y + 48, 0xcbb17e, 280, 560);
+      debris(scene, defender.x, defender.y, 0xd7bc86, 16, 118);
+      dustPuff(scene, defender.x, defender.y + 46, 0xd7c5a3, 0, 9);
+      shakeCamera(scene, 150, 0.009);
       for (let i = 0; i < 6; i += 1) {
         const dust = scene.add.circle(defender.x + Phaser.Math.Between(-70, 70), defender.y + 46, 8, 0xd7c5a3, 0.55).setDepth(30);
         scene.tweens.add({ targets: dust, y: dust.y - Phaser.Math.Between(18, 46), alpha: 0, scale: 1.9, duration: 450, onComplete: () => dust.destroy() });
       }
     }
   });
-  scene.cameras.main.shake(150, 0.009);
   await wait(scene, 520);
   scene.tweens.add({ targets: [...pillars, cap, ground], alpha: 0, duration: 240, onComplete: () => {
     pillars.forEach((pillar) => pillar.destroy());

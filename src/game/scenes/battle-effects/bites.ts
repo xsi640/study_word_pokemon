@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { fadeAndDestroy, lunge, ring, sparkBurst, teethJaw, wait, type Sprite } from './core';
+import { shakeCamera } from '../../core/effects';
+import { debris, fadeAndDestroy, groundShockwave, impactBurst, lunge, ring, slashArc, sparkBurst, speedLines, teethJaw, wait, type Sprite } from './core';
 
 export async function bugBiteEffect(scene: Phaser.Scene, attacker: Sprite, defender: Sprite): Promise<void> {
   lunge(scene, attacker, defender.x, defender.y, 145, 135);
@@ -108,8 +109,12 @@ export async function hardenEffect(scene: Phaser.Scene, attacker: Sprite, defend
 
 export async function hyperFangEffect(scene: Phaser.Scene, attacker: Sprite, defender: Sprite): Promise<void> {
   lunge(scene, attacker, defender.x, defender.y, 176, 170);
+  speedLines(scene, attacker.x, attacker.y, defender.x, defender.y, 0xfff2c4, 13, 154, 290);
   await wait(scene, 130);
   teethJaw(scene, defender.x, defender.y, 0xfff4de, 0xe4c99d, 1.45);
+  scene.time.delayedCall(105, () => teethJaw(scene, defender.x, defender.y, 0xffe4b8, 0xdba66d, 1.72));
+  slashArc(scene, defender.x, defender.y, 0xfff2c4, 88, -22);
+  slashArc(scene, defender.x, defender.y, 0xffd76a, 68, 158);
   const fangs = scene.add.graphics().setPosition(defender.x, defender.y).setDepth(33).setScale(0.4);
   fangs.fillStyle(0xffffff, 1);
   fangs.lineStyle(5, 0x171522, 1);
@@ -132,6 +137,9 @@ export async function hyperFangEffect(scene: Phaser.Scene, attacker: Sprite, def
   });
   sparkBurst(scene, defender.x, defender.y, 0xfff2c4, 28, 12);
   ring(scene, defender.x, defender.y, 0xffd76a, 30, 470, 3.4);
-  scene.cameras.main.shake(140, 0.009);
+  impactBurst(scene, defender.x, defender.y, 0xffd76a, 94);
+  groundShockwave(scene, defender.x, defender.y + 50, 0xffd76a, 250, 520);
+  debris(scene, defender.x, defender.y, 0xfff2c4, 15, 112);
+  shakeCamera(scene, 140, 0.009);
   await wait(scene, 440);
 }

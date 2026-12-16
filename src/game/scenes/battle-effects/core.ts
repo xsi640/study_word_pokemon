@@ -298,3 +298,202 @@ export function drawBolt(
   draw(Math.max(2, width * 0.4), 0xffffff);
   return bolt;
 }
+
+export function speedLines(
+  scene: Phaser.Scene,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  color: number,
+  count = 10,
+  length = 110,
+  duration = 260
+): void {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const distance = Math.max(1, Math.hypot(dx, dy));
+  const ux = dx / distance;
+  const uy = dy / distance;
+  const px = -uy;
+  const py = ux;
+  for (let i = 0; i < count; i += 1) {
+    const spread = (i - (count - 1) / 2) * 22 + Phaser.Math.Between(-8, 8);
+    const reach = length + Phaser.Math.Between(0, 70);
+    const startX = toX - ux * reach + px * spread;
+    const startY = toY - uy * reach + py * spread;
+    const streak = scene.add.graphics().setDepth(26);
+    streak.lineStyle(7, 0x171522, 0.32);
+    streak.lineBetween(startX, startY, startX + ux * length, startY + uy * length);
+    streak.lineStyle(3, color, 0.9);
+    streak.lineBetween(startX, startY, startX + ux * length, startY + uy * length);
+    scene.tweens.add({
+      targets: streak,
+      x: ux * 58,
+      y: uy * 58,
+      alpha: 0,
+      duration: duration + Phaser.Math.Between(0, 90),
+      ease: 'Quad.out',
+      onComplete: () => streak.destroy()
+    });
+  }
+}
+
+export function dustPuff(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  color = 0xe6d6b8,
+  direction = 0,
+  count = 6,
+  depth = 29
+): void {
+  for (let i = 0; i < count; i += 1) {
+    const radius = Phaser.Math.Between(8, 15);
+    const puff = scene.add.circle(
+      x + Phaser.Math.Between(-22, 22),
+      y + Phaser.Math.Between(-10, 12),
+      radius,
+      color,
+      0.48
+    ).setDepth(depth).setScale(0.45);
+    scene.tweens.add({
+      targets: puff,
+      x: puff.x - direction * Phaser.Math.Between(18, 48) + Phaser.Math.Between(-12, 12),
+      y: puff.y - Phaser.Math.Between(18, 50),
+      scale: Phaser.Math.FloatBetween(1.4, 2),
+      alpha: 0,
+      duration: 360 + Phaser.Math.Between(0, 130),
+      delay: i * 22,
+      ease: 'Quad.out',
+      onComplete: () => puff.destroy()
+    });
+  }
+}
+
+export function debris(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  color: number,
+  count = 10,
+  distance = 88,
+  depth = 32
+): void {
+  for (let i = 0; i < count; i += 1) {
+    const angle = (Math.PI * 2 * i) / count + Phaser.Math.FloatBetween(-0.28, 0.28);
+    const reach = distance * Phaser.Math.FloatBetween(0.48, 1);
+    const shard = scene.add.rectangle(x, y, Phaser.Math.Between(6, 12), Phaser.Math.Between(4, 9), i % 3 === 0 ? 0xffffff : color)
+      .setStrokeStyle(2, 0x171522, 0.75)
+      .setDepth(depth)
+      .setAngle(Phaser.Math.Between(0, 180));
+    scene.tweens.add({
+      targets: shard,
+      x: x + Math.cos(angle) * reach,
+      y: y + Math.sin(angle) * reach * 0.72 - Phaser.Math.Between(6, 30),
+      angle: shard.angle + Phaser.Math.Between(120, 300),
+      scale: 0.25,
+      alpha: 0,
+      duration: 360 + Phaser.Math.Between(0, 150),
+      ease: 'Quad.out',
+      onComplete: () => shard.destroy()
+    });
+  }
+}
+
+export function impactBurst(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  color: number,
+  size = 68,
+  depth = 32
+): void {
+  const burst = scene.add.graphics().setPosition(x, y).setDepth(depth).setScale(0.28).setAlpha(0.98);
+  const points = 18;
+  burst.fillStyle(color, 0.92);
+  burst.beginPath();
+  for (let i = 0; i < points; i += 1) {
+    const angle = -Math.PI / 2 + (Math.PI * 2 * i) / points;
+    const radius = i % 2 === 0 ? size : size * 0.42;
+    const px = Math.cos(angle) * radius;
+    const py = Math.sin(angle) * radius;
+    if (i === 0) burst.moveTo(px, py);
+    else burst.lineTo(px, py);
+  }
+  burst.closePath();
+  burst.fillPath();
+  burst.lineStyle(6, 0x171522, 0.9);
+  burst.strokePath();
+  burst.fillStyle(0xffffff, 0.94);
+  burst.fillCircle(0, 0, size * 0.24);
+  burst.lineStyle(3, 0xffffff, 0.9);
+  burst.strokeCircle(0, 0, size * 0.36);
+  scene.tweens.add({
+    targets: burst,
+    scale: 1.24,
+    angle: 18,
+    alpha: 0,
+    duration: 340,
+    ease: 'Quad.out',
+    onComplete: () => burst.destroy()
+  });
+  ring(scene, x, y, color, size * 0.28, 390, 3);
+  ring(scene, x, y, 0xffffff, size * 0.16, 280, 2.2);
+}
+
+export function slashArc(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  color: number,
+  radius = 82,
+  angle = -28,
+  depth = 31
+): void {
+  const slash = scene.add.graphics().setPosition(x, y).setDepth(depth).setAngle(angle).setAlpha(0.98);
+  slash.lineStyle(14, 0x171522, 0.8);
+  slash.beginPath();
+  slash.arc(0, 0, radius, -1.15, 1.05, false);
+  slash.strokePath();
+  slash.lineStyle(7, color, 1);
+  slash.beginPath();
+  slash.arc(0, 0, radius, -1.15, 1.05, false);
+  slash.strokePath();
+  slash.lineStyle(3, 0xffffff, 0.95);
+  slash.beginPath();
+  slash.arc(0, 0, radius - 5, -1.1, 0.9, false);
+  slash.strokePath();
+  scene.tweens.add({
+    targets: slash,
+    scale: 1.35,
+    alpha: 0,
+    duration: 300,
+    ease: 'Quad.out',
+    onComplete: () => slash.destroy()
+  });
+}
+
+export function groundShockwave(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  color: number,
+  width = 180,
+  duration = 430,
+  depth = 28
+): void {
+  const wave = scene.add.ellipse(x, y, width * 0.35, width * 0.12, color, 0.15)
+    .setStrokeStyle(7, color, 0.92)
+    .setDepth(depth)
+    .setAlpha(0.9);
+  scene.tweens.add({
+    targets: wave,
+    scaleX: 1.75,
+    scaleY: 1.75,
+    alpha: 0,
+    duration,
+    ease: 'Quad.out',
+    onComplete: () => wave.destroy()
+  });
+}

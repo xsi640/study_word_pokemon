@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { animate, ring, sparkBurst, travel, wait, type Sprite } from './core';
+import { shakeCamera } from '../../core/effects';
+import { animate, debris, groundShockwave, impactBurst, ring, sparkBurst, speedLines, travel, wait, type Sprite } from './core';
 
 export async function waterGunEffect(
   scene: Phaser.Scene,
@@ -124,6 +125,7 @@ export async function aquaJetEffect(
   const length = Math.max(1, Math.hypot(dx, dy));
   const nx = -dy / length;
   const ny = dx / length;
+  speedLines(scene, sx, sy, tx, ty, 0x9fdcff, 12, 150, 220);
   for (let i = 0; i < 6; i += 1) {
     scene.time.delayedCall(i * 26, () => {
       const streak = scene.add.graphics().setDepth(27);
@@ -163,7 +165,10 @@ export async function aquaJetEffect(
   ring(scene, defender.x, defender.y, 0x68b8ef, 24, 420, 3.1);
   ring(scene, defender.x, defender.y, 0xffffff, 10, 300, 2.2);
   sparkBurst(scene, defender.x, defender.y, 0xaee8ff, 24, 11);
-  scene.cameras.main.shake(110, 0.006);
+  impactBurst(scene, defender.x, defender.y, 0x68b8ef, 76);
+  groundShockwave(scene, defender.x, defender.y + 50, 0x68b8ef, 205, 470);
+  debris(scene, defender.x, defender.y, 0xaee8ff, 11, 92);
+  shakeCamera(scene, 110, 0.006);
   for (let i = 0; i < 7; i += 1) {
     const drop = scene.add.circle(defender.x + Phaser.Math.Between(-40, 40), defender.y + 20, 5, 0x9fdcff, 0.9).setDepth(29);
     scene.tweens.add({

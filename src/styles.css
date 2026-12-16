@@ -2242,6 +2242,7 @@ textarea:focus-visible,
 .battle-banner.show {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1) rotate(-3deg);
+  animation: bannerPop 300ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
 }
 
 .battle-banner-kicker {
@@ -2303,9 +2304,12 @@ textarea:focus-visible,
   padding: 10px 14px;
   border: 4px solid var(--ink);
   border-radius: 8px;
-  background: var(--paper);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.86), rgba(255, 250, 240, 0.9)),
+    var(--paper);
   box-shadow: 5px 6px 0 var(--ink);
   pointer-events: none;
+  transition: box-shadow 220ms ease, border-color 220ms ease;
 }
 
 .enemy-card {
@@ -2318,6 +2322,26 @@ textarea:focus-visible,
   right: 26px;
   bottom: 270px;
   transform: rotate(1deg);
+}
+
+.enemy-card.is-hit {
+  animation: cardHitEnemy 320ms ease;
+}
+
+.player-card.is-hit {
+  animation: cardHitPlayer 320ms ease;
+}
+
+.enemy-card.is-switch {
+  animation: cardSwitchEnemy 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.player-card.is-switch {
+  animation: cardSwitchPlayer 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.player-card.is-heal {
+  animation: cardHeal 480ms ease;
 }
 
 .battle-name-row,
@@ -2366,6 +2390,7 @@ textarea:focus-visible,
   border: 2px solid var(--ink);
   border-radius: 999px;
   background: #ddcbaa;
+  box-shadow: inset 0 2px 3px rgba(23, 21, 34, 0.28);
   overflow: hidden;
 }
 
@@ -2373,16 +2398,28 @@ textarea:focus-visible,
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #6acb67, #9add63);
-  transition: width 360ms ease;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.42), transparent 55%),
+    linear-gradient(90deg, #56bd5a, #9add63);
+  transition: width 420ms cubic-bezier(0.22, 0.9, 0.3, 1), background 240ms ease;
 }
 
 .hp-track.hp-low i {
   background: linear-gradient(90deg, #d9a52f, #f2c84b);
+  animation: hpLowPulse 1.5s ease-in-out infinite;
 }
 
 .hp-track.hp-critical i {
   background: linear-gradient(90deg, #c23b36, #ef6d5c);
+  animation: hpCriticalPulse 0.9s ease-in-out infinite;
+}
+
+.hp-track.is-hit {
+  animation: hpTrackHit 300ms ease;
+}
+
+.hp-track.hp-critical {
+  border-color: #8f1f1f;
 }
 
 .battle-hp-text.hp-low {
@@ -2428,6 +2465,10 @@ textarea:focus-visible,
   font-weight: 800;
 }
 
+.battle-message.is-pulsing {
+  animation: messagePulse 280ms ease;
+}
+
 .move-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2459,6 +2500,7 @@ textarea:focus-visible,
 }
 
 .move-button {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -2466,11 +2508,14 @@ textarea:focus-visible,
   padding: 8px 10px;
   border: 3px solid var(--ink);
   border-radius: 7px;
-  background: #fffaf0;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(255, 246, 228, 0.94)),
+    #fffaf0;
   color: var(--ink);
   box-shadow: 3px 4px 0 var(--ink);
+  overflow: hidden;
   text-align: left;
-  transition: transform 90ms ease, background 90ms ease;
+  transition: transform 110ms cubic-bezier(0.2, 0.8, 0.3, 1.3), background 110ms ease, box-shadow 110ms ease, filter 110ms ease;
 }
 
 .move-button::before {
@@ -2482,14 +2527,35 @@ textarea:focus-visible,
   background: var(--move-color);
 }
 
+.move-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 34%, rgba(255, 255, 255, 0.72) 48%, transparent 62%);
+  transform: translateX(-130%);
+  transition: transform 380ms ease;
+  pointer-events: none;
+}
+
 .move-button:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
   background: #fff0bd;
+  box-shadow: 4px 6px 0 var(--ink);
+  filter: saturate(1.06);
+}
+
+.move-button:hover::after {
+  transform: translateX(130%);
 }
 
 .move-button:active {
   transform: translate(2px, 3px);
   box-shadow: 1px 1px 0 var(--ink);
+}
+
+.move-button:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
 }
 
 .move-top {
@@ -2555,6 +2621,13 @@ textarea:focus-visible,
   box-shadow: 2px 2px 0 var(--ink);
   font-size: 12px;
   font-weight: 900;
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+}
+
+.battle-action:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 3px 4px 0 var(--ink);
+  filter: brightness(1.05);
 }
 
 .battle-action .ui-icon {
@@ -2611,6 +2684,7 @@ textarea:focus-visible,
     var(--paper);
   box-shadow: 12px 14px 0 rgba(23, 21, 34, 0.92);
   text-align: center;
+  animation: resultPanelIn 340ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
 
 .battle-result-panel.lose {
@@ -2660,6 +2734,84 @@ textarea:focus-visible,
 #battle-result-continue .ui-icon {
   width: 26px;
   height: 26px;
+}
+
+@keyframes cardHitEnemy {
+  0%, 100% { transform: rotate(-1deg) translateX(0); }
+  25% { transform: rotate(-1.8deg) translateX(-8px); }
+  55% { transform: rotate(0.5deg) translateX(7px); }
+  80% { transform: rotate(-1.2deg) translateX(-3px); }
+}
+
+@keyframes cardHitPlayer {
+  0%, 100% { transform: rotate(1deg) translateX(0); }
+  25% { transform: rotate(1.8deg) translateX(8px); }
+  55% { transform: rotate(-0.5deg) translateX(-7px); }
+  80% { transform: rotate(1.2deg) translateX(3px); }
+}
+
+@keyframes cardSwitchEnemy {
+  0% { transform: rotate(-1deg) scale(0.88) translateY(-10px); opacity: 0.45; }
+  60% { transform: rotate(-0.4deg) scale(1.04) translateY(0); opacity: 1; }
+  100% { transform: rotate(-1deg) scale(1) translateY(0); }
+}
+
+@keyframes cardSwitchPlayer {
+  0% { transform: rotate(1deg) scale(0.88) translateY(10px); opacity: 0.45; }
+  60% { transform: rotate(0.4deg) scale(1.04) translateY(0); opacity: 1; }
+  100% { transform: rotate(1deg) scale(1) translateY(0); }
+}
+
+@keyframes cardHeal {
+  0%, 100% { box-shadow: 5px 6px 0 var(--ink); }
+  45% { box-shadow: 5px 6px 0 var(--ink), 0 0 0 6px rgba(111, 211, 110, 0.4), 0 0 26px rgba(111, 211, 110, 0.75); }
+}
+
+@keyframes hpTrackHit {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  60% { transform: translateX(3px); }
+}
+
+@keyframes hpLowPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.16); }
+}
+
+@keyframes hpCriticalPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.32); }
+}
+
+@keyframes messagePulse {
+  0% { transform: translateY(-2px); background: rgba(242, 200, 75, 0.3); }
+  100% { transform: translateY(0); background: transparent; }
+}
+
+@keyframes bannerPop {
+  0% { transform: translate(-50%, -50%) scale(0.72) rotate(-5deg); }
+  60% { transform: translate(-50%, -50%) scale(1.04) rotate(-2deg); }
+  100% { transform: translate(-50%, -50%) scale(1) rotate(-3deg); }
+}
+
+@keyframes resultPanelIn {
+  0% { opacity: 0; transform: translate(-50%, -46%) scale(0.88) rotate(-3deg); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-1deg); }
+}
+
+#battle-ui[data-reduced-effects="true"] .battle-card,
+#battle-ui[data-reduced-effects="true"] .battle-banner,
+#battle-ui[data-reduced-effects="true"] .battle-message,
+#battle-ui[data-reduced-effects="true"] .hp-track,
+#battle-ui[data-reduced-effects="true"] .hp-track i,
+#battle-ui[data-reduced-effects="true"] .move-button,
+#battle-ui[data-reduced-effects="true"] .battle-action {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+
+#battle-ui[data-reduced-effects="true"] .move-button::after {
+  display: none;
 }
 
 /* ---------- Ending ---------- */

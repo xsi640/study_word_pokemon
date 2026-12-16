@@ -860,6 +860,7 @@ export class UIManager {
     const toggle = document.getElementById('setting-reduced-effects') as HTMLInputElement | null;
     toggle?.addEventListener('change', () => {
       state.settings.reducedEffects = toggle.checked;
+      this.battleUi.dataset.reducedEffects = toggle.checked ? 'true' : 'false';
       saveNow();
       this.showToast(toggle.checked ? '已减少闪光与镜头震动' : '已恢复完整战斗特效', 'good');
     });
@@ -996,6 +997,7 @@ export class UIManager {
     this.hideWorldControls();
     this.battleUi.classList.remove('hidden');
     this.battleUi.dataset.battleMode = view.mode;
+    this.battleUi.dataset.reducedEffects = state.settings.reducedEffects === true ? 'true' : 'false';
     const rule = view.mode === 'wild'
       ? '野外交战 · 野生宝可梦不能对战，只能投出精灵球收服'
       : view.mode === 'gym'
@@ -1094,14 +1096,20 @@ export class UIManager {
     const enemyState = hpState(enemy);
     const playerState = hpState(player);
     if (enemyHp) {
-      enemyHp.style.width = `${hpPercent(enemy)}%`;
+      const nextWidth = `${hpPercent(enemy)}%`;
+      const changed = enemyHp.style.width !== '' && enemyHp.style.width !== nextWidth;
+      enemyHp.style.width = nextWidth;
       enemyHp.parentElement?.classList.remove('hp-healthy', 'hp-low', 'hp-critical');
       enemyHp.parentElement?.classList.add(`hp-${enemyState}`);
+      if (changed) this.pulseHpTrack(enemyHp.parentElement);
     }
     if (playerHp) {
-      playerHp.style.width = `${hpPercent(player)}%`;
+      const nextWidth = `${hpPercent(player)}%`;
+      const changed = playerHp.style.width !== '' && playerHp.style.width !== nextWidth;
+      playerHp.style.width = nextWidth;
       playerHp.parentElement?.classList.remove('hp-healthy', 'hp-low', 'hp-critical');
       playerHp.parentElement?.classList.add(`hp-${playerState}`);
+      if (changed) this.pulseHpTrack(playerHp.parentElement);
     }
     if (enemyText) {
       enemyText.textContent = `${Math.max(0, enemy.hp)}/${enemy.maxHp}`;
@@ -1111,6 +1119,23 @@ export class UIManager {
       playerText.textContent = `${Math.max(0, player.hp)}/${player.maxHp}`;
       playerText.className = `battle-hp-text hp-${playerState}`;
     }
+  }
+
+  private pulseHpTrack(track: HTMLElement | null): void {
+    if (!track) return;
+    track.classList.remove('is-hit');
+    void track.offsetWidth;
+    track.classList.add('is-hit');
+    window.setTimeout(() => track.classList.remove('is-hit'), 360);
+  }
+
+  pulseBattleCard(target: 'enemy' | 'player', kind: 'hit' | 'switch' | 'heal' = 'hit'): void {
+    const card = document.getElementById(`${target}-card`);
+    if (!card) return;
+    card.classList.remove('is-hit', 'is-switch', 'is-heal');
+    void card.offsetWidth;
+    card.classList.add(`is-${kind}`);
+    window.setTimeout(() => card.classList.remove(`is-${kind}`), 460);
   }
 
   showBattleBanner(title: string, text: string): void {
@@ -1123,7 +1148,11 @@ export class UIManager {
 
   showBattleMessage(text: string): void {
     const message = document.getElementById('battle-message');
-    if (message) message.textContent = text;
+    if (!message) return;
+    message.textContent = text;
+    message.classList.remove('is-pulsing');
+    void message.offsetWidth;
+    message.classList.add('is-pulsing');
   }
 
   showMoves(
