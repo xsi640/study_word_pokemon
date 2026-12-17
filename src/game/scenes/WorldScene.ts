@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
 import { SPECIES, TYPE_COLORS } from '../data/species';
-import { WORLDS, worldForMap, wordSourceForMap, wordSourceForModules } from '../data/chapters';
+import { chapterForMap, WORLDS, worldForMap, wordSourceForMap, wordSourceForModules } from '../data/chapters';
 import { makeQuestion } from '../core/quiz-engine';
 import { InputActions, type InputAction } from '../core/input-actions';
 import { flashCamera } from '../core/effects';
@@ -1452,7 +1452,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private async showTrailChallenge(): Promise<void> {
-    const pool = this.map.wordPool;
+    const pool = wordSourceForMap(state.currentMap, textbookSelection()).wordIds;
     if (pool.length === 0) {
       ui.showToast('这一带暂时没有可复习的单词 · No vocabulary for this stage', 'warn');
       return;
@@ -1853,9 +1853,10 @@ export class WorldScene extends Phaser.Scene {
     const isRocket = npc.action === 'rocket';
     const isGym = npc.action === 'brock';
     const isBoss = npc.action === 'boss';
+    const chapter = chapterForMap(state.currentMap);
     const wordSource = npc.wordModules && npc.wordModules.length > 0
-      ? wordSourceForModules(npc.wordModules)
-      : wordSourceForMap(state.currentMap);
+      ? wordSourceForModules(npc.wordModules, chapter?.grade ?? 3, chapter?.term ?? '上', textbookSelection())
+      : wordSourceForMap(state.currentMap, textbookSelection());
     const flagsOnWin = npc.setFlag ? [npc.setFlag] : [];
     if (isGym) {
       flagsOnWin.push('brockDefeated');
@@ -1893,7 +1894,7 @@ export class WorldScene extends Phaser.Scene {
     this.moving = false;
     const enemy = makePokemon(spawn.entry.speciesId, spawn.level);
     markSeen(spawn.entry.speciesId);
-    const wordSource = wordSourceForMap(state.currentMap);
+    const wordSource = wordSourceForMap(state.currentMap, textbookSelection());
     const snapshot: BattleSnapshot = {
       id: spawn.id,
       mode: 'wild',
@@ -1929,7 +1930,7 @@ export class WorldScene extends Phaser.Scene {
     this.moving = false;
     const enemy = makePokemon(speciesId, level);
     markSeen(speciesId);
-    const wordSource = wordSourceForMap(state.currentMap);
+    const wordSource = wordSourceForMap(state.currentMap, textbookSelection());
     const snapshot: BattleSnapshot = {
       id: `static-${speciesId}-${Date.now()}`,
       mode: 'wild',
@@ -2034,3 +2035,8 @@ export class WorldScene extends Phaser.Scene {
     this.transitionToMap(portal.targetMap, portal.targetX, portal.targetY);
   }
 }
+
+const textbookSelection = (): { selectedTextbookIds: string[]; mainTextbookId: string } => ({
+  selectedTextbookIds: state.selectedTextbookIds,
+  mainTextbookId: state.mainTextbookId
+});

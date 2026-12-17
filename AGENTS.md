@@ -71,27 +71,28 @@
 
 ## 4. 项目速览
 
-- **项目**：单词宝可梦 · 关都单词大冒险，面向家庭自用的 Phaser 3 单机网页单词游戏。
+- **项目**：单词宝可梦 · 关都单词大冒险，面向家庭自用的 Phaser 3 单机网页单词游戏，支持多教材选择与本地多玩家独立档案。
 - **技术栈**：Phaser 3.90 + TypeScript 5.9 + Vite 6.3；无前端框架，HTML/CSS 覆盖层承载部分 UI。
 - **核心循环**：地图探索与剧情推进 → 调查地图上可见的宝可梦/NPC → 用键盘填空答单词题 → 回合制战斗或用精灵球收服 → 实时本地存档。
-- **内容规模**：8 册教材、80 个 Module、677 个词条已入课程库；当前只有三年级上册对应的第一章（尼比篇）可玩，其余七章为已登记规划，不能标成已完成。
+- **内容规模**：课程库收录 **9 套教材、8867 个词条**。旧外研社版保留 8 册、80 个 Module、677 个词条兼容课程；新增 8 套共 8190 词（人教版吴欣 980、译林 1304、沪教 1220、北师大 707、外研社刘兆义 1303、冀教 628、闽教 936、北京 1112），按各自真实册与 Unit 组织。当前只有第一章（尼比篇）拥有完整可玩主线，使用玩家所选教材的三年级上册词池；后七章已有世界入口与副本可探索，完整城镇、道馆与主线为规划，不能标成已完成。
 - **关键约束**：
-  - 单机运行，无后端；存档写入 `localStorage`，键名为 `word-pokemon-save-v1`，战斗快照也会保存。
-  - 发音使用 `public/audio/words/` 的本地音频，不依赖外部语音服务；音频与词条不一致时由清单校验暴露。
-  - 新词没有可靠音标或例句时不伪造；缺少例句时语境题自动降级为中文释义填空。
-  - 保留旧词 ID 与既有存档键的兼容性，除非任务明确要求迁移。
+  - 单机运行，无后端；存档写入 `localStorage`，玩家索引为 `word-pokemon-players-v1`，每名玩家存档为 `word-pokemon-save-v1:player:<id>`，旧单玩家键 `word-pokemon-save-v1` 自动迁移且保留兼容；战斗快照也会保存。
+  - 新游戏流程为输入玩家名称 → 选择主人公 → 选择教材 → 进入游戏，继续游戏从本机玩家列表选择档案；教材支持多选并指定主教材（必须属于已选教材），新游戏默认仅选旧外研社；出题、地图词池、图鉴与掌握数统计按当前玩家已选教材生成，主教材优先，其余按已选顺序并去重，各玩家选择与进度互相隔离。
+  - 存档内部版本为 **v4**（`SAVE_VERSION = 4`）；旧 v1–v3 自动迁移，v3→v4 默认旧外研社单教材选择。保留旧词 ID 与既有存档键兼容性，除非任务明确要求迁移。
+  - 发音使用 `public/audio/words/` 的本地音频，仅覆盖旧外研社 677 个词条，不依赖外部语音服务；新增 8 套无本地音频、无英文释义、无例句，仅部分词条带音标。缺失内容不伪造：无音频时不显示发音入口，题目池完全无音频时听音题降级为看中文填空；无英文释义时不显示 `English clue`；缺少例句时语境题降级为中文释义填空。
+  - 新增教材词表整理自 `fangbb-coder/CN-Primary-School-Word-Bank`（MIT）；教材内容权利归各出版方。游戏内教材封面为自制 CSS/SVG 几何图案，不复用出版社封面。
   - 野生宝可梦只能收服，不能对战；训练家、火箭队和道馆战不能收服或逃跑。
 
 ### 目录导航
 
 - `src/main.ts`：Phaser 启动、场景切换、自动存档定时器。
 - `src/game/core/`：游戏状态与存档、答题引擎、战斗引擎、输入动作、进度、音效等纯逻辑。
-- `src/game/data/`：课程词库、地图/NPC/词池、宝可梦与招式、章节、音频映射等数据。
+- `src/game/data/`：9 套教材词库（旧外研社 `vocabulary.ts`、新增 8 套 `textbook-banks.ts`、统一查询与选择 `textbooks.ts`）、地图/NPC/词池、宝可梦与招式、章节、音频映射等数据。
 - `src/game/scenes/`：预加载、标题、世界探索、战斗场景及战斗特效。
 - `src/game/ui/ui-manager.ts` 与 `src/styles.css`：HTML 覆盖层 UI 与样式。
 - `scripts/generate-pronunciations.mjs`：校验词条与本地音频并生成 `src/game/data/pronunciations.ts`。
 - `test/smoke.mjs`：Playwright 端到端冒烟测试。
-- `docs/`：设计文档、教材 PDF 与截图；`README.md`、`TASK.md` 记录玩法、运行方式与交接进展。
+- `docs/`：设计文档、旧外研社教材 PDF 与截图；`README.md`、`TASK.md` 记录玩法、运行方式与交接进展。
 
 ## 5. 常用命令与验证
 
@@ -101,7 +102,7 @@ npm run dev                      # 开发服务器，默认 http://localhost:517
 npm run build                    # tsc -b && vite build，产物在 dist/
 npm run preview                  # 本地预览生产构建
 npm run test:e2e                 # 先启动开发服务器再运行
-npm run generate:pronunciations  # 词库或音频变更后重新生成发音清单
+npm run generate:pronunciations  # 校验旧外研社词条与本地音频并重建发音清单
 ```
 
 - `npm run test:e2e` 默认访问 `http://127.0.0.1:5173`，需要先启动开发服务器。
@@ -111,7 +112,7 @@ npm run generate:pronunciations  # 词库或音频变更后重新生成发音清
 $env:BASE_URL='http://127.0.0.1:5190'; npm run test:e2e
 ```
 
-- `src/game/data/pronunciations.ts` 是生成文件，不要手工修改；增删词条或音频后运行 `npm run generate:pronunciations` 并确认数量与映射一致。
+- `src/game/data/pronunciations.ts` 是生成文件，不要手工修改；增删旧外研社词条或本地音频后运行 `npm run generate:pronunciations` 并确认数量与映射一致（新增 8 套教材无本地音频）。
 - 冒烟测试会检查课程数据、地图词池、答题流程、收服、存档继续、音乐初始化等关键路径；修改玩法或 UI 后应在可用环境运行，并关注控制台和页面错误。
 
 ### 完成定义

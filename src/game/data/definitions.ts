@@ -680,7 +680,7 @@ export const WORD_DEFINITIONS: Record<string, string> = {
 };
 
 export function englishDefinitionFor(id: string): string {
-  return WORD_DEFINITIONS[id] ?? 'An English word from the textbook.';
+  return WORD_DEFINITIONS[id] ?? '';
 }
 
 

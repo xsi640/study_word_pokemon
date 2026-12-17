@@ -23,9 +23,10 @@ const answerCurrent = async () => {
   const fillHint = (await page.locator('.question-fill-hint').textContent()) ?? '';
   if (!fillHint.includes('填空')) throw new Error('Fill-in-the-blank hint is missing');
   const hint = (await page.locator('.question-hint').textContent()) ?? '';
-  const hintEn = (await page.locator('.question-hint-en').textContent()) ?? '';
-  if (!hint.includes('提示') || !hintEn.includes('English clue:')) {
-    throw new Error('Question hints must include both Chinese guidance and an English clue');
+  const hintEnCount = await page.locator('.question-hint-en').count();
+  const hintEn = hintEnCount > 0 ? (await page.locator('.question-hint-en').textContent()) ?? '' : '';
+  if (!hint.includes('提示') || (hintEnCount > 0 && !hintEn.includes('English clue:'))) {
+    throw new Error('Question hints must include Chinese guidance and a valid English clue when available');
   }
   if ((await page.locator('.answer-button, .question-options').count()) !== 0) {
     throw new Error('Choice buttons should not exist in question UI');
@@ -45,13 +46,16 @@ const answerWrongCurrent = async () => {
   await page.locator('#question-continue').click();
   await wait(320);
 };
-const startNewPlayer = async (targetPage, name, character) => {
+const startNewPlayer = async (targetPage, name, character, configureTextbooks) => {
   await targetPage.click('#title-new');
   await targetPage.waitForSelector('#player-name-input', { timeout: 6000 });
   await targetPage.locator('#player-name-input').fill(name);
   await targetPage.click('#confirm-player-name');
   await targetPage.waitForSelector(`[data-character="${character}"]`, { timeout: 6000 });
   await targetPage.click(`[data-character="${character}"]`);
+  await targetPage.waitForSelector('#confirm-textbooks', { timeout: 6000 });
+  if (configureTextbooks) await configureTextbooks(targetPage);
+  await targetPage.click('#confirm-textbooks');
 };
 const continuePlayer = async (targetPage, name) => {
   await targetPage.waitForSelector('#title-continue', { timeout: 12000 });
@@ -285,6 +289,7 @@ if (
 const curriculum = await page.evaluate(async () => {
   const vocab = await import('/src/game/data/vocabulary.ts');
   const chapters = await import('/src/game/data/chapters.ts');
+  const textbooks = await import('/src/game/data/textbooks.ts');
   const engine = await import('/src/game/core/quiz-engine.ts');
   const definitions = await import('/src/game/data/definitions.ts');
   const species = await import('/src/game/data/species.ts');
@@ -313,6 +318,107 @@ const curriculum = await page.evaluate(async () => {
       speakText: question.speakText
     };
   });
+  const legacyTextbook = textbooks.TEXTBOOKS.find((textbook) => textbook.id === textbooks.LEGACY_TEXTBOOK_ID);
+  const pepTextbook = textbooks.TEXTBOOKS.find((textbook) => textbook.id === 'pep-wuxin');
+  const bankTextbooks = textbooks.TEXTBOOKS.filter((textbook) => textbook.source === 'bank');
+  const english58Textbooks = textbooks.TEXTBOOKS.filter((textbook) => textbook.source === 'english58');
+  const bankWordCount = bankTextbooks
+    .reduce((sum, textbook) => sum + textbook.wordCount, 0);
+  const english58BookCount = english58Textbooks
+    .reduce((sum, textbook) => sum + textbook.books.length, 0);
+  const english58UnitCount = english58Textbooks
+    .reduce((sum, textbook) => sum + textbook.books.reduce((bookSum, book) => bookSum + book.groups.length, 0), 0);
+  const english58WordIds = [...new Set(english58Textbooks.flatMap((textbook) =>
+    textbook.books.flatMap((book) => book.wordIds)
+  ))];
+  const english58ResolvedCount = english58WordIds.filter((id) => Boolean(textbooks.getWordById(id))).length;
+  const english58HasAudio = english58WordIds.some((id) => textbooks.hasPronunciation(id));
+  const textbooksConsistent = textbooks.TEXTBOOKS.every((textbook) =>
+    textbook.wordCount === textbook.books.reduce((sum, book) => sum + book.wordIds.length, 0) &&
+    textbook.books.every((book) => book.wordIds.length > 0 && book.groups.length > 0)
+  );
+  const pepWordIds = new Set((pepTextbook?.books ?? []).flatMap((book) => book.wordIds));
+  const newOnlySelection = { selectedTextbookIds: ['pep-wuxin'], mainTextbookId: 'pep-wuxin' };
+  const newOnlySource = chapters.wordSourceForMap('route1', newOnlySelection);
+  const mixedSelection = {
+    selectedTextbookIds: ['legacy-waiyanshe', 'pep-wuxin'],
+    mainTextbookId: 'pep-wuxin'
+  };
+  const mixedSelectedWords = textbooks.getSelectedWordIds(mixedSelection);
+  const newOnlyListenQuestion = engine.makeQuestion(
+    newOnlySource.wordIds.filter((id) => !textbooks.hasPronunciation(id)),
+    'listen'
+  );
+  const newOnlyMeaningQuestion = engine.makeQuestion(newOnlySource.wordIds, 'meaning');
+  const english58Selection = { selectedTextbookIds: ['e58-rjxx2024'], mainTextbookId: 'e58-rjxx2024' };
+  const e58Textbook = english58Textbooks.find((textbook) => textbook.id === 'e58-rjxx2024');
+  const e58WordIds = new Set((e58Textbook?.books ?? []).flatMap((book) => book.wordIds));
+  const e58RouteSource = chapters.wordSourceForMap('route1', english58Selection);
+  const e58ListenQuestion = engine.makeQuestion(e58RouteSource.wordIds, 'listen');
+  const e58MeaningQuestion = engine.makeQuestion(e58RouteSource.wordIds, 'meaning');
+  const e58MissingBookFallbacks = [
+    { textbookId: 'e58-rjcz2024', mapId: 'world-indigo' },
+    { textbookId: 'e58-rj2019', mapId: 'world-champion' }
+  ].map(({ textbookId, mapId }) => {
+    const selection = { selectedTextbookIds: [textbookId], mainTextbookId: textbookId };
+    const source = chapters.wordSourceForMap(mapId, selection);
+    const textbook = english58Textbooks.find((entry) => entry.id === textbookId);
+    const allowedIds = new Set((textbook?.books ?? []).flatMap((book) => book.wordIds));
+    return {
+      textbookId,
+      mapId,
+      wordCount: source.wordIds.length,
+      allFromTextbook: source.wordIds.length > 0 && source.wordIds.every((id) => allowedIds.has(id))
+    };
+  });
+  const newTextbookSelectionChecks = {
+    count: textbooks.TEXTBOOKS.length,
+    legacyWordCount: legacyTextbook?.wordCount ?? 0,
+    bankCount: bankTextbooks.length,
+    bankWordCount,
+    english58Count: english58Textbooks.length,
+    english58BookCount,
+    english58UnitCount,
+    english58UniqueCount: textbooks.ENGLISH58_UNIQUE_WORD_COUNT,
+    english58ManifestRows: textbooks.ENGLISH58_MANIFEST_ROW_COUNT,
+    english58WordIdCount: english58WordIds.length,
+    english58ResolvedCount,
+    english58HasAudio,
+    english58ChooserCount: textbooks.TEXTBOOK_CHOOSER_LIST.length,
+    chooserLegacyCount: textbooks.TEXTBOOK_CHOOSER_LIST.filter((textbook) => textbook.id === textbooks.LEGACY_TEXTBOOK_ID).length,
+    chooserBankCount: textbooks.TEXTBOOK_CHOOSER_LIST.filter((textbook) => textbook.source === 'bank').length,
+    defaultSelection: textbooks.DEFAULT_TEXTBOOK_SELECTION,
+    defaultChooserSelection: textbooks.DEFAULT_CHOOSER_SELECTION,
+    consistent: textbooksConsistent,
+    legacySampleWord: textbooks.getWordById('use')?.word ?? '',
+    newSampleWord: textbooks.getWordById(newOnlySource.wordIds[0])?.word ?? '',
+    order: textbooks.getSelectedTextbookIds(mixedSelection),
+    mixedCount: mixedSelectedWords.length,
+    mixedFirstWord: mixedSelectedWords[0] ?? '',
+    expectedMixedFirstWord: pepTextbook?.books[0]?.wordIds[0] ?? '',
+    mixedStartsWithPep: (mixedSelectedWords[0] ?? '').startsWith('tb-pep-wuxin-'),
+    newOnly: {
+      wordCount: newOnlySource.wordIds.length,
+      allFromPep: newOnlySource.wordIds.length > 0 && newOnlySource.wordIds.every((id) => pepWordIds.has(id)),
+      bookLabel: newOnlySource.bookLabel,
+      moduleLabel: newOnlySource.moduleLabel,
+      unitTitles: newOnlySource.unitTitles
+    },
+    listenFallbackKind: newOnlyListenQuestion.kind,
+    meaningHintEn: newOnlyMeaningQuestion.hintEn ?? null,
+    e58Route: {
+      wordCount: e58RouteSource.wordIds.length,
+      allFromTextbook: e58RouteSource.wordIds.length > 0 && e58RouteSource.wordIds.every((id) => e58WordIds.has(id)),
+      listenFallbackKind: e58ListenQuestion.kind,
+      meaningHintEn: e58MeaningQuestion.hintEn ?? null
+    },
+    e58MissingBookFallbacks,
+    validation: [
+      textbooks.validateTextbookSelection({ selectedTextbookIds: [], mainTextbookId: '' }),
+      textbooks.validateTextbookSelection({ selectedTextbookIds: ['unknown-textbook'], mainTextbookId: 'unknown-textbook' }),
+      textbooks.validateTextbookSelection({ selectedTextbookIds: ['pep-wuxin'], mainTextbookId: 'legacy-waiyanshe' })
+    ]
+  };
   const expectedPools = {
     'pallet-cavern': vocab.idsForModules(3, '上', [1]),
     route1: vocab.idsForModules(3, '上', [1]),
@@ -993,7 +1099,8 @@ const curriculum = await page.evaluate(async () => {
     immuneDamageZero,
     quizHints,
     spellingCoverage,
-    spellingMaskCount: spellingMasks.length
+    spellingMaskCount: spellingMasks.length,
+    newTextbookSelectionChecks
   };
 });
 if (curriculum.wordCount !== 677) throw new Error(`Expected 677 words, got ${curriculum.wordCount}`);
@@ -1089,6 +1196,70 @@ if (curriculum.noExampleQuestion.answer !== 'naughty' || !curriculum.noExampleQu
 if (curriculum.audioQuestions.some((question) => question.speakText !== question.word || question.answer !== question.word)) {
   throw new Error(`Every quiz kind must expose the word pronunciation: ${JSON.stringify(curriculum.audioQuestions)}`);
 }
+const textbookChecks = curriculum.newTextbookSelectionChecks;
+if (
+  textbookChecks.count !== 20 ||
+  textbookChecks.legacyWordCount !== 677 ||
+  textbookChecks.bankCount !== 8 ||
+  textbookChecks.bankWordCount !== 8190 ||
+  textbookChecks.english58Count !== 11 ||
+  textbookChecks.english58BookCount !== 68 ||
+  textbookChecks.english58UnitCount !== 404 ||
+  textbookChecks.english58UniqueCount !== 5623 ||
+  textbookChecks.english58ManifestRows !== 14491 ||
+  textbookChecks.english58WordIdCount !== 5623 ||
+  textbookChecks.english58ResolvedCount !== 5623 ||
+  textbookChecks.english58HasAudio ||
+  textbookChecks.english58ChooserCount !== 12 ||
+  textbookChecks.chooserLegacyCount !== 1 ||
+  textbookChecks.chooserBankCount !== 0 ||
+  JSON.stringify(textbookChecks.defaultSelection) !== JSON.stringify({
+    selectedTextbookIds: ['legacy-waiyanshe'],
+    mainTextbookId: 'legacy-waiyanshe'
+  }) ||
+  JSON.stringify(textbookChecks.defaultChooserSelection) !== JSON.stringify({
+    selectedTextbookIds: ['e58-rjxx2024'],
+    mainTextbookId: 'e58-rjxx2024'
+  }) ||
+  !textbookChecks.consistent ||
+  textbookChecks.legacySampleWord !== 'use' ||
+  !textbookChecks.newSampleWord
+) {
+  throw new Error(`Textbook catalog counts or lookups are wrong: ${JSON.stringify(textbookChecks)}`);
+}
+if (
+  textbookChecks.newOnly.wordCount === 0 ||
+  !textbookChecks.newOnly.allFromPep ||
+  !textbookChecks.newOnly.bookLabel.includes('人教版') ||
+  !textbookChecks.newOnly.moduleLabel.includes('人教版 · Unit 1') ||
+  textbookChecks.newOnly.moduleLabel.includes('Module') ||
+  textbookChecks.newOnly.unitTitles.length !== 1 ||
+  textbookChecks.newOnly.unitTitles[0][0] !== 'Unit 1' ||
+  textbookChecks.newOnly.unitTitles[0][1] !== ''
+) {
+  throw new Error(`New textbook maps must use their real Units and word bank: ${JSON.stringify(textbookChecks.newOnly)}`);
+}
+if (textbookChecks.listenFallbackKind !== 'meaning' || textbookChecks.meaningHintEn !== null) {
+  throw new Error(`New textbook words must degrade listen and definition hints: ${JSON.stringify(textbookChecks)}`);
+}
+if (
+  textbookChecks.e58Route.wordCount === 0 ||
+  !textbookChecks.e58Route.allFromTextbook ||
+  textbookChecks.e58Route.listenFallbackKind !== 'meaning' ||
+  textbookChecks.e58Route.meaningHintEn !== null ||
+  textbookChecks.e58MissingBookFallbacks.some((entry) => entry.wordCount === 0 || !entry.allFromTextbook)
+) {
+  throw new Error(`English58 route pools must resolve and degrade without local audio: ${JSON.stringify({ e58Route: textbookChecks.e58Route, fallbacks: textbookChecks.e58MissingBookFallbacks })}`);
+}
+if (
+  JSON.stringify(textbookChecks.order) !== JSON.stringify(['pep-wuxin', 'legacy-waiyanshe']) ||
+  textbookChecks.mixedCount !== 980 + 677 ||
+  textbookChecks.mixedFirstWord !== textbookChecks.expectedMixedFirstWord ||
+  !textbookChecks.mixedStartsWithPep ||
+  textbookChecks.validation.some((message) => !message)
+) {
+  throw new Error(`Textbook multi-select ordering or validation is wrong: ${JSON.stringify(textbookChecks)}`);
+}
 
 await page.click('#title-new');
 await wait(450);
@@ -1098,6 +1269,11 @@ await page.click('#confirm-player-name');
 await wait(450);
 if ((await page.locator('.hero-card').count()) !== 4) throw new Error('Character chooser missing');
 await page.click('[data-character="red"]');
+await page.waitForSelector('#confirm-textbooks', { timeout: 6000 });
+if ((await page.locator('.textbook-card').count()) !== 12) {
+  throw new Error('Textbook chooser must list all 12 chooser textbooks');
+}
+await page.click('#confirm-textbooks');
 await wait(1100);
 if ((await page.locator('#hud .hud-map').textContent()) !== '真新镇') {
   throw new Error('World screen did not start in 真新镇');
@@ -1351,13 +1527,35 @@ if ((await page.locator('.answer-button, .question-options').count()) !== 0) {
 
 const normalization = await page.evaluate(async () => {
   const engine = await import('/src/game/core/quiz-engine.ts');
-  return [
-    engine.answersMatch('  FAST-FOOD ', 'fast food'),
-    engine.answersMatch('a  knife  and fork', 'a knife and fork'),
-    engine.answersMatch('use', 'used')
-  ];
+  return {
+    fastFood: engine.answersMatch('  FAST-FOOD ', 'fast food'),
+    spacing: engine.answersMatch('a  knife  and fork', 'a knife and fork'),
+    contractionSame: engine.answersMatch('I’m', 'I am'),
+    contractionExpected: engine.answersMatch("can't", 'cannot'),
+    parenthesizedEquals: engine.answersMatch('TV', 'TV (=television)'),
+    pluralParenthetical: engine.answersMatch('children', 'child (pl. children)'),
+    spellingVariant: engine.answersMatch('colour', 'colour (AmE color)'),
+    irregularVerb: engine.answersMatch('brought', 'bring (brought)'),
+    slashArticle: engine.answersMatch('an', 'a/an'),
+    slashSynonym: engine.answersMatch('hi', 'hello/hi'),
+    optionalPrefix: engine.answersMatch('full of', '(be) full of'),
+    morphologyDistinct: engine.answersMatch('use', 'used')
+  };
 });
-if (!normalization[0] || !normalization[1] || normalization[2]) {
+if (
+  !normalization.fastFood ||
+  !normalization.spacing ||
+  !normalization.contractionSame ||
+  !normalization.contractionExpected ||
+  !normalization.parenthesizedEquals ||
+  !normalization.pluralParenthetical ||
+  !normalization.spellingVariant ||
+  !normalization.irregularVerb ||
+  !normalization.slashArticle ||
+  !normalization.slashSynonym ||
+  !normalization.optionalPrefix ||
+  normalization.morphologyDistinct
+) {
   throw new Error(`Answer normalization is wrong: ${JSON.stringify(normalization)}`);
 }
 
@@ -1521,11 +1719,11 @@ if (
   JSON.stringify(battleWordSource.livePool) !== JSON.stringify(battleWordSource.storedPool) ||
   !battleWordSource.liveBook.includes('三年级上册') ||
   battleWordSource.liveBook !== battleWordSource.storedBook ||
-  !battleWordSource.liveModules.includes('Module 1') ||
+  !battleWordSource.liveModules.includes('Unit 1') ||
   battleWordSource.liveModules !== battleWordSource.storedModules ||
   JSON.stringify(battleWordSource.liveUnits) !== JSON.stringify(battleWordSource.storedUnits) ||
   !battleWordSource.sourceText.includes('三年级上册') ||
-  !battleWordSource.sourceText.includes('Module 1')
+  !battleWordSource.sourceText.includes('Unit 1')
 ) {
   throw new Error(`Battle word source must be stage-scoped and persist in the snapshot: ${JSON.stringify(battleWordSource)}`);
 }
@@ -1625,7 +1823,7 @@ for (let i = 0; i < 6; i += 1) {
   await answerCurrent();
   await wait(260);
 }
-const expectedCatchKinds = ['kind-meaning', 'kind-listen', 'kind-spelling', 'kind-meaning', 'kind-listen', 'kind-spelling'];
+const expectedCatchKinds = ['kind-meaning', 'kind-meaning', 'kind-spelling', 'kind-meaning', 'kind-meaning', 'kind-spelling'];
 if (
   catchKinds.length !== expectedCatchKinds.length ||
   !expectedCatchKinds.every((kind, index) => catchKinds[index]?.includes(kind))
@@ -2340,6 +2538,8 @@ const migration = await savePage.evaluate(async () => {
     visitedMaps: state.visitedMaps,
     currentMap: state.currentMap,
     lastCenter: state.lastCenter,
+    selectedTextbookIds: state.selectedTextbookIds,
+    mainTextbookId: state.mainTextbookId,
     source: saveLoadInfo.source,
     reason: saveLoadInfo.reason,
     players: listPlayers().map((player) => ({
@@ -2351,8 +2551,14 @@ const migration = await savePage.evaluate(async () => {
     legacyPreserved: Boolean(legacyRaw) && JSON.parse(legacyRaw ?? '{}').playerName === '迁移训练家'
   };
 });
-if (migration.version !== 3 || migration.playerName !== '迁移训练家' || migration.source !== 'primary') {
+if (migration.version !== 4 || migration.playerName !== '迁移训练家' || migration.source !== 'primary') {
   throw new Error(`v2 save did not migrate on the primary slot: ${JSON.stringify(migration)}`);
+}
+if (
+  JSON.stringify(migration.selectedTextbookIds) !== JSON.stringify(['legacy-waiyanshe']) ||
+  migration.mainTextbookId !== 'legacy-waiyanshe'
+) {
+  throw new Error(`Migrated save must default to the legacy textbook: ${JSON.stringify(migration)}`);
 }
 if (migration.xp !== 0 || !Number.isFinite(migration.xpToNext) || migration.xpToNext <= 0) {
   throw new Error(`Migrated Pokemon is missing XP defaults: ${JSON.stringify(migration)}`);
@@ -2418,18 +2624,24 @@ await wait(1400);
 const backupRecovery = await savePageRecovered.evaluate(async () => {
   const { saveLoadInfo, hasSave } = await import('/src/game/core/game-state.ts');
   return {
+    version: window.__wordPokemon.state.version,
     playerName: window.__wordPokemon.state.playerName,
     settings: window.__wordPokemon.state.settings,
+    selectedTextbookIds: window.__wordPokemon.state.selectedTextbookIds,
+    mainTextbookId: window.__wordPokemon.state.mainTextbookId,
     source: saveLoadInfo.source,
     recovered: saveLoadInfo.recovered,
     hasSave: hasSave()
   };
 });
 if (
+  backupRecovery.version !== 4 ||
   backupRecovery.playerName !== '备份训练家' ||
   backupRecovery.source !== 'backup' ||
   !backupRecovery.recovered ||
   !backupRecovery.hasSave ||
+  JSON.stringify(backupRecovery.selectedTextbookIds) !== JSON.stringify(['legacy-waiyanshe']) ||
+  backupRecovery.mainTextbookId !== 'legacy-waiyanshe' ||
   backupRecovery.settings.sfxEnabled !== true ||
   Math.abs(backupRecovery.settings.sfxVolume - 0.55) > 0.001
 ) {
@@ -2442,7 +2654,7 @@ await challengeContext.addInitScript((save) => {
   localStorage.clear();
   localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
 }, {
-  version: 3,
+  version: 4,
   started: true,
   playerName: '挑战测试',
   playerCharacter: 'red',
@@ -2531,7 +2743,7 @@ await mapTravelContext.addInitScript((save) => {
   localStorage.clear();
   localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
 }, {
-  version: 3,
+  version: 4,
   started: true,
   playerName: '地图测试',
   playerCharacter: 'red',
@@ -2712,7 +2924,7 @@ await worldTravelContext.addInitScript((save) => {
   localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
   sessionStorage.setItem('__smoke_seeded', '1');
 }, {
-  version: 3,
+  version: 4,
   started: true,
   playerName: '星界测试',
   playerCharacter: 'red',
@@ -2954,7 +3166,7 @@ const openCenterTraining = async (targetPage) => {
 };
 
 const centerTrainingSave = {
-  version: 3,
+  version: 4,
   started: true,
   playerName: '特训测试',
   playerCharacter: 'red',
@@ -3156,7 +3368,7 @@ if (
   !upgradedTraining.resultText.includes('21 金币') ||
   upgradedTraining.hudCoins !== 179 ||
   upgradedTraining.trainingCoins !== 179 ||
-  upgradedTraining.savedVersion !== 3 ||
+  upgradedTraining.savedVersion !== 4 ||
   upgradedTraining.savedCoins !== 179 ||
   upgradedTraining.savedPokemon?.level !== 2 ||
   upgradedTraining.savedPokemon?.xp !== 0 ||
@@ -3240,7 +3452,7 @@ await centerEdgeContext.addInitScript((save) => {
   localStorage.clear();
   localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
 }, {
-  version: 3,
+  version: 4,
   started: true,
   playerName: '特训限制测试',
   playerCharacter: 'misty',
@@ -3363,7 +3575,7 @@ await caveDungeonContext.addInitScript((save) => {
   localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
   sessionStorage.setItem('__cave_dungeon_seeded', '1');
 }, {
-  version: 3,
+  version: 4,
   started: true,
   playerName: '副本测试',
   playerCharacter: 'red',
@@ -3845,6 +4057,8 @@ await multiPage.locator('#player-name-input').fill('  小明  ');
 await multiPage.click('#confirm-player-name');
 await multiPage.waitForSelector('[data-character="red"]', { timeout: 6000 });
 await multiPage.click('[data-character="red"]');
+await multiPage.waitForSelector('#confirm-textbooks', { timeout: 6000 });
+await multiPage.click('#confirm-textbooks');
 await waitMultiWorld('真新镇');
 const firstPlayer = await multiPage.evaluate(async () => {
   const { listPlayers } = await import('/src/game/core/game-state.ts');
@@ -3852,6 +4066,8 @@ const firstPlayer = await multiPage.evaluate(async () => {
   return {
     name: state.playerName,
     character: state.playerCharacter,
+    selectedTextbookIds: [...state.selectedTextbookIds],
+    mainTextbookId: state.mainTextbookId,
     coins: state.coins,
     pokeballs: state.inventory.pokeballs,
     partyCount: state.party.length,
@@ -3861,6 +4077,8 @@ const firstPlayer = await multiPage.evaluate(async () => {
 if (
   firstPlayer.name !== '小明' ||
   firstPlayer.character !== 'red' ||
+  JSON.stringify(firstPlayer.selectedTextbookIds) !== JSON.stringify(['e58-rjxx2024']) ||
+  firstPlayer.mainTextbookId !== 'e58-rjxx2024' ||
   firstPlayer.coins !== 120 ||
   firstPlayer.pokeballs !== 8 ||
   firstPlayer.partyCount !== 0 ||
@@ -3885,7 +4103,13 @@ await multiPage.evaluate(async () => {
   state.playerX = 12;
   state.playerY = 13;
   state.flags = { ...state.flags, 'multi-player-flag': true };
-  state.wordProgress = { use: { seen: 3, correct: 3, wrong: 0, mastery: 3, lastSeen: 12345 } };
+  const { getSelectedWordIds } = await import('/src/game/data/textbooks.ts');
+  const learnedWordId = getSelectedWordIds({
+    selectedTextbookIds: state.selectedTextbookIds,
+    mainTextbookId: state.mainTextbookId
+  })[0];
+  if (!learnedWordId) throw new Error('Selected textbook must expose at least one word for the multi-player fixture');
+  state.wordProgress = { [learnedWordId]: { seen: 3, correct: 3, wrong: 0, mastery: 3, lastSeen: 12345 } };
   state.settings.reducedEffects = true;
   state.settings.musicEnabled = false;
   state.settings.musicVolume = 0.15;
@@ -3896,7 +4120,31 @@ await multiPage.evaluate(async () => {
 
 await multiPage.reload({ waitUntil: 'domcontentloaded' });
 await multiPage.waitForSelector('#title-continue', { timeout: 8000 });
-await startNewPlayer(multiPage, '小红', 'misty');
+await startNewPlayer(multiPage, '小红', 'misty', async (targetPage) => {
+  const cardCount = await targetPage.locator('.textbook-card').count();
+  const initialSummary = (await targetPage.locator('#textbook-selection-summary').textContent()) ?? '';
+  if (cardCount !== 12 || !initialSummary.includes('人教版PEP') || !initialSummary.includes('1 套')) {
+    throw new Error(`Textbook chooser must list all twelve textbooks with the English58 default selected: ${JSON.stringify({ cardCount, initialSummary })}`);
+  }
+  await targetPage.click('[data-textbook-toggle="e58-rjxx2024"]');
+  const emptySummary = (await targetPage.locator('#textbook-selection-summary').textContent()) ?? '';
+  if (!emptySummary.includes('尚未选择教材')) {
+    throw new Error(`Deselecting every textbook must clear the selection summary: ${JSON.stringify(emptySummary)}`);
+  }
+  await targetPage.click('#confirm-textbooks');
+  await targetPage.waitForSelector('#textbook-selection-error:not([hidden])', { timeout: 4000 });
+  const emptyError = (await targetPage.locator('#textbook-selection-error').textContent()) ?? '';
+  if (!emptyError.includes('请至少选择一本教材')) {
+    throw new Error(`Empty textbook selection must be rejected in the UI: ${JSON.stringify(emptyError)}`);
+  }
+  await targetPage.click('[data-textbook-toggle="e58-rjxx2024"]');
+  await targetPage.click('[data-textbook-toggle="legacy-waiyanshe"]');
+  await targetPage.click('[data-main-textbook="e58-rjxx2024"]');
+  const selectedSummary = (await targetPage.locator('#textbook-selection-summary').textContent()) ?? '';
+  if (!selectedSummary.includes('2 套') || !selectedSummary.includes('主教材：人教版PEP')) {
+    throw new Error(`Multi-textbook selection must show the chosen main textbook: ${JSON.stringify(selectedSummary)}`);
+  }
+});
 await waitMultiWorld('真新镇');
 const secondPlayer = await multiPage.evaluate(async () => {
   const { listPlayers } = await import('/src/game/core/game-state.ts');
@@ -3904,6 +4152,8 @@ const secondPlayer = await multiPage.evaluate(async () => {
   return {
     name: state.playerName,
     character: state.playerCharacter,
+    selectedTextbookIds: [...state.selectedTextbookIds],
+    mainTextbookId: state.mainTextbookId,
     coins: state.coins,
     pokeballs: state.inventory.pokeballs,
     potions: state.inventory.potions,
@@ -3923,6 +4173,8 @@ const secondPlayer = await multiPage.evaluate(async () => {
 if (
   secondPlayer.name !== '小红' ||
   secondPlayer.character !== 'misty' ||
+  JSON.stringify(secondPlayer.selectedTextbookIds) !== JSON.stringify(['e58-rjxx2024', 'legacy-waiyanshe']) ||
+  secondPlayer.mainTextbookId !== 'e58-rjxx2024' ||
   secondPlayer.coins !== 120 ||
   secondPlayer.pokeballs !== 8 ||
   secondPlayer.potions !== 3 ||
@@ -3949,6 +4201,94 @@ if (
 ) {
   throw new Error(`Second player must start clean without leaking the first player's progress: ${JSON.stringify(secondPlayer)}`);
 }
+
+const noAudioFixture = await multiPage.evaluate(async () => {
+  const { makeQuestion } = await import('/src/game/core/quiz-engine.ts');
+  const { getTextbookById, hasPronunciation } = await import('/src/game/data/textbooks.ts');
+  const textbook = getTextbookById('e58-rjxx2024');
+  const wordId = textbook?.books[0]?.groups[0]?.wordIds[0] ?? '';
+  const question = makeQuestion([wordId], 'listen');
+  window.__noAudioResult = null;
+  window.__wordPokemon.ui
+    .askQuestion(question, { mode: 'dialogue', label: '无音频测试' })
+    .then((value) => {
+      window.__noAudioResult = value;
+    });
+  return {
+    wordId,
+    kind: question.kind,
+    answer: question.answer,
+    hasAudio: hasPronunciation(wordId),
+    hasHintEn: Boolean(question.hintEn)
+  };
+});
+if (
+  !noAudioFixture.wordId ||
+  noAudioFixture.kind !== 'meaning' ||
+  noAudioFixture.hasAudio ||
+  noAudioFixture.hasHintEn
+) {
+  throw new Error(`New-textbook questions without local audio must degrade without English hints: ${JSON.stringify(noAudioFixture)}`);
+}
+await multiPage.waitForSelector('#question-input', { timeout: 5000 });
+const noAudioQuestionUi = await multiPage.evaluate(() => ({
+  panelClass: document.querySelector('.question-panel')?.className ?? '',
+  hintEnCount: document.querySelectorAll('.question-hint-en').length,
+  speakerCount: document.querySelectorAll('#question-speaker').length
+}));
+if (
+  !noAudioQuestionUi.panelClass.includes('kind-meaning') ||
+  noAudioQuestionUi.hintEnCount !== 0 ||
+  noAudioQuestionUi.speakerCount !== 0
+) {
+  throw new Error(`No-audio question UI must hide the speaker and English clue: ${JSON.stringify(noAudioQuestionUi)}`);
+}
+await multiPage.locator('#question-input').fill('zzzz-not-the-answer');
+await multiPage.locator('#question-input').press('Enter');
+await multiPage.waitForSelector('.question-feedback.show', { timeout: 5000 });
+const noAudioFeedback = await multiPage.evaluate(() => ({
+  feedbackSpeakerCount: document.querySelectorAll('.feedback-speaker').length,
+  feedbackText: document.querySelector('#question-feedback')?.textContent ?? ''
+}));
+if (noAudioFeedback.feedbackSpeakerCount !== 0) {
+  throw new Error(`No-audio feedback must not show a playback button: ${JSON.stringify(noAudioFeedback)}`);
+}
+await multiPage.click('#question-continue');
+await multiPage.waitForFunction(() => window.__noAudioResult !== null, null, { timeout: 4000 });
+
+await multiPage.click('[data-menu="dex"]');
+await multiPage.waitForSelector('.comic-modal .dex-card', { timeout: 5000 });
+const noAudioDex = await multiPage.evaluate(() => {
+  const cards = [...document.querySelectorAll('.dex-card[data-has-audio="false"]')];
+  const firstCard = cards[0];
+  return {
+    noAudioCount: cards.length,
+    firstHasSpeak: firstCard ? Boolean(firstCard.querySelector('.dex-speak')) : null,
+    firstHasNoAudio: firstCard ? Boolean(firstCard.querySelector('.dex-no-audio')) : null,
+    sections: [...document.querySelectorAll('.dex-book')].map((section) => section.getAttribute('data-dex-textbook')),
+    summary: document.querySelector('.comic-modal .modal-subtitle')?.textContent?.trim() ?? ''
+  };
+});
+if (
+  noAudioDex.noAudioCount === 0 ||
+  noAudioDex.firstHasSpeak !== false ||
+  noAudioDex.firstHasNoAudio !== true ||
+  !noAudioDex.sections.includes('legacy-waiyanshe') ||
+  !noAudioDex.sections.includes('e58-rjxx2024') ||
+  !noAudioDex.summary.includes('2 套教材') ||
+  !noAudioDex.summary.includes('人教版PEP')
+) {
+  throw new Error(`Dex must list both selected textbooks and mark words without local audio: ${JSON.stringify(noAudioDex)}`);
+}
+await multiPage.locator('.dex-card[data-has-audio="false"]').first().click();
+await multiPage.waitForTimeout(350);
+const noAudioPlaybackToast = await multiPage.evaluate(() => [...document.querySelectorAll('#toast-layer .game-toast')]
+  .some((toast) => (toast.textContent ?? '').includes('发音播放失败')));
+if (noAudioPlaybackToast) {
+  throw new Error('Clicking a word without local audio must not show a playback failure toast');
+}
+await multiPage.keyboard.press('Escape');
+await multiPage.waitForFunction(() => !document.querySelector('.comic-modal'), null, { timeout: 4000 });
 
 await multiPage.reload({ waitUntil: 'domcontentloaded' });
 await multiPage.waitForSelector('#title-continue', { timeout: 8000 });
@@ -3982,15 +4322,24 @@ await multiPage.locator('.player-profile-card[data-player-name="小明"]').click
 await waitMultiWorld('1 号道路');
 const restoredXiaoming = await multiPage.evaluate(async (xiaomingId) => {
   const { getActiveSaveKey, playerSaveKey, PLAYERS_KEY } = await import('/src/game/core/save-system.ts');
+  const { getSelectedWordIds } = await import('/src/game/data/textbooks.ts');
   const activeKey = getActiveSaveKey();
   const saved = JSON.parse(localStorage.getItem(activeKey) ?? '{}');
   const { state, audio } = window.__wordPokemon;
+  const expectedWordId = getSelectedWordIds({
+    selectedTextbookIds: ['e58-rjxx2024'],
+    mainTextbookId: 'e58-rjxx2024'
+  })[0];
   const index = JSON.parse(localStorage.getItem(PLAYERS_KEY) ?? '{}');
   return {
     activeKey,
     savedName: saved.playerName,
     name: state.playerName,
     character: state.playerCharacter,
+    selectedTextbookIds: [...state.selectedTextbookIds],
+    mainTextbookId: state.mainTextbookId,
+    savedTextbookIds: saved.selectedTextbookIds ?? [],
+    savedMainTextbookId: saved.mainTextbookId,
     coins: state.coins,
     pokeballs: state.inventory.pokeballs,
     potions: state.inventory.potions,
@@ -3999,7 +4348,7 @@ const restoredXiaoming = await multiPage.evaluate(async (xiaomingId) => {
     currentMap: state.currentMap,
     visitedMaps: [...state.visitedMaps],
     flag: state.flags['multi-player-flag'] === true,
-    mastery: state.wordProgress.use?.mastery ?? 0,
+    mastery: expectedWordId ? state.wordProgress[expectedWordId]?.mastery ?? 0 : 0,
     settings: { ...state.settings },
     reducedDataset: document.documentElement.dataset.reducedEffects,
     audio: audio.getDebugState(),
@@ -4020,6 +4369,10 @@ if (
   restoredXiaoming.savedName !== '小明' ||
   restoredXiaoming.name !== '小明' ||
   restoredXiaoming.character !== 'red' ||
+  JSON.stringify(restoredXiaoming.selectedTextbookIds) !== JSON.stringify(['e58-rjxx2024']) ||
+  restoredXiaoming.mainTextbookId !== 'e58-rjxx2024' ||
+  JSON.stringify(restoredXiaoming.savedTextbookIds) !== JSON.stringify(['e58-rjxx2024']) ||
+  restoredXiaoming.savedMainTextbookId !== 'e58-rjxx2024' ||
   restoredXiaoming.coins !== 777 ||
   restoredXiaoming.pokeballs !== 11 ||
   restoredXiaoming.potions !== 6 ||
@@ -4066,6 +4419,8 @@ const restoredXiaohong = await multiPage.evaluate(async ({ xiaomingId, xiaohongI
     xiaohongKey: playerSaveKey(xiaohongId),
     name: state.playerName,
     character: state.playerCharacter,
+    selectedTextbookIds: [...state.selectedTextbookIds],
+    mainTextbookId: state.mainTextbookId,
     coins: state.coins,
     pokeballs: state.inventory.pokeballs,
     partyCount: state.party.length,
@@ -4078,6 +4433,8 @@ const restoredXiaohong = await multiPage.evaluate(async ({ xiaomingId, xiaohongI
     xiaomingCoins: xiaomingStored.coins,
     xiaomingParty: xiaomingStored.party?.map((pokemon) => pokemon.speciesId) ?? [],
     xiaomingFlag: xiaomingStored.flags?.['multi-player-flag'] === true,
+    xiaomingTextbookIds: xiaomingStored.selectedTextbookIds ?? [],
+    xiaomingMainTextbookId: xiaomingStored.mainTextbookId,
     activePlayerId: index.activeId
   };
 }, { xiaomingId: xiaomingProfile.id, xiaohongId: xiaohongProfile.id });
@@ -4085,6 +4442,8 @@ if (
   restoredXiaohong.activeKey !== restoredXiaohong.xiaohongKey ||
   restoredXiaohong.name !== '小红' ||
   restoredXiaohong.character !== 'misty' ||
+  JSON.stringify(restoredXiaohong.selectedTextbookIds) !== JSON.stringify(['e58-rjxx2024', 'legacy-waiyanshe']) ||
+  restoredXiaohong.mainTextbookId !== 'e58-rjxx2024' ||
   restoredXiaohong.coins !== 120 ||
   restoredXiaohong.pokeballs !== 8 ||
   restoredXiaohong.partyCount !== 0 ||
@@ -4104,6 +4463,8 @@ if (
   restoredXiaohong.xiaomingCoins !== 777 ||
   JSON.stringify(restoredXiaohong.xiaomingParty) !== JSON.stringify(['pikachu']) ||
   !restoredXiaohong.xiaomingFlag ||
+  JSON.stringify(restoredXiaohong.xiaomingTextbookIds) !== JSON.stringify(['e58-rjxx2024']) ||
+  restoredXiaohong.xiaomingMainTextbookId !== 'e58-rjxx2024' ||
   restoredXiaohong.activePlayerId !== xiaohongProfile.id
 ) {
   throw new Error(`Selecting the second player must restore clean progress without touching the first player: ${JSON.stringify(restoredXiaohong)}`);
@@ -4133,5 +4494,5 @@ if (!duplicateName.error.includes('已经被使用') || duplicateName.heroCards 
 await multiContext.close();
 
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery, isolated multi-player saves, Mt. Moon dungeon boss, rare encounters, Mewtwo altar catch and persistence');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, multi-textbook selection with main-textbook priority, no-audio question and dex degradation, textbook-isolated multi-player saves, save migration/backup recovery, Mt. Moon dungeon boss, rare encounters, Mewtwo altar catch and persistence');
 await browser.close();

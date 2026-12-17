@@ -2,19 +2,35 @@ import Phaser from 'phaser';
 import { SPECIES, STARTERS, TYPE_COLORS, TYPE_LABELS } from '../data/species';
 import { MAPS } from '../data/maps';
 import {
-  CURRICULUM_MODULES,
-  CURRICULUM_STAGES,
-  TOTAL_MODULE_COUNT,
-  TOTAL_WORD_COUNT,
-  WORDS,
-  WORD_MAP
+  CURRICULUM_STAGES
 } from '../data/vocabulary';
+import {
+  TEXTBOOK_CHOOSER_LIST,
+  DEFAULT_CHOOSER_SELECTION,
+  ENGLISH58_TEXTBOOK_COUNT,
+  ENGLISH58_BOOK_COUNT,
+  ENGLISH58_UNIT_COUNT,
+  ENGLISH58_UNIQUE_WORD_COUNT,
+  LEGACY_TEXTBOOK_ID,
+  coverTheme,
+  getSelectedTextbookIds,
+  getSelectedWordCount,
+  getTextbookById,
+  getWordById,
+  hasPronunciation,
+  normalizeTextbookSelection,
+  validateTextbookSelection,
+  type TextbookCoverTheme,
+  type TextbookDefinition,
+  type TextbookSelection
+} from '../data/textbooks';
 import { PRONUNCIATION_FILES } from '../data/pronunciations';
 import {
   PLAYER_NAME_MAX_LENGTH,
   normalizePlayerName,
   state,
   saveNow,
+  getLearnedCount,
   healParty,
   upgradePokemonAtCenter,
   validatePlayerName,
@@ -62,7 +78,7 @@ export interface WorldTravelDestination {
 
 export interface TitleOptions {
   players: PlayerProfileSummary[];
-  onNew: (name: string, character: PlayerCharacter) => string | null;
+  onNew: (name: string, character: PlayerCharacter, selection: TextbookSelection) => string | null;
   onContinue: (playerId: string) => string | null;
 }
 
@@ -154,9 +170,7 @@ const isAutoplayBlocked = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && 'name' in error && (error as { name?: string }).name === 'NotAllowedError';
 const pronunciationFileFor = (wordId: string | undefined, spokenText: string): string | undefined => {
   if (wordId && PRONUNCIATION_FILES[wordId]) return PRONUNCIATION_FILES[wordId];
-  const normalized = spokenText.toLowerCase();
-  const match = WORDS.find((entry) => speechTextFor(entry.word).toLowerCase() === normalized);
-  return match ? PRONUNCIATION_FILES[match.id] : undefined;
+  return undefined;
 };
 
 const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
@@ -167,6 +181,534 @@ const trainerImage = (sprite: string, className = 'trainer-img') =>
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+
+const KANTO_LAND_PATH = 'M 108 336 C 86 300 106 258 150 234 C 128 194 152 148 202 130 C 218 84 276 62 326 84 C 366 54 430 56 472 86 C 524 54 592 60 640 90 C 696 52 770 60 816 96 C 878 76 942 104 952 156 C 994 180 992 236 954 270 C 976 318 938 368 884 376 C 858 420 796 430 750 404 C 704 438 636 436 590 408 C 540 446 462 444 418 410 C 374 432 306 424 272 392 C 226 408 166 394 152 362 C 122 364 108 352 108 336 Z';
+const KANTO_ROAD_PATH = 'M 182 336 C 208 318 236 300 270 290 C 312 278 350 258 385 238 C 392 218 394 192 405 170 C 432 180 464 172 495 164 C 532 162 566 162 600 144 C 612 137 622 133 634 132 C 670 130 704 122 734 114 C 762 108 786 128 812 139 C 832 148 846 154 860 160';
+const KANTO_ASTRAL_ROUTE_PATH = 'M 300 356 C 352 424 438 462 560 462 C 736 462 884 404 976 306 C 1012 270 1036 222 1042 174';
+
+const KANTO_MAP_DEFS = `
+  <defs>
+    <linearGradient id="map-sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#58b8c5"/>
+      <stop offset="0.55" stop-color="#3b97ab"/>
+      <stop offset="1" stop-color="#286f87"/>
+    </linearGradient>
+    <linearGradient id="map-land" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#b9dc84"/>
+      <stop offset="0.58" stop-color="#9bc973"/>
+      <stop offset="1" stop-color="#82b365"/>
+    </linearGradient>
+    <linearGradient id="map-sand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8e8b1"/>
+      <stop offset="1" stop-color="#e8cb82"/>
+    </linearGradient>
+    <linearGradient id="map-river" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a2e5e8"/>
+      <stop offset="1" stop-color="#4faabf"/>
+    </linearGradient>
+    <linearGradient id="map-roof-red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ec735b"/>
+      <stop offset="1" stop-color="#be4139"/>
+    </linearGradient>
+    <linearGradient id="map-roof-blue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#67a8dc"/>
+      <stop offset="1" stop-color="#386fa8"/>
+    </linearGradient>
+    <linearGradient id="map-roof-gray" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9aa8ad"/>
+      <stop offset="1" stop-color="#64757e"/>
+    </linearGradient>
+    <linearGradient id="map-mountain" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#a8bbc2"/>
+      <stop offset="1" stop-color="#566c79"/>
+    </linearGradient>
+    <pattern id="map-dots" width="30" height="30" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="5" r="0.9" fill="#173a3d" opacity="0.2"/>
+      <circle cx="18" cy="12" r="0.7" fill="#fff2c9" opacity="0.28"/>
+      <path d="M8 22 l5 -2 M23 25 l4 -1" stroke="#153a3c" stroke-width="0.8" opacity="0.16" stroke-linecap="round"/>
+    </pattern>
+    <g id="map-wave">
+      <path d="M0 0 q10 -8 20 0 q10 8 20 0" fill="none" stroke="#b6ebea" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="map-pine">
+      <ellipse cx="0" cy="17" rx="19" ry="6" fill="#153c3a" opacity="0.28"/>
+      <rect x="-4.5" y="1" width="9" height="18" rx="2.5" fill="#8e5c3b" stroke="#203a35" stroke-width="2.5"/>
+      <path d="M0 -38 L17 -14 H8 L23 4 H10 L26 19 H-26 L-10 4 H-23 L-8 -14 H-17 Z" fill="#3f8f60" stroke="#203a35" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M0 -32 L7 -18 H-3 Z M-4 -6 L6 9 H-10 Z" fill="#73bd7a" opacity="0.8"/>
+    </g>
+    <g id="map-tree">
+      <ellipse cx="0" cy="15" rx="17" ry="5.5" fill="#153c3a" opacity="0.26"/>
+      <rect x="-4" y="2" width="8" height="15" rx="2" fill="#8e5c3b" stroke="#203a35" stroke-width="2.5"/>
+      <circle cx="0" cy="-7" r="17" fill="#5eae68" stroke="#203a35" stroke-width="3.5"/>
+      <circle cx="-8" cy="-13" r="7" fill="#85cc7c" opacity="0.9"/>
+      <circle cx="9" cy="-2" r="6" fill="#3d8958" opacity="0.7"/>
+      <path d="M-7 -8 q5 -4 11 -1" fill="none" stroke="#2a5e44" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+    </g>
+    <g id="map-bush">
+      <path d="M-16 9 C -20 -2 -10 -10 -1 -7 C 8 -13 20 -5 17 6 C 13 13 -9 15 -16 9 Z" fill="#66aa65" stroke="#203a35" stroke-width="2.5"/>
+      <path d="M-8 2 q6 -5 12 -1" fill="none" stroke="#9bd28b" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+    </g>
+    <g id="map-flower">
+      <circle cx="-4" cy="0" r="3.2" fill="#fff4da"/>
+      <circle cx="4" cy="0" r="3.2" fill="#fff4da"/>
+      <circle cx="0" cy="-4" r="3.2" fill="#fff4da"/>
+      <circle cx="0" cy="4" r="3.2" fill="#fff4da"/>
+      <circle cx="0" cy="0" r="2.4" fill="#f0b93e"/>
+    </g>
+    <g id="map-grass">
+      <path d="M-10 8 Q-11 -4 -5 -7 Q-5 3 -4 8 M0 9 Q-1 -3 4 -9 Q5 2 4 9 M10 8 Q9 -2 14 -5 Q14 3 14 8" fill="none" stroke="#3d7c4f" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <g id="map-cloud">
+      <path d="M-42 14 C-54 12 -55 -4 -40 -7 C-39 -22 -18 -26 -10 -13 C1 -28 26 -23 27 -7 C42 -9 51 5 40 15 C29 24 -27 24 -42 14 Z" fill="#fff5d8" stroke="#203a39" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M-31 5 q11 -8 22 -2 M4 4 q10 -7 20 -1" fill="none" stroke="#d7c69c" stroke-width="2" stroke-linecap="round"/>
+    </g>
+  </defs>
+`;
+
+const KANTO_MAP_BUILDINGS = `
+  <defs>
+    <g id="map-house-red">
+      <ellipse cx="0" cy="2" rx="25" ry="7" fill="#173d3a" opacity="0.28"/>
+      <rect x="-18" y="-20" width="36" height="22" rx="3" fill="#fff0c8" stroke="#203a35" stroke-width="3"/>
+      <path d="M-24 -18 L0 -39 L24 -18 Z" fill="url(#map-roof-red)" stroke="#203a35" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M-17 -19 H17" stroke="#7b2c2b" stroke-width="2" opacity="0.5"/>
+      <rect x="-5" y="-13" width="10" height="15" rx="2" fill="#8f5a3c" stroke="#203a35" stroke-width="2"/>
+      <rect x="8" y="-12" width="7" height="7" rx="1.5" fill="#77c5da" stroke="#203a35" stroke-width="1.8"/>
+      <rect x="10" y="-37" width="6" height="12" fill="#b9a183" stroke="#203a35" stroke-width="2"/>
+    </g>
+    <g id="map-house-blue">
+      <ellipse cx="0" cy="2" rx="25" ry="7" fill="#173d3a" opacity="0.28"/>
+      <rect x="-18" y="-20" width="36" height="22" rx="3" fill="#fff3d2" stroke="#203a35" stroke-width="3"/>
+      <path d="M-24 -18 L0 -39 L24 -18 Z" fill="url(#map-roof-blue)" stroke="#203a35" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M-17 -19 H17" stroke="#254f78" stroke-width="2" opacity="0.5"/>
+      <rect x="-5" y="-13" width="10" height="15" rx="2" fill="#7f5539" stroke="#203a35" stroke-width="2"/>
+      <rect x="-14" y="-12" width="7" height="7" rx="1.5" fill="#f6d574" stroke="#203a35" stroke-width="1.8"/>
+    </g>
+    <g id="map-house-stone">
+      <ellipse cx="0" cy="2" rx="26" ry="7" fill="#173d3a" opacity="0.28"/>
+      <rect x="-19" y="-21" width="38" height="23" rx="2" fill="#d8d0bc" stroke="#203a35" stroke-width="3"/>
+      <path d="M-24 -20 L-18 -36 H18 L24 -20 Z" fill="url(#map-roof-gray)" stroke="#203a35" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M-14 -10 h8 v11 h-8z M7 -10 h8 v11 h-8z" fill="#60717a" stroke="#203a35" stroke-width="2"/>
+      <path d="M-6 -20 v-14 h9 v14" fill="#b8a58a" stroke="#203a35" stroke-width="2.2"/>
+      <path d="M-16 -27 h32" stroke="#41545a" stroke-width="2" opacity="0.55"/>
+    </g>
+    <g id="map-tower">
+      <ellipse cx="0" cy="3" rx="20" ry="6" fill="#173d3a" opacity="0.28"/>
+      <rect x="-13" y="-26" width="26" height="29" rx="2" fill="#e1d7c1" stroke="#203a35" stroke-width="3"/>
+      <path d="M-16 -26 h8 v-6 h-8z M-4 -26 h8 v-6 h-8z M8 -26 h8 v-6 h-8z" fill="#e1d7c1" stroke="#203a35" stroke-width="2"/>
+      <path d="M-18 -31 L0 -51 L18 -31 Z" fill="url(#map-roof-blue)" stroke="#203a35" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M0 -51 V-59" stroke="#203a35" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M0 -59 L11 -55 L0 -50 Z" fill="#f2c84b" stroke="#203a35" stroke-width="1.8"/>
+      <rect x="-4" y="-17" width="8" height="11" rx="4" fill="#5c91ae" stroke="#203a35" stroke-width="2"/>
+    </g>
+    <g id="map-lab">
+      <ellipse cx="0" cy="3" rx="27" ry="7" fill="#173d3a" opacity="0.28"/>
+      <path d="M-22 2 V-13 C-22 -32 22 -32 22 -13 V2 Z" fill="#fff0cf" stroke="#203a35" stroke-width="3.5"/>
+      <path d="M-17 -10 C-14 -25 14 -25 17 -10 Z" fill="#7bc5d9" stroke="#203a35" stroke-width="2.5"/>
+      <path d="M-9 -12 C-6 -20 6 -20 9 -12" fill="none" stroke="#fff4d8" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+      <rect x="-6" y="-8" width="12" height="11" rx="2" fill="#8a5b3d" stroke="#203a35" stroke-width="2"/>
+      <path d="M0 -26 V-39 M-8 -33 H8" stroke="#203a35" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="0" cy="-40" r="3.5" fill="#f2c84b" stroke="#203a35" stroke-width="2"/>
+    </g>
+    <g id="map-museum">
+      <ellipse cx="0" cy="3" rx="30" ry="8" fill="#173d3a" opacity="0.28"/>
+      <rect x="-24" y="-12" width="48" height="15" fill="#dfd5bd" stroke="#203a35" stroke-width="3"/>
+      <path d="M-28 -12 L0 -35 L28 -12 Z" fill="#e7ddc4" stroke="#203a35" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M-8 -19 q8 -6 16 0" fill="none" stroke="#b89a63" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M-20 -11 V2 M-10 -11 V2 M0 -11 V2 M10 -11 V2 M20 -11 V2" stroke="#6f7d80" stroke-width="4"/>
+      <path d="M-27 4 H27" stroke="#203a35" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="map-gym">
+      <ellipse cx="0" cy="4" rx="32" ry="8" fill="#173d3a" opacity="0.3"/>
+      <rect x="-25" y="-15" width="50" height="19" rx="2" fill="#d9c7a2" stroke="#203a35" stroke-width="3"/>
+      <path d="M-33 -12 C-24 -18 -20 -32 0 -35 C20 -32 24 -18 33 -12 C21 -6 -21 -6 -33 -12 Z" fill="url(#map-roof-gray)" stroke="#203a35" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M-15 -19 H15" stroke="#3e4f55" stroke-width="2.5" opacity="0.65" stroke-linecap="round"/>
+      <rect x="-6" y="-9" width="12" height="13" fill="#5b4638" stroke="#203a35" stroke-width="2"/>
+      <circle cx="-16" cy="-6" r="5" fill="#aeb4b3" stroke="#203a35" stroke-width="2"/>
+      <path d="M-19 -4 q4 -4 7 0" fill="none" stroke="#5c676b" stroke-width="1.5"/>
+      <path d="M23 -17 V4" stroke="#203a35" stroke-width="2.5"/>
+      <path d="M23 -16 L35 -12 L23 -7 Z" fill="#df5148" stroke="#203a35" stroke-width="2"/>
+      <circle cx="0" cy="-29" r="4.5" fill="#c7a761" stroke="#203a35" stroke-width="2"/>
+    </g>
+    <g id="map-windmill">
+      <ellipse cx="0" cy="3" rx="15" ry="5" fill="#173d3a" opacity="0.28"/>
+      <path d="M-9 2 L-6 -25 H6 L9 2 Z" fill="#f1dfb7" stroke="#203a35" stroke-width="2.8" stroke-linejoin="round"/>
+      <circle cx="0" cy="-25" r="4" fill="#a76e48" stroke="#203a35" stroke-width="2"/>
+      <g stroke="#203a35" stroke-width="2.6" stroke-linecap="round">
+        <path d="M0 -25 L0 -47 M0 -25 L20 -14 M0 -25 L0 -3 M0 -25 L-20 -14"/>
+      </g>
+      <path d="M0 -47 l10 4 -10 4z M20 -14 l-5 10 -5 -8z M-20 -14 l5 -8 5 10z" fill="#fff0c6" stroke="#203a35" stroke-width="1.8"/>
+    </g>
+    <g id="map-mountain">
+      <path d="M-50 28 L0 -64 L50 28 Z" fill="url(#map-mountain)" stroke="#203a35" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M0 -64 L15 -34 L3 -38 L-6 -20 L-21 28 H50 Z" fill="#425866" opacity="0.58"/>
+      <path d="M0 -64 L11 -42 L2 -46 L-8 -33 L-16 -30 Z" fill="#eef1df" opacity="0.82"/>
+      <path d="M-35 8 L-18 0 M-24 18 L-8 12 M18 10 L34 4" stroke="#314b57" stroke-width="2.4" stroke-linecap="round" opacity="0.6"/>
+    </g>
+    <g id="map-pagoda">
+      <ellipse cx="0" cy="3" rx="20" ry="6" fill="#153c3a" opacity="0.28"/>
+      <rect x="-12" y="-11" width="24" height="14" fill="#f2e3bd" stroke="#203a35" stroke-width="2.5"/>
+      <path d="M-21 -10 C-15 -14 -10 -21 0 -22 C10 -21 15 -14 21 -10 C12 -6 -12 -6 -21 -10 Z" fill="#6f5cb1" stroke="#203a35" stroke-width="2.8" stroke-linejoin="round"/>
+      <rect x="-8" y="-25" width="16" height="12" fill="#f2e3bd" stroke="#203a35" stroke-width="2.5"/>
+      <path d="M-16 -24 C-10 -28 -7 -34 0 -36 C7 -34 10 -28 16 -24 C8 -20 -8 -20 -16 -24 Z" fill="#8d77d0" stroke="#203a35" stroke-width="2.8" stroke-linejoin="round"/>
+      <path d="M0 -36 V-44" stroke="#203a35" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="0" cy="-45" r="3" fill="#f2c84b" stroke="#203a35" stroke-width="1.8"/>
+    </g>
+  </defs>
+`;
+
+const KANTO_MAP_BACKDROP = `
+  <rect width="1200" height="500" fill="url(#map-sea)"/>
+  <path d="M0 78 C 190 45 350 108 560 76 C 760 46 950 94 1200 62 L1200 0 L0 0 Z" fill="#78cbd2" opacity="0.2"/>
+  <path d="M0 438 C 250 402 470 470 700 438 C 930 406 1060 448 1200 426 L1200 500 L0 500 Z" fill="#1d6078" opacity="0.3"/>
+  <g fill="none" stroke="#c9f2ee" stroke-width="2" opacity="0.16">
+    <path d="M-20 142 C 110 92 214 188 354 154 C 500 120 586 76 736 124 C 890 174 1030 188 1230 132"/>
+    <path d="M-20 270 C 140 216 288 322 446 282 C 612 240 716 222 884 270 C 1032 312 1110 292 1230 260"/>
+    <path d="M-20 394 C 190 348 360 444 560 400 C 760 356 862 362 1024 408 C 1110 432 1168 420 1230 400"/>
+  </g>
+  <g class="map-wave-layer" opacity="0.55">
+    <use href="#map-wave" transform="translate(62 28)"/>
+    <use href="#map-wave" transform="translate(238 20) scale(0.85)"/>
+    <use href="#map-wave" transform="translate(470 26) scale(1.1)"/>
+    <use href="#map-wave" transform="translate(716 20) scale(0.9)"/>
+    <use href="#map-wave" transform="translate(934 30)"/>
+    <use href="#map-wave" transform="translate(1118 22) scale(0.8)"/>
+    <use href="#map-wave" transform="translate(34 122) scale(0.85)"/>
+    <use href="#map-wave" transform="translate(26 214)"/>
+    <use href="#map-wave" transform="translate(38 302) scale(0.9)"/>
+    <use href="#map-wave" transform="translate(34 404) scale(1.05)"/>
+    <use href="#map-wave" transform="translate(104 468) scale(0.9)"/>
+    <use href="#map-wave" transform="translate(284 480) scale(0.8)"/>
+    <use href="#map-wave" transform="translate(486 474) scale(1.05)"/>
+    <use href="#map-wave" transform="translate(690 482) scale(0.9)"/>
+    <use href="#map-wave" transform="translate(1014 478) scale(0.85)"/>
+    <use href="#map-wave" transform="translate(1136 418)"/>
+    <use href="#map-wave" transform="translate(1128 322) scale(0.85)"/>
+    <use href="#map-wave" transform="translate(1142 232) scale(1.05)"/>
+    <use href="#map-wave" transform="translate(1146 110) scale(0.8)"/>
+    <use href="#map-wave" transform="translate(1038 420) scale(0.75)"/>
+    <use href="#map-wave" transform="translate(948 458) scale(0.8)"/>
+  </g>
+  <g transform="translate(100 104)" opacity="0.95">
+    <circle r="35" fill="#2c7f94" fill-opacity="0.36" stroke="#f6e5b7" stroke-width="2.5" stroke-dasharray="3 5"/>
+    <circle r="23" fill="none" stroke="#f6e5b7" stroke-width="1.5" opacity="0.72"/>
+    <path d="M0 -44 L8 -8 L37 0 L8 8 L0 44 L-8 8 L-37 0 L-8 -8 Z" fill="#f8e9b7" stroke="#203a39" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M0 -44 V44 M-37 0 H37" stroke="#203a39" stroke-width="1.4" opacity="0.55"/>
+    <path d="M0 -44 L8 -8 L0 0 Z" fill="#dc554b" stroke="#203a39" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle r="4.8" fill="#36899d" stroke="#203a39" stroke-width="2"/>
+    <text x="0" y="-50" text-anchor="middle" font-size="12" font-weight="900" fill="#fff1c8" stroke="#203a39" stroke-width="0.6" paint-order="stroke">N</text>
+  </g>
+  <g transform="translate(214 44)"><g class="map-cloud"><use href="#map-cloud" transform="scale(0.82)"/></g></g>
+  <g transform="translate(1034 42)"><g class="map-cloud"><use href="#map-cloud" transform="scale(0.9)"/></g></g>
+  <g transform="translate(112 462)"><g class="map-cloud"><use href="#map-cloud" transform="scale(0.62)"/></g></g>
+  <g fill="none" stroke="#fff3d1" stroke-width="2.4" stroke-linecap="round" opacity="0.8">
+    <path d="M282 46 q8 -8 16 0 q8 -8 16 0"/>
+    <path d="M828 40 q7 -7 14 0 q7 -7 14 0"/>
+    <path d="M1106 380 q7 -7 14 0 q7 -7 14 0"/>
+  </g>
+  <g transform="translate(902 452) scale(0.72)">
+    <g class="map-boat">
+      <path d="M-38 12 Q0 27 40 10 L29 -2 H-27 Z" fill="#9c5d3c" stroke="#203a39" stroke-width="3.2" stroke-linejoin="round"/>
+      <path d="M-25 10 Q0 18 29 8" fill="none" stroke="#f1d8a1" stroke-width="2" opacity="0.72"/>
+      <path d="M0 -46 V2" stroke="#203a39" stroke-width="3"/>
+      <path d="M4 -43 C26 -35 28 -18 4 -8 Z" fill="#fff4d8" stroke="#203a39" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M-4 -38 C-22 -31 -23 -17 -4 -10 Z" fill="#f2d18a" stroke="#203a39" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M4 -46 L16 -41 L4 -36 Z" fill="#df4b45" stroke="#203a39" stroke-width="2"/>
+    </g>
+    <path d="M-58 26 q14 -6 28 0 M-42 36 q12 -5 24 0" fill="none" stroke="#b7ecea" stroke-width="2.5" stroke-linecap="round" opacity="0.75"/>
+  </g>
+  <g class="map-sea-label" fill="#f8e9bd" opacity="0.62" font-size="15" font-weight="900" letter-spacing="6">
+    <text x="50" y="392" transform="rotate(-8 50 392)">关都外海</text>
+    <text x="1072" y="96" transform="rotate(7 1072 96)" font-size="12">星界航路</text>
+  </g>
+`;
+
+interface KantoMapStage {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+const KANTO_STAGE_LAYOUT: Record<string, { x: number; y: number; labelDy: number }> = {
+  pallet: { x: 178, y: 342, labelDy: 43 },
+  route1: { x: 292, y: 294, labelDy: 40 },
+  viridian: { x: 430, y: 212, labelDy: 43 },
+  route2: { x: 520, y: 164, labelDy: 41 },
+  forest: { x: 646, y: 136, labelDy: 42 },
+  cave: { x: 772, y: 120, labelDy: -43 },
+  pewter: { x: 858, y: 154, labelDy: 39 },
+  gym: { x: 918, y: 186, labelDy: 48 }
+};
+
+const KANTO_REGION_BY_MAP: Partial<Record<MapId, string>> = {
+  pallet: 'pallet',
+  centerPallet: 'pallet',
+  martPallet: 'pallet',
+  lab: 'pallet',
+  'pallet-cavern': 'pallet',
+  route1: 'route1',
+  'route1-meadow': 'route1',
+  'route1-grove': 'route1',
+  'route1-hill': 'route1',
+  'route1-north': 'route1',
+  viridian: 'viridian',
+  centerViridian: 'viridian',
+  martViridian: 'viridian',
+  'viridian-cavern': 'viridian',
+  route2: 'route2',
+  'route2-grove': 'route2',
+  forest: 'forest',
+  'forest-deep': 'forest',
+  'forest-north': 'forest',
+  cave: 'cave',
+  'cave-depths-1': 'cave',
+  'cave-depths-2': 'cave',
+  'cave-core': 'cave',
+  'pewter-mine': 'pewter',
+  pewter: 'pewter',
+  centerPewter: 'pewter',
+  martPewter: 'pewter',
+  gym: 'gym'
+};
+
+const kantoPropList = (
+  items: Array<[symbol: string, x: number, y: number, scale: number, rotate?: number]>
+): string => items
+  .map(([symbol, x, y, scale, rotate = 0]) =>
+    `<use href="#${symbol}" transform="translate(${x} ${y}) rotate(${rotate}) scale(${scale})"/>`)
+  .join('');
+
+const kantoMapScenery = (): string => {
+  const pines: Array<[string, number, number, number, number?]> = [
+    ['map-pine', 592, 126, 0.58, -4],
+    ['map-pine', 616, 96, 0.64, 3],
+    ['map-pine', 642, 110, 0.55, -3],
+    ['map-pine', 668, 93, 0.66, 4],
+    ['map-pine', 691, 122, 0.6, -2],
+    ['map-pine', 716, 99, 0.54, 3],
+    ['map-pine', 604, 159, 0.44, 4],
+    ['map-pine', 628, 174, 0.4, -5],
+    ['map-pine', 684, 161, 0.47, 2],
+    ['map-pine', 713, 143, 0.43, -3],
+    ['map-pine', 238, 128, 0.44, -2],
+    ['map-pine', 286, 102, 0.4, 3],
+    ['map-pine', 356, 97, 0.38, -3],
+    ['map-pine', 508, 104, 0.39, 2],
+    ['map-pine', 846, 102, 0.38, -4],
+    ['map-pine', 914, 123, 0.36, 3],
+    ['map-pine', 592, 332, 0.42, 2],
+    ['map-pine', 744, 352, 0.4, -3]
+  ];
+  const trees: Array<[string, number, number, number, number?]> = [
+    ['map-tree', 121, 286, 0.48, -3],
+    ['map-tree', 266, 224, 0.42, 2],
+    ['map-tree', 342, 229, 0.42, -2],
+    ['map-tree', 360, 326, 0.46, 3],
+    ['map-tree', 478, 286, 0.43, -3],
+    ['map-tree', 568, 239, 0.4, 2],
+    ['map-tree', 720, 232, 0.4, -2],
+    ['map-tree', 800, 264, 0.46, 3],
+    ['map-tree', 873, 300, 0.44, -2],
+    ['map-tree', 778, 345, 0.42, 1],
+    ['map-tree', 648, 356, 0.44, -3],
+    ['map-tree', 496, 360, 0.42, 2],
+    ['map-tree', 411, 370, 0.42, -2],
+    ['map-tree', 224, 246, 0.38, 3],
+    ['map-tree', 194, 292, 0.38, -1],
+    ['map-tree', 242, 369, 0.36, 1],
+    ['map-tree', 526, 402, 0.34, -2]
+  ];
+  const groundCover: Array<[string, number, number, number, number?]> = [
+    ['map-bush', 133, 248, 0.6, 0],
+    ['map-bush', 214, 205, 0.55, 0],
+    ['map-bush', 324, 206, 0.56, 0],
+    ['map-bush', 386, 166, 0.5, 0],
+    ['map-bush', 458, 298, 0.56, 0],
+    ['map-bush', 564, 286, 0.55, 0],
+    ['map-bush', 754, 210, 0.5, 0],
+    ['map-bush', 842, 240, 0.55, 0],
+    ['map-bush', 768, 310, 0.5, 0],
+    ['map-bush', 604, 392, 0.5, 0],
+    ['map-grass', 238, 180, 0.62, 0],
+    ['map-grass', 330, 304, 0.58, 0],
+    ['map-grass', 382, 292, 0.54, 0],
+    ['map-grass', 486, 346, 0.55, 0],
+    ['map-grass', 566, 360, 0.53, 0],
+    ['map-grass', 692, 286, 0.58, 0],
+    ['map-grass', 826, 342, 0.52, 0],
+    ['map-flower', 148, 304, 0.7, 0],
+    ['map-flower', 166, 318, 0.55, 0],
+    ['map-flower', 224, 286, 0.65, 0],
+    ['map-flower', 380, 216, 0.58, 0],
+    ['map-flower', 470, 214, 0.62, 0],
+    ['map-flower', 558, 192, 0.58, 0],
+    ['map-flower', 676, 214, 0.6, 0],
+    ['map-flower', 814, 222, 0.6, 0],
+    ['map-flower', 884, 242, 0.58, 0],
+    ['map-flower', 898, 328, 0.56, 0]
+  ];
+  const buildings: Array<[string, number, number, number, number?]> = [
+    ['map-house-red', 151, 356, 0.58, -2],
+    ['map-lab', 205, 360, 0.58, 2],
+    ['map-windmill', 255, 272, 0.62, 0],
+    ['map-house-red', 318, 328, 0.5, 2],
+    ['map-tower', 400, 184, 0.66, -2],
+    ['map-house-red', 397, 249, 0.55, 1],
+    ['map-house-blue', 463, 247, 0.6, -1],
+    ['map-pagoda', 548, 145, 0.58, 0],
+    ['map-house-blue', 487, 186, 0.47, 2],
+    ['map-mountain', 774, 109, 0.45, 0],
+    ['map-mountain', 728, 102, 0.34, 0],
+    ['map-mountain', 814, 106, 0.33, 0],
+    ['map-museum', 840, 134, 0.58, -1],
+    ['map-house-stone', 864, 187, 0.54, 1],
+    ['map-gym', 918, 180, 0.62, 0],
+    ['map-house-red', 880, 219, 0.45, -2]
+  ];
+
+  return `
+    <g class="kanto-scenery">
+      <path d="${KANTO_LAND_PATH}" fill="#173a41" opacity="0.3" transform="translate(8 12)"/>
+      <path d="${KANTO_LAND_PATH}" fill="#f3dfa4" stroke="#203a35" stroke-width="9" stroke-linejoin="round"/>
+      <path d="${KANTO_LAND_PATH}" fill="url(#map-land)" stroke="#dcb970" stroke-width="4" transform="translate(550 252) scale(0.965) translate(-550 -252)"/>
+      <g clip-path="url(#map-land-clip)">
+        <rect width="1200" height="500" fill="url(#map-dots)" opacity="0.85"/>
+        <path d="M118 272 C 174 238 228 244 274 274 C 236 296 166 302 118 272 Z" fill="#d7d67e" opacity="0.48"/>
+        <path d="M354 246 C 392 222 448 228 492 262 C 440 278 386 278 354 246 Z" fill="#d7d67e" opacity="0.42"/>
+        <path d="M702 276 C 770 246 846 260 894 304 C 822 326 742 318 702 276 Z" fill="#89bd6b" opacity="0.55"/>
+        <path d="M512 80 C 566 62 640 68 692 96 C 652 116 564 114 512 80 Z" fill="#75ae65" opacity="0.48"/>
+      </g>
+      <g class="kanto-pond">
+        <ellipse cx="568" cy="106" rx="52" ry="21" fill="#1e4750" opacity="0.26" transform="translate(3 5)"/>
+        <ellipse cx="568" cy="106" rx="52" ry="21" fill="url(#map-river)" stroke="#203a35" stroke-width="4"/>
+        <path d="M532 104 q12 -8 24 0 M560 114 q12 -8 24 0 M590 101 q9 -7 18 -1" fill="none" stroke="#d5f7f1" stroke-width="2.5" stroke-linecap="round" opacity="0.82"/>
+      </g>
+      <g class="kanto-fields" opacity="0.76">
+        <path d="M124 320 l57 -15 l7 25 l-57 15 z" fill="#dcd688" stroke="#6f9a5c" stroke-width="2.2" stroke-dasharray="4 4"/>
+        <path d="M337 261 l65 -16 l7 27 l-65 16 z" fill="#e0d98e" stroke="#6f9a5c" stroke-width="2.2" stroke-dasharray="4 4"/>
+        <path d="M776 235 l54 3 l-3 25 l-54 -3 z" fill="#dcd688" stroke="#6f9a5c" stroke-width="2.2" stroke-dasharray="4 4"/>
+      </g>
+      <g class="kanto-buildings">${kantoPropList(buildings)}</g>
+      <g class="kanto-trees">${kantoPropList(pines)}${kantoPropList(trees)}</g>
+      <g class="kanto-ground-cover">${kantoPropList(groundCover)}</g>
+    </g>
+  `;
+};
+
+const kantoMapNodes = (stages: KantoMapStage[], currentRegion: string): string => {
+  const nextStage = stages.find((stage) => !stage.done)?.id ?? '';
+  return stages.map((stage, index) => {
+    const layout = KANTO_STAGE_LAYOUT[stage.id] ?? { x: 600, y: 250, labelDy: 42 };
+    const isCurrent = stage.id === currentRegion;
+    const isNext = stage.id === nextStage;
+    const labelWidth = Math.max(50, stage.label.length * 15 + 22);
+    const stateClass = `${stage.done ? 'done' : 'pending'} ${isCurrent ? 'current' : ''} ${isNext && !isCurrent ? 'next' : ''}`.trim();
+    return `
+      <g class="kanto-stage ${stateClass}" transform="translate(${layout.x} ${layout.y})">
+        ${isCurrent ? '<circle class="stage-pulse" cy="-9" r="28"/><circle class="stage-pulse stage-pulse-delay" cy="-9" r="28"/>' : ''}
+        ${isNext && !isCurrent ? '<circle class="stage-next-ring" cy="-9" r="25"/>' : ''}
+        <ellipse class="stage-shadow" cx="0" cy="22" rx="19" ry="6"/>
+        <path class="stage-pin" d="M0 25 C-11 13 -22 4 -22 -9 A22 22 0 1 1 22 -9 C22 4 11 13 0 25 Z"/>
+        <circle class="stage-core" cy="-9" r="13"/>
+        <text class="stage-index" y="-4.5" text-anchor="middle">${stage.done ? '✓' : index + 1}</text>
+        <g class="kanto-stage-label" transform="translate(0 ${layout.labelDy})">
+          <rect x="${-labelWidth / 2}" y="-12" width="${labelWidth}" height="24" rx="12"/>
+          <text y="5" text-anchor="middle">${escapeHtml(stage.label)}</text>
+        </g>
+      </g>
+    `;
+  }).join('');
+};
+
+const renderKantoMapSvg = (
+  stages: KantoMapStage[],
+  currentRegion: string,
+  worldTeleportUnlocked: boolean
+): string => `
+  <svg class="kanto-map-svg" viewBox="0 0 1200 500" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="kanto-map-title kanto-map-desc">
+    <title id="kanto-map-title">关都冒险航图</title>
+    <desc id="kanto-map-desc">从真新镇出发，经 1 号道路、常磐市、2 号道路、常磐森林、月见山洞窟到尼比市与尼比道馆的手绘路线图。</desc>
+    ${KANTO_MAP_DEFS}
+    ${KANTO_MAP_BUILDINGS}
+    <defs>
+      <clipPath id="map-land-clip"><path d="${KANTO_LAND_PATH}"/></clipPath>
+    </defs>
+    ${KANTO_MAP_BACKDROP}
+    ${kantoMapScenery()}
+    <g class="kanto-roads">
+      <path d="${KANTO_ROAD_PATH}" fill="none" stroke="#203a35" stroke-width="17" stroke-linecap="round" opacity="0.18" transform="translate(3 5)"/>
+      <path d="${KANTO_ROAD_PATH}" fill="none" stroke="#f3dfa9" stroke-width="14" stroke-linecap="round"/>
+      <path d="${KANTO_ROAD_PATH}" fill="none" stroke="#d5ad67" stroke-width="8" stroke-linecap="round" stroke-dasharray="1 13"/>
+      <path d="${KANTO_ROAD_PATH}" fill="none" stroke="#fff4d8" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="2 15"/>
+    </g>
+    <g class="kanto-astral ${worldTeleportUnlocked ? 'unlocked' : 'locked'}">
+      <path class="astral-route-shadow" d="${KANTO_ASTRAL_ROUTE_PATH}" fill="none" stroke="#16333e" stroke-width="11" stroke-linecap="round" opacity="0.28" transform="translate(4 6)"/>
+      <path class="astral-route-glow" d="${KANTO_ASTRAL_ROUTE_PATH}" fill="none" stroke="#8defff" stroke-width="12" stroke-linecap="round"/>
+      <path class="astral-route" d="${KANTO_ASTRAL_ROUTE_PATH}" fill="none" stroke="#fff0a8" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="3 16"/>
+      <g class="astral-stars">
+        <path d="m990 286 4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z"/>
+        <path d="m1052 218 3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z"/>
+        <path d="m1018 354 2.6 6.5 6.5 2.6 -6.5 2.6 -2.6 6.5 -2.6 -6.5 -6.5 -2.6 6.5 -2.6z"/>
+      </g>
+    </g>
+    <g class="astral-gate ${worldTeleportUnlocked ? 'unlocked' : 'locked'}" transform="translate(312 368)">
+      <circle class="gate-halo" r="34"/>
+      <circle class="gate-ring" r="24"/>
+      <circle class="gate-ring-inner" r="16"/>
+      <path class="gate-ticks" d="M0 -32 V-24 M0 24 V32 M-32 0 H-24 M24 0 H32 M-22 -22 l6 6 M16 16 l6 6 M22 -22 l-6 6 M-16 16 l-6 6"/>
+      ${worldTeleportUnlocked
+        ? '<path class="gate-star" d="m0 -13 4 8.5 9.5 1.4 -6.8 6.6 1.6 9.5 -8.3 -4.4 -8.3 4.4 1.6 -9.5 -6.8 -6.6 9.5 -1.4z"/>'
+        : '<path class="gate-lock" d="M-6 -2 V-7 a6 6 0 0 1 12 0 V-2 M-8 -2 H8 V10 H-8 Z"/>'}
+      <g class="gate-label" transform="translate(0 35)">
+        <rect x="-37" y="-12" width="74" height="24" rx="12"/>
+        <text y="5" text-anchor="middle">星界装置</text>
+      </g>
+    </g>
+    ${kantoMapNodes(stages, currentRegion)}
+    <g class="map-foreground-clouds">
+      <g transform="translate(462 443)"><g class="map-cloud"><use href="#map-cloud" transform="scale(0.52)"/></g></g>
+      <g transform="translate(258 61)"><g class="map-cloud"><use href="#map-cloud" transform="scale(0.48)"/></g></g>
+    </g>
+  </svg>
+`;
+
+const coverMotifSvg = (theme: TextbookCoverTheme): string => {
+  const accent = theme.accent;
+  const light = '#ffffff';
+  switch (theme.motif) {
+    case 'sunrise':
+      return `<circle cx="60" cy="72" r="30" fill="${accent}" opacity="0.95"/><path d="M10 110h100M20 124h80M32 138h56" stroke="${light}" stroke-width="5" stroke-linecap="round" opacity="0.6"/>`;
+    case 'wave':
+      return `<path d="M0 82c22-20 40 18 62 0s38 18 58 0M0 108c22-20 40 18 62 0s38 18 58 0M0 134c22-20 40 18 62 0s38 18 58 0" fill="none" stroke="${accent}" stroke-width="7" stroke-linecap="round"/>`;
+    case 'rings':
+      return `<circle cx="60" cy="90" r="42" fill="none" stroke="${accent}" stroke-width="9"/><circle cx="60" cy="90" r="24" fill="none" stroke="${light}" stroke-width="5" opacity="0.65"/><circle cx="60" cy="90" r="8" fill="${light}"/>`;
+    case 'peaks':
+      return `<path d="m8 142 34-60 21 34 15-24 34 50Z" fill="${accent}" opacity="0.92"/><path d="m42 82 11 18 10-10 12 18-18-1-5-9-10 5Z" fill="${light}" opacity="0.65"/>`;
+    case 'orbit':
+      return `<ellipse cx="60" cy="92" rx="46" ry="21" transform="rotate(-22 60 92)" fill="none" stroke="${accent}" stroke-width="7"/><circle cx="60" cy="92" r="23" fill="${light}" opacity="0.85"/><circle cx="95" cy="66" r="8" fill="${accent}"/>`;
+    case 'grid':
+      return `<g fill="none" stroke="${accent}" stroke-width="5" opacity="0.9"><path d="M18 58h84v76H18zM46 58v76M74 58v76M18 83h84M18 108h84"/></g>`;
+    case 'spark':
+      return `<path d="m60 54 10 28 29 10-29 10-10 29-10-29-29-10 29-10Z" fill="${accent}"/><circle cx="27" cy="58" r="6" fill="${light}" opacity="0.75"/><circle cx="96" cy="128" r="5" fill="${light}" opacity="0.75"/>`;
+    case 'blocks':
+      return `<g opacity="0.92"><rect x="18" y="64" width="30" height="30" rx="5" fill="${accent}"/><rect x="54" y="64" width="48" height="30" rx="5" fill="${light}" opacity="0.7"/><rect x="18" y="100" width="48" height="30" rx="5" fill="${light}" opacity="0.7"/><rect x="72" y="100" width="30" height="30" rx="5" fill="${accent}"/></g>`;
+    case 'book':
+    default:
+      return `<path d="M14 74c18-8 32-8 46 2 14-10 28-10 46-2v48c-18-8-32-8-46 2-14-10-28-10-46-2V74Z" fill="${light}" opacity="0.82"/><path d="M60 76v48" stroke="${accent}" stroke-width="5"/><path d="M25 90c8-3 15-3 23 1M25 103c8-3 15-3 23 1M72 91c8-4 15-4 23-1M72 104c8-4 15-4 23-1" fill="none" stroke="${theme.primary}" stroke-width="3" stroke-linecap="round" opacity="0.55"/>`;
+  }
+};
+
+const textbookCoverHtml = (textbook: TextbookDefinition): string => {
+  const theme = coverTheme(textbook.id);
+  return `
+    <div class="textbook-cover" style="--cover-primary:${theme.primary};--cover-secondary:${theme.secondary};--cover-accent:${theme.accent}" aria-hidden="true">
+      <span class="textbook-cover-spine"></span>
+      <svg class="textbook-cover-art" viewBox="0 0 120 150" focusable="false">${coverMotifSvg(theme)}</svg>
+      <span class="textbook-cover-grade">${escapeHtml(textbook.stageLabel ?? '3–6 年级')}</span>
+      <span class="textbook-cover-label">${escapeHtml(textbook.shortName)}</span>
+    </div>
+  `;
+};
 
 type UiIconName =
   | 'dex'
@@ -418,9 +960,10 @@ export class UIManager {
         </h1>
         <p class="title-sub">用单词出招，收服伙伴，挑战尼比道馆！</p>
         <div class="title-chips">
-          <span>外研社 3–6 年级</span>
-          <span>8 册 · ${TOTAL_MODULE_COUNT} Module</span>
-          <span>${TOTAL_WORD_COUNT} 个课程词</span>
+          <span>${ENGLISH58_TEXTBOOK_COUNT} 套官网教材 · ${ENGLISH58_BOOK_COUNT} 册</span>
+          <span>多选 · 主教材优先</span>
+          <span>${ENGLISH58_UNIQUE_WORD_COUNT} 个去重词条</span>
+          <span>${ENGLISH58_UNIT_COUNT} 个单元</span>
           <span>多玩家独立存档</span>
         </div>
         <div class="title-actions">
@@ -440,7 +983,7 @@ export class UIManager {
   }
 
   private showPlayerNameEntry(
-    onNew: (name: string, character: PlayerCharacter) => string | null,
+    onNew: (name: string, character: PlayerCharacter, selection: TextbookSelection) => string | null,
     initialName = '',
     initialError = ''
   ): void {
@@ -557,7 +1100,7 @@ export class UIManager {
 
   showCharacterChoice(
     playerName: string,
-    onNew: (name: string, character: PlayerCharacter) => string | null,
+    onNew: (name: string, character: PlayerCharacter, selection: TextbookSelection) => string | null,
     onBack?: () => void
   ): void {
     this.titleScreen.classList.add('hidden');
@@ -586,15 +1129,8 @@ export class UIManager {
     this.modalLayer.querySelectorAll<HTMLButtonElement>('.pick-hero').forEach((button) => {
       button.addEventListener('click', () => {
         const character = button.dataset.character as PlayerCharacter;
-        const error = onNew(playerName, character);
-        if (error) {
-          this.closeModal();
-          this.titleScreen.classList.remove('hidden');
-          this.showPlayerNameEntry(onNew, playerName, error);
-          return;
-        }
         this.closeModal();
-        this.hideTitle();
+        this.showTextbookSelection(playerName, character, onNew, () => this.showCharacterChoice(playerName, onNew, onBack));
       });
     });
     this.modalLayer.querySelector('#edit-player-name')?.addEventListener('click', () => {
@@ -603,6 +1139,155 @@ export class UIManager {
         onBack();
       }
     });
+  }
+
+  private showTextbookSelection(
+    playerName: string,
+    character: PlayerCharacter,
+    onNew: (name: string, character: PlayerCharacter, selection: TextbookSelection) => string | null,
+    onBack?: () => void
+  ): void {
+    this.titleScreen.classList.add('hidden');
+    let selection = normalizeTextbookSelection(DEFAULT_CHOOSER_SELECTION);
+    const hero = HERO_CHOICES.find((entry) => entry.id === character);
+    this.openModal(`
+      <div class="modal-kicker">选择教材</div>
+      <h2 class="modal-title">选择要学习的教材</h2>
+      <p class="modal-subtitle">收录 english58.com 的小学、初中、高中英语教材，并保留旧外研社兼容课程。可多选并指定一本主教材，游戏出词会优先使用主教材，再依次加入其他已选教材；每位玩家的选择与进度彼此隔离。</p>
+      <div class="textbook-selection-toolbar">
+        <div class="textbook-selection-summary" id="textbook-selection-summary"></div>
+        <span class="textbook-selection-legend"><i class="legend-selected"></i>已选 <i class="legend-main"></i>主教材</span>
+      </div>
+      <div class="textbook-selection-grid" role="group" aria-label="教材列表">
+        ${TEXTBOOK_CHOOSER_LIST.map((textbook) => `
+          <article class="textbook-card" data-textbook-id="${escapeHtml(textbook.id)}">
+            ${textbookCoverHtml(textbook)}
+            <div class="textbook-copy">
+              <div class="textbook-card-head">
+                <h3>${escapeHtml(textbook.name)}</h3>
+                <span class="textbook-word-count">${textbook.uniqueWordCount ?? textbook.wordCount} 词</span>
+              </div>
+              <p>${escapeHtml(textbook.description)}</p>
+              <div class="textbook-card-actions">
+                <button class="textbook-toggle" type="button" data-textbook-toggle="${escapeHtml(textbook.id)}" aria-pressed="false">选择教材</button>
+                <button class="textbook-main" type="button" data-main-textbook="${escapeHtml(textbook.id)}" aria-pressed="false">设为主教材</button>
+              </div>
+            </div>
+          </article>
+        `).join('')}
+      </div>
+      <p class="player-name-error textbook-selection-error" id="textbook-selection-error" role="alert" hidden></p>
+      <div class="textbook-selection-footer">
+        <div class="textbook-selection-player">
+          <span>当前玩家</span>
+          <b>${escapeHtml(playerName)}</b>
+          <small>${escapeHtml(hero?.name ?? '训练家')}</small>
+        </div>
+        <div class="textbook-selection-actions">
+          <button class="comic-button" id="back-to-heroes" type="button">上一步</button>
+          <button class="comic-button primary" id="confirm-textbooks" type="button">开始冒险</button>
+        </div>
+      </div>
+    `, {
+      wide: true,
+      onClose: () => this.titleScreen.classList.remove('hidden'),
+      closeLabel: '取消并返回标题'
+    });
+    const errorElement = this.modalLayer.querySelector<HTMLElement>('#textbook-selection-error');
+    const summaryElement = this.modalLayer.querySelector<HTMLElement>('#textbook-selection-summary');
+    const showError = (message: string): void => {
+      if (!errorElement) return;
+      errorElement.textContent = message;
+      errorElement.hidden = !message;
+    };
+    const renderSelection = (): void => {
+      this.modalLayer.querySelectorAll<HTMLElement>('.textbook-card').forEach((card) => {
+        const textbookId = card.dataset.textbookId;
+        if (!textbookId) return;
+        const selected = selection.selectedTextbookIds.includes(textbookId);
+        const main = selection.mainTextbookId === textbookId;
+        card.classList.toggle('is-selected', selected);
+        card.classList.toggle('is-main', main);
+        const toggle = card.querySelector<HTMLButtonElement>('[data-textbook-toggle]');
+        const mainButton = card.querySelector<HTMLButtonElement>('[data-main-textbook]');
+        if (toggle) {
+          toggle.textContent = selected ? '已选教材' : '选择教材';
+          toggle.classList.toggle('is-active', selected);
+          toggle.setAttribute('aria-pressed', String(selected));
+        }
+        if (mainButton) {
+          mainButton.textContent = main ? '主教材' : '设为主教材';
+          mainButton.classList.toggle('is-active', main);
+          mainButton.setAttribute('aria-pressed', String(main));
+        }
+      });
+      if (summaryElement) {
+        const mainTextbook = getTextbookById(selection.mainTextbookId);
+        const selectedTextbooks = getSelectedTextbookIds(selection)
+          .map((id) => getTextbookById(id)?.shortName ?? id);
+        summaryElement.innerHTML = selection.selectedTextbookIds.length === 0
+          ? '<b>尚未选择教材</b><span>请至少选择一本教材</span>'
+          : `<b>已选 ${selection.selectedTextbookIds.length} 套 · 共 ${getSelectedWordCount(selection)} 个词</b><span>主教材：${escapeHtml(mainTextbook?.name ?? '未指定')}</span><span class="textbook-order">${escapeHtml(selectedTextbooks.join(' → '))}</span>`;
+      }
+    };
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('[data-textbook-toggle]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const textbookId = button.dataset.textbookToggle;
+        if (!textbookId) return;
+        showError('');
+        const selected = selection.selectedTextbookIds.includes(textbookId);
+        if (selected) {
+          selection = {
+            selectedTextbookIds: selection.selectedTextbookIds.filter((id) => id !== textbookId),
+            mainTextbookId: selection.mainTextbookId === textbookId
+              ? selection.selectedTextbookIds.find((id) => id !== textbookId) ?? ''
+              : selection.mainTextbookId
+          };
+        } else {
+          selection = {
+            selectedTextbookIds: [...selection.selectedTextbookIds, textbookId],
+            mainTextbookId: selection.mainTextbookId || textbookId
+          };
+        }
+        renderSelection();
+      });
+    });
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('[data-main-textbook]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const textbookId = button.dataset.mainTextbook;
+        if (!textbookId) return;
+        showError('');
+        selection = {
+          selectedTextbookIds: selection.selectedTextbookIds.includes(textbookId)
+            ? selection.selectedTextbookIds
+            : [...selection.selectedTextbookIds, textbookId],
+          mainTextbookId: textbookId
+        };
+        renderSelection();
+      });
+    });
+    this.modalLayer.querySelector('#back-to-heroes')?.addEventListener('click', () => {
+      this.closeModal();
+      onBack?.();
+    });
+    this.modalLayer.querySelector('#confirm-textbooks')?.addEventListener('click', () => {
+      const validationError = validateTextbookSelection(selection);
+      if (validationError) {
+        showError(validationError);
+        return;
+      }
+      showError('');
+      const error = onNew(playerName, character, normalizeTextbookSelection(selection));
+      if (error) {
+        this.closeModal();
+        this.titleScreen.classList.remove('hidden');
+        this.showPlayerNameEntry(onNew, playerName, error);
+        return;
+      }
+      this.closeModal();
+      this.hideTitle();
+    });
+    renderSelection();
   }
 
   hideTitle(): void {
@@ -625,7 +1310,8 @@ export class UIManager {
   }
 
   updateHUD(mapName: string, mapSubtitle: string): void {
-    const learned = Object.values(state.wordProgress).filter((progress) => progress.mastery > 0).length;
+    const learned = getLearnedCount();
+    const totalWords = getSelectedWordCount(state);
     this.hud.classList.remove('hidden');
     if (!this.hud.querySelector('.hud-location')) {
       this.hud.innerHTML = `
@@ -658,7 +1344,7 @@ export class UIManager {
     setText('.hud-sub', mapSubtitle);
     setText('[data-hud-stat="steps"]', String(state.totalSteps));
     setText('[data-hud-stat="coins"]', String(state.coins));
-    setText('[data-hud-stat="learned"]', `${learned}/${WORDS.length}`);
+    setText('[data-hud-stat="learned"]', `${learned}/${totalWords}`);
     setText('[data-hud-stat="badges"]', String(state.badges.length));
   }
 
@@ -832,12 +1518,12 @@ export class UIManager {
     entry?.close(false);
   }
 
-  openModal(content: string, options: { wide?: boolean; onClose?: () => void; closeLabel?: string } = {}): void {
+  openModal(content: string, options: { wide?: boolean; onClose?: () => void; closeLabel?: string; className?: string } = {}): void {
     this.closeModal();
     const entry = this.pushOverlay('modal', this.modalLayer);
     this.modalLayer.innerHTML = `
       <div class="modal-backdrop"></div>
-      <section class="comic-modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+      <section class="comic-modal ${options.wide ? 'wide' : ''} ${options.className ?? ''}" role="dialog" aria-modal="true">
         <button class="modal-close" type="button" aria-label="${escapeHtml(options.closeLabel ?? '关闭')}">×</button>
         <div class="modal-content">${content}</div>
       </section>
@@ -1108,47 +1794,66 @@ export class UIManager {
   }
 
   showDex(): void {
-    const learned = Object.values(state.wordProgress).filter((progress) => progress.mastery > 0).length;
-    const bookKeys = [...new Set(CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`))];
-    const sections = bookKeys
-      .map((bookKey) => {
-        const modules = CURRICULUM_MODULES.filter((module) => `${module.grade}${module.term}` === bookKey);
-        const bookLabel = modules[0]?.bookLabel ?? '课程';
-        const bookWords = modules.flatMap((module) => module.wordIds);
-        const bookLearned = bookWords.filter((id) => (state.wordProgress[id]?.mastery ?? 0) > 0).length;
+    const learned = getLearnedCount();
+    const totalWords = getSelectedWordCount(state);
+    const selectedIds = getSelectedTextbookIds(state);
+    const sections = selectedIds
+      .map((textbookId) => {
+        const textbook = getTextbookById(textbookId);
+        if (!textbook) return '';
+        const textbookWords = [...new Set(textbook.books.flatMap((book) => book.wordIds))];
+        const textbookLearned = textbookWords.filter((id) => (state.wordProgress[id]?.mastery ?? 0) > 0).length;
         return `
-          <section class="dex-book">
+          <section class="dex-book" data-dex-textbook="${escapeHtml(textbook.id)}">
             <div class="dex-book-head">
-              <h3>${escapeHtml(bookLabel)}</h3>
-              <span>${bookLearned}/${bookWords.length}</span>
+              <div class="dex-book-title">
+                <h3>${escapeHtml(textbook.name)}${textbook.id === state.mainTextbookId && selectedIds.length > 1 ? ' · 主教材' : ''}</h3>
+                <p>${textbook.books.length} 册 · ${textbook.uniqueWordCount ?? textbook.wordCount} 词${textbook.source === 'legacy' ? ' · 含本地发音与例句' : textbook.source === 'english58' ? ' · 含部分音标/例句 · 暂无本地发音' : ' · 暂无本地发音与例句'}</p>
+              </div>
+              <span>${textbookLearned}/${textbookWords.length}</span>
             </div>
-            ${modules.map((module) => {
-              const words = module.wordIds.map((id) => WORD_MAP[id]).filter(Boolean);
-              const moduleLearned = words.filter((word) => (state.wordProgress[word.id]?.mastery ?? 0) > 0).length;
+            ${textbook.books.map((book) => {
+              const bookLearned = book.wordIds.filter((id) => (state.wordProgress[id]?.mastery ?? 0) > 0).length;
               return `
-                <section class="dex-section">
-                  <div class="dex-section-head">
-                    <div>
-                      <h3>${escapeHtml(module.bookLabel)} · Module ${module.module}</h3>
-                      <p class="dex-units">Unit 1：${escapeHtml(module.unitTitles[0])} · Unit 2：${escapeHtml(module.unitTitles[1])}</p>
-                    </div>
-                    <span>${moduleLearned}/${words.length}</span>
+                <section class="dex-section" data-dex-book="${escapeHtml(book.bookLabel)}">
+                  <div class="dex-book-subhead">
+                    <h3>${escapeHtml(book.bookLabel)}</h3>
+                    <span>${bookLearned}/${book.wordIds.length}</span>
                   </div>
-                  <div class="dex-grid">
-                    ${words.map((word) => {
-                      const progress = state.wordProgress[word.id];
-                      return `
-                        <button class="dex-card ${progress?.mastery ? 'learned' : ''}" data-word="${word.id}" aria-label="播放 ${escapeHtml(word.word)} 的发音" title="播放 ${escapeHtml(word.word)} 的发音">
-                          <span class="dex-speak">${uiIcon('speaker')}</span>
-                          <span class="dex-word">${escapeHtml(word.word)}</span>
-                          ${word.phonetic ? `<span class="dex-phonetic">${escapeHtml(word.phonetic)}</span>` : ''}
-                          <span class="dex-meaning">${escapeHtml(word.meaning)}</span>
-                          <span class="dex-stars">${masteryStars(progress?.mastery ?? 0)}</span>
-                          <span class="dex-stats">✓${progress?.correct ?? 0} ×${progress?.wrong ?? 0}</span>
-                        </button>
-                      `;
-                    }).join('')}
-                  </div>
+                  ${book.groups.map((group) => {
+                    const words = group.wordIds.map((id) => getWordById(id)).filter((word): word is WordEntry => Boolean(word));
+                    const groupLearned = words.filter((word) => (state.wordProgress[word.id]?.mastery ?? 0) > 0).length;
+                    const unitLine = group.unitTitles[1]
+                      ? `Unit 1：${group.unitTitles[0]} · Unit 2：${group.unitTitles[1]}`
+                      : group.label;
+                    return `
+                      <section class="dex-section">
+                        <div class="dex-section-head">
+                          <div>
+                            <h3>${escapeHtml(book.bookLabel)} · ${escapeHtml(group.label)}</h3>
+                            <p class="dex-units">${escapeHtml(unitLine)}</p>
+                          </div>
+                          <span>${groupLearned}/${words.length}</span>
+                        </div>
+                        <div class="dex-grid">
+                          ${words.map((word) => {
+                            const progress = state.wordProgress[word.id];
+                            const hasAudio = hasPronunciation(word.id);
+                            return `
+                              <button class="dex-card ${progress?.mastery ? 'learned' : ''} ${hasAudio ? '' : 'no-audio'}" data-word="${escapeHtml(word.id)}" data-has-audio="${hasAudio}" aria-label="${hasAudio ? `播放 ${escapeHtml(word.word)} 的发音` : `${escapeHtml(word.word)}，暂无发音`}" title="${hasAudio ? `播放 ${escapeHtml(word.word)} 的发音` : '暂未收录本地发音'}">
+                                ${hasAudio ? `<span class="dex-speak">${uiIcon('speaker')}</span>` : '<span class="dex-no-audio">词</span>'}
+                                <span class="dex-word">${escapeHtml(word.word)}</span>
+                                ${word.phonetic ? `<span class="dex-phonetic">${escapeHtml(word.phonetic)}</span>` : ''}
+                                <span class="dex-meaning">${escapeHtml(word.meaning)}</span>
+                                <span class="dex-stars">${masteryStars(progress?.mastery ?? 0)}</span>
+                                <span class="dex-stats">✓${progress?.correct ?? 0} ×${progress?.wrong ?? 0}</span>
+                              </button>
+                            `;
+                          }).join('')}
+                        </div>
+                      </section>
+                    `;
+                  }).join('')}
                 </section>
               `;
             }).join('')}
@@ -1156,17 +1861,26 @@ export class UIManager {
         `;
       })
       .join('');
+    const mainTextbook = getTextbookById(state.mainTextbookId);
+    const totalBooks = getSelectedTextbookIds(state)
+      .map((id) => getTextbookById(id)?.books.length ?? 0)
+      .reduce((sum, count) => sum + count, 0);
+    const hasNewTextbook = selectedIds.some((id) => id !== LEGACY_TEXTBOOK_ID);
+    const summary = selectedIds.length === 1 && selectedIds[0] === LEGACY_TEXTBOOK_ID
+      ? '按年级、学期和 Module 整理，共 8 册 80 个 Module。点击带喇叭的单词可以听发音，答错会被记入重点复习。'
+      : `主教材：${escapeHtml(mainTextbook?.name ?? '未指定')} · 已选 ${selectedIds.length} 套教材、${totalBooks} 册。${hasNewTextbook ? '所选教材含无本地音频词条，题目池没有可用音频时听音题会自动降级为看中文写英文。' : ''}`;
     this.openModal(`
-      <div class="modal-kicker">单词图鉴 · ${learned}/${TOTAL_WORD_COUNT} 已点亮</div>
+      <div class="modal-kicker">单词图鉴 · ${learned}/${totalWords} 已点亮</div>
       <h2 class="modal-title">关都单词图鉴</h2>
-      <p class="modal-subtitle">按年级、学期和 Module 整理，共 8 册 ${TOTAL_MODULE_COUNT} 个 Module。点击单词可以听发音，答错会被记入重点复习。</p>
-      <div class="dex-progress"><i style="width:${(learned / TOTAL_WORD_COUNT) * 100}%"></i></div>
+      <p class="modal-subtitle">${summary}</p>
+      <div class="dex-progress"><i style="width:${totalWords > 0 ? (learned / totalWords) * 100 : 0}%"></i></div>
       <div class="dex-body">${sections}</div>
     `, { wide: true });
     this.modalLayer.querySelectorAll<HTMLButtonElement>('.dex-card').forEach((button) => {
       button.addEventListener('click', () => {
-        const word = WORD_MAP[button.dataset.word!];
-        if (word) {
+        const wordId = button.dataset.word;
+        const word = getWordById(wordId);
+        if (word && hasPronunciation(word.id)) {
           this.speakEnglish(word.word, word.id);
           button.classList.add('speaking');
           window.setTimeout(() => button.classList.remove('speaking'), 500);
@@ -1244,20 +1958,54 @@ export class UIManager {
       { id: 'gym', label: '尼比道馆', done: state.badges.includes('灰色徽章') }
     ];
     const planned = CURRICULUM_STAGES.filter((chapter) => chapter.status === 'planned');
+    const currentRegion = KANTO_REGION_BY_MAP[state.currentMap] ?? 'pallet';
+    const completedStages = stages.filter((stage) => stage.done).length;
     this.openModal(`
-      <div class="modal-kicker">冒险进度</div>
-      <h2 class="modal-title">关都地图</h2>
-      <div class="map-current">
-        <span class="map-current-pin" aria-hidden="true">◆</span>
-        <div class="map-current-copy">
-          <small>当前位置</small>
-          <b>${escapeHtml(currentMap.name)}</b>
-          <span>${escapeHtml(currentMap.subtitle)}</span>
-        </div>
-        ${destinations.length > 0 ? `<em>已到访 ${visitedCount}/${destinations.length}</em>` : ''}
-      </div>
-      <h3 class="map-section-title">快速传送</h3>
-      <p class="map-travel-note">只能传送到已经到访的城镇和宝可梦中心；未到访地点会在抵达后解锁，剧情与区域门禁仍然生效。</p>
+      <div class="world-map-modal">
+        <header class="map-masthead">
+          <div class="map-masthead-copy">
+            <span class="map-ribbon"><i aria-hidden="true">✦</i> 冒险航图 <b>·</b> 第一章 · 尼比篇</span>
+            <h2 class="modal-title">关都手绘地图</h2>
+            <p class="map-masthead-sub">沿着暖风与海潮，把从真新镇出发的每一步都画进冒险手记。</p>
+          </div>
+          <div class="map-masthead-stats">
+            <span class="map-stat"><small>当前坐标</small><b>${escapeHtml(currentMap.name)}</b></span>
+            <span class="map-stat"><small>章节进度</small><b>${completedStages}<i>/${stages.length}</i></b></span>
+            <span class="map-wax-seal" aria-hidden="true"><i>★</i></span>
+          </div>
+        </header>
+        <section class="map-scene" aria-label="关都地图">
+          <div class="map-current">
+            <span class="map-current-pin" aria-hidden="true">◆</span>
+            <div class="map-current-copy">
+              <small>当前位置 · 正在探索</small>
+              <b>${escapeHtml(currentMap.name)}</b>
+              <span>${escapeHtml(currentMap.subtitle)}</span>
+            </div>
+            ${destinations.length > 0 ? `<em>足迹 ${visitedCount}/${destinations.length}</em>` : ''}
+          </div>
+          <div class="map-paper-frame">
+            <span class="map-paper-tape tape-left" aria-hidden="true"></span>
+            <span class="map-paper-tape tape-right" aria-hidden="true"></span>
+            ${renderKantoMapSvg(stages, currentRegion, worldTeleportUnlocked)}
+          </div>
+          <div class="map-legend" aria-label="地图图例">
+            <span><i class="legend-pin current"></i>当前位置</span>
+            <span><i class="legend-pin done"></i>已完成</span>
+            <span><i class="legend-pin next"></i>下一站</span>
+            <span><i class="legend-trail"></i>冒险路线</span>
+            <span><i class="legend-gate ${worldTeleportUnlocked ? 'unlocked' : ''}"></i>星界装置${worldTeleportUnlocked ? '已启动' : '未启动'}</span>
+          </div>
+        </section>
+        <div class="map-ledger">
+          <div class="map-ledger-main">
+            <section class="map-panel map-panel-quick">
+              <div class="map-panel-head">
+                <span class="map-panel-index">01</span>
+                <h3 class="map-section-title">快速传送</h3>
+                <span class="map-panel-rule" aria-hidden="true"></span>
+              </div>
+              <p class="map-travel-note">只能传送到已经到访的城镇和宝可梦中心；未到访地点会在抵达后解锁，剧情与区域门禁仍然生效。</p>
       ${destinations.length > 0 ? `
         <div class="map-travel-grid">
           ${destinations.map((destination) => {
@@ -1271,13 +2019,18 @@ export class UIManager {
                 : '可以传送';
             return `
               <article class="map-travel-card ${destination.current ? 'current' : ''} ${locked ? 'locked' : ''}" data-travel-card="${destination.id}">
-                <div class="map-travel-card-head">
+                <div class="map-travel-top">
+                  <span class="map-travel-icon ${destination.kind === 'center' ? 'center' : 'town'}" aria-hidden="true">${destination.kind === 'center' ? '✚' : '⌂'}</span>
                   <span class="map-travel-kind">${destination.kind === 'center' ? '宝可梦中心' : '城镇'}</span>
+                  <span class="map-travel-check" aria-hidden="true">${destination.current ? '●' : locked ? '×' : '◆'}</span>
+                </div>
+                <div class="map-travel-card-head">
                   <strong>${escapeHtml(destination.label)}</strong>
                 </div>
                 <small>${locked ? '尚未到访/抵达后解锁' : escapeHtml(map?.subtitle ?? '')}</small>
                 <button class="map-travel-button" type="button" data-travel-map="${destination.id}" ${disabled ? 'disabled' : ''}>
-                  ${destination.current ? '当前位置' : locked ? '尚未到访' : '传送前往'}
+                  <span>${destination.current ? '当前位置' : locked ? '尚未到访' : '传送前往'}</span>
+                  <i aria-hidden="true">${destination.current ? '●' : locked ? '×' : '➜'}</i>
                 </button>
                 <span class="map-travel-status">${status}</span>
               </article>
@@ -1285,68 +2038,100 @@ export class UIManager {
           }).join('')}
         </div>
       ` : '<div class="map-travel-empty">继续探索后，已到访的城镇和宝可梦中心会出现在这里。</div>'}
-      ${worlds.length > 0 ? `
-        <h3 class="map-section-title">星界传送 · 开放世界</h3>
-        <p class="world-travel-note ${worldTeleportUnlocked ? 'unlocked' : 'locked'}">${worldTeleportUnlocked
-          ? '星界装置已启动。可以传送到各世界入口；上方快速传送仍只前往已到访的城镇和宝可梦中心。'
-          : '世界传送尚未解锁。请先到真新镇右侧调查星界装置并启动它。'}</p>
-        <div class="world-travel-grid">
-          ${worlds.map((world) => {
-            const locked = !worldTeleportUnlocked;
-            const disabled = locked || world.current;
-            const planned = world.status === 'planned';
-            const status = locked
-              ? '传送装置尚未启动'
-              : world.current
-                ? '当前世界'
-                : planned
-                  ? '入口可探索，完整主线剧情待制作'
-                  : '可以传送';
-            return `
-              <article class="world-travel-card ${world.current ? 'current' : ''} ${locked ? 'locked' : ''} ${planned ? 'planned' : ''}" data-world-card="${escapeHtml(world.id)}">
-                <div class="world-travel-card-head">
-                  <span class="world-travel-kind">${planned ? '规划世界' : '可玩世界'}</span>
-                  <strong>${escapeHtml(world.name)}</strong>
-                </div>
-                <small>${escapeHtml(world.subtitle)}</small>
-                <span class="world-travel-book">${escapeHtml(world.bookLabel)}</span>
-                <button class="world-travel-button" type="button" data-world-travel="${escapeHtml(world.id)}" ${disabled ? 'disabled' : ''}>
-                  ${locked ? '尚未解锁' : world.current ? '当前世界' : '传送前往'}
-                </button>
-                <span class="world-travel-status">${status}</span>
-              </article>
-            `;
-          }).join('')}
-        </div>
-      ` : ''}
-      <h3 class="map-section-title">当前可玩 · 第一章 · 尼比篇</h3>
-      <div class="route-map">
-        ${stages.map((stage, index) => `
-          <div class="route-node ${stage.done ? 'done' : ''}">
-            <span class="route-dot">${stage.done ? '✓' : index + 1}</span>
-            <b>${stage.label}</b>
-          </div>
-          ${index < stages.length - 1 ? '<span class="route-line"></span>' : ''}
-        `).join('')}
-      </div>
-      <h3 class="map-section-title">后续课程规划</h3>
-      <div class="chapter-plan">
-        ${planned.map((chapter) => `
-          <article class="chapter-card planned">
-            <div class="chapter-card-head">
-              <div>
-                <b>${escapeHtml(chapter.title)}</b>
-                <span>${escapeHtml(chapter.bookLabel)}</span>
+            </section>
+            <section class="map-panel map-panel-route">
+              <div class="map-panel-head">
+                <span class="map-panel-index">02</span>
+                <h3 class="map-section-title">当前可玩 · 第一章 · 尼比篇</h3>
+                <span class="map-panel-rule" aria-hidden="true"></span>
               </div>
-              <em>待制作</em>
+              <div class="route-map">
+                ${stages.map((stage, index) => `
+                  <div class="route-node ${stage.done ? 'done' : ''} ${stage.id === currentRegion ? 'current' : ''}">
+                    <span class="route-dot">${stage.done ? '✓' : index + 1}</span>
+                    <b>${stage.label}</b>
+                  </div>
+                  ${index < stages.length - 1 ? '<span class="route-line"></span>' : ''}
+                `).join('')}
+              </div>
+              <div class="map-subheading">
+                <span>后续课程规划</span>
+                <small>完成第一章后继续开放</small>
+              </div>
+              <div class="chapter-plan">
+                ${planned.map((chapter) => `
+                  <article class="chapter-card planned">
+                    <div class="chapter-card-head">
+                      <div>
+                        <b>${escapeHtml(chapter.title)}</b>
+                        <span>${escapeHtml(chapter.bookLabel)}</span>
+                      </div>
+                      <em>待制作</em>
+                    </div>
+                    <p>${chapter.locations.map((location) => escapeHtml(location)).join(' · ')}</p>
+                    <small>${escapeHtml(chapter.note)}</small>
+                  </article>
+                `).join('')}
+              </div>
+            </section>
+          </div>
+          <aside class="map-ledger-side">
+            ${worlds.length > 0 ? `
+              <section class="map-panel map-panel-world">
+                <div class="map-panel-head">
+                  <span class="map-panel-index">03</span>
+                  <h3 class="map-section-title">星界传送 · 开放世界</h3>
+                  <span class="map-panel-rule" aria-hidden="true"></span>
+                </div>
+                <p class="world-travel-note ${worldTeleportUnlocked ? 'unlocked' : 'locked'}">${worldTeleportUnlocked
+                  ? '星界装置已启动。可以传送到各世界入口；上方快速传送仍只开放已到访的城镇和宝可梦中心。'
+                  : '世界传送尚未解锁。请先到真新镇右侧调查星界装置并启动它。'}</p>
+                <div class="world-travel-grid">
+                  ${worlds.map((world, index) => {
+                    const locked = !worldTeleportUnlocked;
+                    const disabled = locked || world.current;
+                    const plannedWorld = world.status === 'planned';
+                    const status = locked
+                      ? '传送装置尚未启动'
+                      : world.current
+                        ? '当前世界'
+                        : plannedWorld
+                          ? '入口可探索，完整主线剧情待制作'
+                          : '可以传送';
+                    return `
+                      <article class="world-travel-card ${world.current ? 'current' : ''} ${locked ? 'locked' : ''} ${plannedWorld ? 'planned' : ''}" data-world-card="${escapeHtml(world.id)}">
+                        <div class="world-card-sky" aria-hidden="true">
+                          <span class="world-orb orb-${(index % 4) + 1}"><i></i></span>
+                          <span class="world-orbit"></span>
+                          <span class="world-spark s1"></span>
+                          <span class="world-spark s2"></span>
+                        </div>
+                        <div class="world-travel-card-head">
+                          <span class="world-travel-kind">${plannedWorld ? '规划世界' : '可玩世界'}</span>
+                          <span class="world-card-state">${locked ? '未启动' : world.current ? '所在' : '开启'}</span>
+                        </div>
+                        <strong class="world-travel-name">${escapeHtml(world.name)}</strong>
+                        <small>${escapeHtml(world.subtitle)}</small>
+                        <span class="world-travel-book">${escapeHtml(world.bookLabel)}</span>
+                        <button class="world-travel-button" type="button" data-world-travel="${escapeHtml(world.id)}" ${disabled ? 'disabled' : ''}>
+                          <span>${locked ? '尚未解锁' : world.current ? '当前世界' : '传送前往'}</span>
+                          <i aria-hidden="true">${locked ? '×' : world.current ? '●' : '✦'}</i>
+                        </button>
+                        <span class="world-travel-status">${status}</span>
+                      </article>
+                    `;
+                  }).join('')}
+                </div>
+              </section>
+            ` : ''}
+            <div class="map-tip">
+              <span class="map-tip-mark" aria-hidden="true">!</span>
+              <p>第一章主线：击败小茂与沿路训练家，调查月见山石板，再战胜三名道馆学徒和小刚。词库收录 ${ENGLISH58_TEXTBOOK_COUNT} 套官网教材（${ENGLISH58_BOOK_COUNT} 册、${ENGLISH58_UNIQUE_WORD_COUNT} 个去重词条）与旧外研社兼容课程，当前冒险使用已选的 ${getSelectedWordCount(state)} 个词；答错不会卡关，宝可梦倒下后会回到最近的中心。</p>
             </div>
-            <p>${chapter.locations.map((location) => escapeHtml(location)).join(' · ')}</p>
-            <small>${escapeHtml(chapter.note)}</small>
-          </article>
-        `).join('')}
+          </aside>
+        </div>
       </div>
-      <div class="map-tip">第一章主线：击败小茂与沿路训练家，调查月见山石板，再战胜三名道馆学徒和小刚。课程已覆盖 8 册、${TOTAL_MODULE_COUNT} 个 Module、${TOTAL_WORD_COUNT} 个词条；答错不会卡关，宝可梦倒下后会回到最近的中心。</div>
-    `);
+    `, { wide: true, closeLabel: '关闭地图', className: 'map-modal' });
     this.modalLayer.querySelectorAll<HTMLButtonElement>('[data-travel-map]').forEach((button) => {
       button.addEventListener('click', (event) => {
         event.preventDefault();
@@ -1729,7 +2514,7 @@ export class UIManager {
           ? '火箭队战 · 使用你的队伍，击退对手'
           : '训练家对战 · 使用你的队伍，击败对方全部宝可梦';
     const units = (view.unitTitles ?? [])
-      .map(([first, second]) => `${first} / ${second}`)
+      .map(([first, second]) => second ? `${first} / ${second}` : first)
       .join(' · ');
     const sourceLine = [view.bookLabel, view.moduleLabel].filter(Boolean).join(' · ');
     const sourceBlock = sourceLine || units
@@ -2028,7 +2813,10 @@ export class UIManager {
       `;
 
       function renderQuestion(): void {
-        const speakingButton = `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>`;
+        const canSpeak = hasPronunciation(question.word.id);
+        const speakingButton = canSpeak
+          ? `<button class="speaker-button" id="question-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>`
+          : '';
         layer.innerHTML = `
           <div class="question-backdrop"></div>
           <section class="question-panel kind-${question.kind}" data-question-mode="${mode}">
@@ -2071,7 +2859,7 @@ export class UIManager {
           if (learnedOnce) return;
           learnedOnce = true;
           renderStudy('recognize');
-          ui.speakEnglish(speakText, question.word.id);
+          if (canSpeak) ui.speakEnglish(speakText, question.word.id);
         });
         input?.addEventListener('keydown', stopGameKeys);
         input?.addEventListener('keyup', stopGameKeys);
@@ -2104,14 +2892,14 @@ export class UIManager {
                 ? `<small>${escapeHtml(question.word.example)}${question.word.exampleZh ? `  ${escapeHtml(question.word.exampleZh)}` : ''}</small>`
                 : ''}
             </div>
-            <button class="feedback-speaker icon-only" type="button" aria-label="再次播放发音" title="再次播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>
+            ${canSpeak ? `<button class="feedback-speaker icon-only" type="button" aria-label="再次播放发音" title="再次播放 ${escapeHtml(question.word.word)} 的发音">${uiIcon('speaker')}</button>` : ''}
             <button class="comic-button primary icon-only" id="question-continue" type="button" aria-label="${correct ? copy.next : copy.retry}" title="${correct ? copy.next : copy.retry}">${uiIcon('next')}</button>
           `;
           layer.querySelector('.feedback-speaker')?.addEventListener('click', () => ui.speakEnglish(speakText, question.word.id));
           layer.querySelector('#question-continue')?.addEventListener('click', () => {
             finish(correct);
           });
-          window.setTimeout(() => ui.speakEnglish(speakText, question.word.id), 120);
+          if (canSpeak) window.setTimeout(() => ui.speakEnglish(speakText, question.word.id), 120);
         };
         submit?.addEventListener('click', submitAnswer);
         input?.addEventListener('keydown', (event) => {
@@ -2127,6 +2915,7 @@ export class UIManager {
         const letters = studyLetterCount(word.word);
         const chunks = studyChunksFor(word.word);
         const englishClue = word.definition ?? question.hintEn ?? '';
+        const canSpeak = hasPronunciation(word.id);
         const head = `
           <div class="question-head">
             <span class="question-kind">${uiIcon('inspect')} 先学后答</span>
@@ -2138,19 +2927,19 @@ export class UIManager {
         if (step === 'recognize') {
           const phonetic = word.phonetic
             ? `<span class="study-phonetic">${escapeHtml(word.phonetic)}</span>`
-            : '<span class="study-phonetic">音标暂未收录，可点喇叭听发音</span>';
+            : `<span class="study-phonetic">${canSpeak ? '音标暂未收录，可点喇叭听发音' : '音标暂未收录'}</span>`;
           const example = word.example
             ? `<div class="study-example"><p>${escapeHtml(word.example)}</p>${word.exampleZh ? `<span>${escapeHtml(word.exampleZh)}</span>` : ''}</div>`
-            : '<div class="study-example empty"><p>例句暂未收录，先记住上面的英文解释。</p></div>';
+            : `<div class="study-example empty"><p>例句暂未收录，${englishClue ? '先记住上面的英文解释。' : '先记住中文意思和词形。'}</p></div>`;
           content = `
             <div class="study-word-card">
-              <button class="speaker-button study-speaker" id="study-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(word.word)} 的发音">${uiIcon('speaker')}</button>
+              ${canSpeak ? `<button class="speaker-button study-speaker" id="study-speaker" type="button" aria-label="播放发音" title="播放 ${escapeHtml(word.word)} 的发音">${uiIcon('speaker')}</button>` : ''}
               <div class="study-word-main">
                 <div class="study-word">${escapeHtml(word.word)}</div>
                 <div class="study-word-meta">${phonetic}<span class="study-meaning">${escapeHtml(word.meaning)}</span></div>
               </div>
             </div>
-            <div class="study-definition-box"><b>English clue</b><p>${escapeHtml(englishClue)}</p></div>
+            ${englishClue ? `<div class="study-definition-box"><b>English clue</b><p>${escapeHtml(englishClue)}</p></div>` : ''}
             ${example}
             <div class="study-note">先认词形和意思。下一步只拆真实词块，不伪造音节。</div>
             <div class="study-actions">
@@ -2269,7 +3058,7 @@ export class UIManager {
       }
 
       renderQuestion();
-      if (question.kind === 'listen') {
+      if (question.kind === 'listen' && hasPronunciation(question.word.id)) {
         window.setTimeout(() => ui.speakEnglish(speakText, question.word.id), 180);
       }
     });
@@ -2328,10 +3117,7 @@ export class UIManager {
     audio.setSpeechDucking(false);
 
     const pronunciationFile = pronunciationFileFor(wordId, spokenText);
-    if (!pronunciationFile) {
-      this.notifySpeechFailure(`没有找到 “${spokenText}” 的本地发音`);
-      return;
-    }
+    if (!pronunciationFile) return;
     if (typeof Audio === 'undefined') {
       this.notifySpeechFailure('当前环境无法播放单词发音');
       return;
@@ -2451,7 +3237,7 @@ export class UIManager {
   }
 
   wordOf(id: string): WordEntry | undefined {
-    return WORD_MAP[id];
+    return getWordById(id);
   }
 }
 

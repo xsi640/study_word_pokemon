@@ -7,6 +7,7 @@ import { BattleScene } from './game/scenes/BattleScene';
 import { ui } from './game/ui/ui-manager';
 import { audio } from './game/core/audio-manager';
 import { createPlayer, listPlayers, loadPlayer, saveNow, state } from './game/core/game-state';
+import type { TextbookSelection } from './game/data/textbooks';
 import type { PlayerCharacter } from './game/types';
 
 audio.installUnlockHandlers();
@@ -44,8 +45,8 @@ const startBattle = (): void => {
   game.scene.start('BattleScene');
 };
 
-const beginNewGame = (name: string, character: PlayerCharacter): string | null => {
-  const result = createPlayer(name, character);
+const beginNewGame = (name: string, character: PlayerCharacter, selection: TextbookSelection): string | null => {
+  const result = createPlayer(name, character, selection);
   if (!result.ok) return result.error;
   audio.syncFromSettings();
   ui.syncSettings();

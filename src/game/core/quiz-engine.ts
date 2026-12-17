@@ -1,13 +1,99 @@
-import { WORD_MAP } from '../data/vocabulary';
 import { englishDefinitionFor } from '../data/definitions';
+import { getWordById, hasPronunciation } from '../data/textbooks';
 import type { QuizKind, QuizQuestion, WordEntry } from '../types';
 import { state } from './game-state';
 
 export const normalizeAnswer = (value: string): string =>
-  value.trim().toLowerCase().replace(/[-–—]/g, ' ').replace(/\s+/g, ' ');
+  value
+    .normalize('NFKC')
+    .replace(/[‘’‚‛`´]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[-‐‑‒–—―−]/g, ' ')
+    .replace(/^\s*\*+\s*/, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.!?,;:]+/, '')
+    .replace(/[.!?,;:]+$/, '')
+    .trim();
 
-export const answersMatch = (input: string, expected: string): boolean =>
-  normalizeAnswer(input) === normalizeAnswer(expected);
+const expandContractions = (value: string): string => value
+  .replace(/\bcan't\b/g, 'cannot')
+  .replace(/\bwon't\b/g, 'will not')
+  .replace(/\b(do|does|did|is|are|was|were|has|have|had|could|should|would|must|need)n't\b/g, '$1 not')
+  .replace(/\bi'm\b/g, 'i am')
+  .replace(/\blet's\b/g, 'let us')
+  .replace(/\b(it|that|what|who|there|he|she)'s\b/g, '$1 is')
+  .replace(/\b(i|you|we|they)'re\b/g, '$1 are')
+  .replace(/\b(i|you|we|they|he|she|it)'ll\b/g, '$1 will')
+  .replace(/\b(i|you|we|they)'ve\b/g, '$1 have')
+  .replace(/\b(i|you|we|they|he|she|it)'d\b/g, '$1 would');
+
+const contractCommonForms = (value: string): string => value
+  .replace(/\bcannot\b/g, "can't")
+  .replace(/\bwill not\b/g, "won't")
+  .replace(/\b(do|does|did|is|are|was|were|has|have|had|could|should|would|must|need) not\b/g, "$1n't")
+  .replace(/\bi am\b/g, "i'm")
+  .replace(/\blet us\b/g, "let's")
+  .replace(/\b(it|that|what|who|there|he|she) is\b/g, "$1's")
+  .replace(/\b(i|you|we|they) are\b/g, "$1're")
+  .replace(/\b(i|you|we|they|he|she|it) will\b/g, "$1'll")
+  .replace(/\b(i|you|we|they) have\b/g, "$1've")
+  .replace(/\b(i|you|we|they|he|she|it) would\b/g, "$1'd");
+
+const answerVariants = (value: string): Set<string> => {
+  const variants = new Set<string>();
+  const add = (candidate: string): void => {
+    const normalized = normalizeAnswer(candidate);
+    if (normalized) variants.add(normalized);
+  };
+  const seed = normalizeAnswer(value);
+  if (!seed) return variants;
+  add(seed);
+
+  const queue = [seed];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const before = variants.size;
+    add(expandContractions(current));
+    add(contractCommonForms(current));
+    add(current.replace(/(?:\.{3}|…)/g, ' '));
+    for (const part of current.split('=')) add(part);
+    for (const part of current.split('/')) add(part);
+    add(current.replace(/\s*\([^)]*\)/g, ''));
+    for (const match of current.matchAll(/\(([^)]*)\)/g)) {
+      const index = match.index ?? 0;
+      const prefix = current.slice(0, index);
+      const suffix = current.slice(index + match[0].length);
+      const cleaned = match[1]
+        .replace(/\b(?:amE|BrE|pl\.?|plural)\b\.?/gi, ' ')
+        .replace(/=/g, ' ')
+        .replace(/[.,]/g, ' ');
+      for (const rawItem of cleaned.split(/\s*(?:,|\/|;)\s*/)) {
+        const item = rawItem.trim();
+        if (!item) continue;
+        add(item);
+        add(`${prefix}${item}${suffix}`);
+      }
+    }
+    if (variants.size > before) {
+      for (const variant of [...variants]) {
+        if (variant !== current) queue.push(variant);
+      }
+    }
+  }
+  return variants;
+};
+
+export const answersMatch = (input: string, expected: string): boolean => {
+  const inputVariants = answerVariants(input);
+  if (inputVariants.size === 0) return false;
+  const expectedVariants = answerVariants(expected);
+  for (const variant of inputVariants) {
+    if (expectedVariants.has(variant)) return true;
+  }
+  return false;
+};
 
 const escapeRegExp = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -29,10 +115,16 @@ export function maskSpelling(word: string): string {
 }
 
 export function pickWord(poolIds: string[], kind: QuizKind): WordEntry {
-  let candidates = poolIds.map((id) => WORD_MAP[id]).filter(Boolean);
+  let candidates = poolIds
+    .map((id) => getWordById(id))
+    .filter((word): word is WordEntry => Boolean(word));
   if (kind === 'spelling') {
     const spellable = candidates.filter((word) => word.kind === 'word' && word.word.length >= 3);
     if (spellable.length > 0) candidates = spellable;
+  }
+  if (kind === 'listen') {
+    const withAudio = candidates.filter((word) => hasPronunciation(word.id));
+    if (withAudio.length > 0) candidates = withAudio;
   }
   if (candidates.length === 0) {
     throw new Error('No vocabulary available for this stage');
@@ -58,12 +150,17 @@ export function pickWord(poolIds: string[], kind: QuizKind): WordEntry {
 }
 
 export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
-  const word = pickWord(poolIds, kind);
-  const definition = englishDefinitionFor(word.id);
-
+  let effectiveKind = kind;
   if (kind === 'listen') {
+    const hasAudioCandidate = poolIds.some((id) => hasPronunciation(id));
+    if (!hasAudioCandidate) effectiveKind = 'meaning';
+  }
+  const word = pickWord(poolIds, effectiveKind);
+  const definition = englishDefinitionFor(word.id) || undefined;
+
+  if (effectiveKind === 'listen') {
     return {
-      kind,
+      kind: effectiveKind,
       word,
       prompt: '听发音，写出英文单词/短语',
       promptZh: '点小喇叭可以再听一次',
@@ -74,9 +171,9 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
     };
   }
 
-  if (kind === 'meaning') {
+  if (effectiveKind === 'meaning') {
     return {
-      kind,
+      kind: effectiveKind,
       word,
       prompt: word.meaning,
       promptZh: '看中文，写出英文单词/短语',
@@ -87,10 +184,10 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
     };
   }
 
-  if (kind === 'spelling') {
+  if (effectiveKind === 'spelling') {
     const masked = maskSpelling(word.word);
     return {
-      kind,
+      kind: effectiveKind,
       word,
       prompt: masked,
       promptZh: `${word.meaning} · 输入完整英文单词/短语`,
@@ -106,7 +203,7 @@ export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
   const blanked = word.example?.replace(new RegExp(escapeRegExp(word.word), 'i'), '_____') ?? '';
   if (!word.example || blanked === word.example) {
     return {
-      kind,
+      kind: 'meaning',
       word,
       prompt: word.meaning,
       promptZh: '根据释义写出英文单词/短语',

@@ -1,9 +1,15 @@
+import {
+  DEFAULT_TEXTBOOK_SELECTION,
+  getSelectedWordIds,
+  normalizeTextbookSelection
+} from '../data/textbooks';
+
 export const SAVE_KEY = 'word-pokemon-save-v1';
 export const SAVE_BACKUP_KEY = `${SAVE_KEY}-backup`;
 export const PLAYERS_KEY = 'word-pokemon-players-v1';
 export const PLAYERS_BACKUP_KEY = `${PLAYERS_KEY}-backup`;
 export const PLAYER_SAVE_KEY_PREFIX = `${SAVE_KEY}:player:`;
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const PLAYER_INDEX_VERSION = 1;
 
 export interface SaveStorage {
@@ -80,7 +86,23 @@ type Migration = (record: SaveRecord) => SaveRecord;
 // old local saves can always be replayed through the full chain.
 const MIGRATIONS: Record<number, Migration> = {
   1: (record) => ({ ...record, version: 2 }),
-  2: (record) => ({ ...record, version: 3 })
+  2: (record) => ({ ...record, version: 3 }),
+  3: (record) => {
+    const selection = normalizeTextbookSelection({
+      selectedTextbookIds: Array.isArray(record.selectedTextbookIds)
+        ? record.selectedTextbookIds.filter((id): id is string => typeof id === 'string')
+        : DEFAULT_TEXTBOOK_SELECTION.selectedTextbookIds,
+      mainTextbookId: typeof record.mainTextbookId === 'string'
+        ? record.mainTextbookId
+        : DEFAULT_TEXTBOOK_SELECTION.mainTextbookId
+    });
+    return {
+      ...record,
+      selectedTextbookIds: selection.selectedTextbookIds,
+      mainTextbookId: selection.mainTextbookId,
+      version: 4
+    };
+  }
 };
 
 export function migrateSaveRecord(
@@ -269,9 +291,16 @@ export function writePlayerIndex(
 export function playerSummaryFromState(id: string, value: unknown): PlayerProfileSummary {
   const record = isRecord(value) ? value : {};
   let learnedCount = 0;
+  const selection = normalizeTextbookSelection({
+    selectedTextbookIds: Array.isArray(record.selectedTextbookIds)
+      ? record.selectedTextbookIds.filter((entry): entry is string => typeof entry === 'string')
+      : undefined,
+    mainTextbookId: typeof record.mainTextbookId === 'string' ? record.mainTextbookId : undefined
+  });
+  const selectedWordIds = new Set(getSelectedWordIds(selection));
   if (isRecord(record.wordProgress)) {
-    for (const progress of Object.values(record.wordProgress)) {
-      if (isRecord(progress) && typeof progress.mastery === 'number' && progress.mastery > 0) {
+    for (const [wordId, progress] of Object.entries(record.wordProgress)) {
+      if (selectedWordIds.has(wordId) && isRecord(progress) && typeof progress.mastery === 'number' && progress.mastery > 0) {
         learnedCount += 1;
       }
     }

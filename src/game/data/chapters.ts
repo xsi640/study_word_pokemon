@@ -1,5 +1,16 @@
 import type { CurriculumModule, CurriculumStage, Grade, MapId, ModuleNumber, Term, WorldDefinition } from '../types';
 import { CURRICULUM_STAGES, idsForModules, modulesForBook } from './vocabulary';
+import {
+  DEFAULT_TEXTBOOK_SELECTION,
+  LEGACY_TEXTBOOK_ID,
+  getSelectedTextbookIds,
+  getTextbookById,
+  normalizeTextbookSelection,
+  type TextbookBookDefinition,
+  type TextbookDefinition,
+  type TextbookGroupDefinition,
+  type TextbookSelection
+} from './textbooks';
 
 export const CHAPTER_ONE_ID = 'chapter-1-pewter';
 
@@ -216,11 +227,14 @@ export const chapterForBook = (grade: number, term: string): ChapterDefinition |
 export const chapterForModule = (module: CurriculumModule): ChapterDefinition | undefined =>
   chapterById(module.chapterId);
 
+export const chapterForMap = (mapId: MapId): ChapterDefinition | undefined =>
+  CHAPTERS.find((entry) => entry.mapModules[mapId]?.length);
+
 export const worldForMap = (mapId: MapId): WorldDefinition | undefined =>
   WORLDS.find((world) => world.mapIds.includes(mapId));
 
 export const modulesForMap = (mapId: MapId): ModuleNumber[] => {
-  const chapter = CHAPTERS.find((entry) => entry.mapModules[mapId]?.length);
+  const chapter = chapterForMap(mapId);
   return chapter?.mapModules[mapId] ?? [];
 };
 
@@ -271,29 +285,138 @@ const formatUnitRanges = (modules: ModuleNumber[]): string => {
   return ranges.join('、');
 };
 
+const groupsForSlots = (
+  book: TextbookBookDefinition,
+  slots: ModuleNumber[]
+): TextbookGroupDefinition[] => {
+  const count = book.groups.length;
+  if (count === 0) return [];
+  const groups: TextbookGroupDefinition[] = [];
+  const seen = new Set<string>();
+  for (const slot of slots) {
+    const matched = count > 10
+      ? slot === 10
+        ? book.groups.slice(9)
+        : [book.groups[slot - 1]]
+      : [book.groups[(slot - 1) % count]];
+    for (const group of matched) {
+      if (!group || seen.has(group.id)) continue;
+      seen.add(group.id);
+      groups.push(group);
+    }
+  }
+  return groups;
+};
+
+const groupSpanLabel = (groups: TextbookGroupDefinition[]): string => {
+  if (groups.length <= 1) return groups[0]?.label ?? '';
+  const unitPattern = /^Unit\s+(\d+)/i;
+  const firstUnit = unitPattern.exec(groups[0].label);
+  const lastUnit = unitPattern.exec(groups[groups.length - 1].label);
+  if (firstUnit && lastUnit) return `Unit ${firstUnit[1]}–${lastUnit[1]}`;
+  return `${groups[0].label}–${groups[groups.length - 1].label}`;
+};
+
+const bookForChapterSlot = (
+  textbook: TextbookDefinition,
+  grade: Grade,
+  term: Term
+): TextbookBookDefinition | undefined => {
+  const chapter = chapterForBook(grade, term);
+  if (chapter) {
+    const byChapterId = textbook.books.find((entry) => entry.chapterId === chapter.id);
+    if (byChapterId) return byChapterId;
+  }
+  const exact = textbook.books.find((entry) => entry.grade === grade && entry.term === term);
+  if (exact) return exact;
+  if (!chapter || textbook.books.length === 0) return textbook.books[textbook.books.length - 1];
+  const chapterIndex = CHAPTERS.findIndex((entry) => entry.id === chapter.id);
+  if (chapterIndex < 0) return undefined;
+  return textbook.books[Math.min(chapterIndex, textbook.books.length - 1)];
+};
+
 export const wordSourceForModules = (
   modules: ModuleNumber[],
   grade: Grade = 3,
-  term: Term = '上'
+  term: Term = '上',
+  selection?: Partial<TextbookSelection> | null
 ): WordSource => {
   const ordered = sortedModules(modules);
-  const selected = ordered
-    .map((module) => modulesForBook(grade, term).find((entry) => entry.module === module))
-    .filter((module): module is CurriculumModule => Boolean(module));
-  if (selected.length === 0) return { ...EMPTY_WORD_SOURCE };
+  if (ordered.length === 0) return { ...EMPTY_WORD_SOURCE };
 
+  const normalized = normalizeTextbookSelection(selection ?? DEFAULT_TEXTBOOK_SELECTION);
+  const textbookIds = getSelectedTextbookIds(normalized);
+  if (textbookIds.length === 1 && textbookIds[0] === LEGACY_TEXTBOOK_ID) {
+    const selected = ordered
+      .map((module) => modulesForBook(grade, term).find((entry) => entry.module === module))
+      .filter((module): module is CurriculumModule => Boolean(module));
+    if (selected.length === 0) return { ...EMPTY_WORD_SOURCE };
+    return {
+      wordIds: idsForModules(grade, term, ordered),
+      bookLabel: selected[0].bookLabel,
+      moduleLabel: `${formatModuleNumbers(ordered)} · ${formatUnitRanges(ordered)}`,
+      unitTitles: selected.map((module) => [module.unitTitles[0], module.unitTitles[1]])
+    };
+  }
+
+  const wordIds: string[] = [];
+  const seenWords = new Set<string>();
+  const unitTitles: [string, string][] = [];
+  const seenUnits = new Set<string>();
+  const bookLabels: string[] = [];
+  const moduleLabels: string[] = [];
+  const multipleTextbooks = textbookIds.length > 1;
+
+  for (const textbookId of textbookIds) {
+    const textbook = getTextbookById(textbookId);
+    const book = textbook ? bookForChapterSlot(textbook, grade, term) : undefined;
+    if (!textbook || !book) continue;
+    const groups = groupsForSlots(book, ordered);
+    if (groups.length === 0) continue;
+
+    for (const group of groups) {
+      for (const wordId of group.wordIds) {
+        if (seenWords.has(wordId)) continue;
+        seenWords.add(wordId);
+        wordIds.push(wordId);
+      }
+      const unitKey = `${textbook.id}:${group.id}`;
+      if (!seenUnits.has(unitKey)) {
+        seenUnits.add(unitKey);
+        unitTitles.push([group.unitTitles[0], group.unitTitles[1]]);
+      }
+    }
+
+    const label = groupSpanLabel(groups);
+    if (multipleTextbooks) {
+      bookLabels.push(`${textbook.shortName} ${book.bookLabel}`);
+      moduleLabels.push(`${textbook.shortName}: ${label}`);
+    } else {
+      const prefix = textbook.id === LEGACY_TEXTBOOK_ID ? '' : `${textbook.shortName} · `;
+      bookLabels.push(`${prefix}${book.bookLabel}`);
+      moduleLabels.push(`${prefix}${label}`);
+    }
+  }
+
+  if (wordIds.length === 0) return { ...EMPTY_WORD_SOURCE };
   return {
-    wordIds: idsForModules(grade, term, ordered),
-    bookLabel: selected[0].bookLabel,
-    moduleLabel: `${formatModuleNumbers(ordered)} · ${formatUnitRanges(ordered)}`,
-    unitTitles: selected.map((module) => [module.unitTitles[0], module.unitTitles[1]])
+    wordIds,
+    bookLabel: bookLabels.join(' + '),
+    moduleLabel: moduleLabels.join(' ｜ '),
+    unitTitles
   };
 };
 
-export const wordSourceForMap = (mapId: MapId): WordSource => {
-  const chapter = CHAPTERS.find((entry) => entry.mapModules[mapId]?.length);
+export const wordSourceForMap = (
+  mapId: MapId,
+  selection?: Partial<TextbookSelection> | null
+): WordSource => {
+  const chapter = chapterForMap(mapId);
   if (!chapter) return { ...EMPTY_WORD_SOURCE };
-  return wordSourceForModules(chapter.mapModules[mapId] ?? [], chapter.grade, chapter.term);
+  return wordSourceForModules(chapter.mapModules[mapId] ?? [], chapter.grade, chapter.term, selection);
 };
 
-export const wordPoolForMap = (mapId: MapId): string[] => wordSourceForMap(mapId).wordIds;
+export const wordPoolForMap = (
+  mapId: MapId,
+  selection?: Partial<TextbookSelection> | null
+): string[] => wordSourceForMap(mapId, selection).wordIds;

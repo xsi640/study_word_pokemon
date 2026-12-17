@@ -127,6 +127,8 @@ export interface WordEntry {
   bookLabel: string;
   chapterId: string;
   kind: 'word' | 'phrase';
+  textbookId?: string;
+  groupLabel?: string;
   example?: string;
   exampleZh?: string;
   marked?: 'outside_core';
@@ -256,6 +258,8 @@ export interface GameState {
   started: boolean;
   playerName: string;
   playerCharacter: PlayerCharacter;
+  selectedTextbookIds: string[];
+  mainTextbookId: string;
   starterId: string | null;
   currentMap: MapId;
   visitedMaps: MapId[];

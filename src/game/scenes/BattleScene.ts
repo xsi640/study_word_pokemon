@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
+import { DUNGEON_MAP_IDS } from '../data/maps';
 import { SPECIES } from '../data/species';
+import { wordSourceForMap } from '../data/chapters';
 import { makeQuestion } from '../core/quiz-engine';
 import {
   chooseEnemyMove,
@@ -970,7 +971,11 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private wordPool(): string[] {
-    return this.snapshot.wordPool ?? MAPS[this.snapshot.sourceMap]?.wordPool ?? [];
+    if (this.snapshot.wordPool && this.snapshot.wordPool.length > 0) return this.snapshot.wordPool;
+    return wordSourceForMap(this.snapshot.sourceMap, {
+      selectedTextbookIds: state.selectedTextbookIds,
+      mainTextbookId: state.mainTextbookId
+    }).wordIds;
   }
 
   private async useMove(move: MoveDefinition): Promise<void> {

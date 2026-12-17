@@ -1,6 +1,13 @@
 import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
 import { ELEMENT_TYPES, MOVES, SPECIES } from '../data/species';
-import { WORD_MAP } from '../data/vocabulary';
+import {
+  DEFAULT_TEXTBOOK_SELECTION,
+  getSelectedWordIds,
+  getWordById,
+  normalizeTextbookSelection,
+  validateTextbookSelection,
+  type TextbookSelection
+} from '../data/textbooks';
 import type {
   BattleMode,
   BattleSnapshot,
@@ -65,6 +72,8 @@ export const DEFAULT_STATE: GameState = {
   started: false,
   playerName: '小训练家',
   playerCharacter: 'red',
+  selectedTextbookIds: [...DEFAULT_TEXTBOOK_SELECTION.selectedTextbookIds],
+  mainTextbookId: DEFAULT_TEXTBOOK_SELECTION.mainTextbookId,
   starterId: null,
   currentMap: 'pallet',
   visitedMaps: ['pallet'],
@@ -200,7 +209,7 @@ function normalizeBattle(value: unknown): BattleSnapshot | null {
   if (enemyTeam.length === 0) return null;
   const sourceMap = isMapId(value.sourceMap) ? value.sourceMap : 'pallet';
   const wordPool = Array.isArray(value.wordPool)
-    ? [...new Set(value.wordPool.filter((id): id is string => typeof id === 'string' && Boolean(WORD_MAP[id])))]
+    ? [...new Set(value.wordPool.filter((id): id is string => typeof id === 'string' && Boolean(getWordById(id))))]
     : [];
   const unitTitles = Array.isArray(value.unitTitles)
     ? value.unitTitles
@@ -270,6 +279,12 @@ function normalizeState(record: SaveRecord): GameState | null {
   const playerCharacter = PLAYER_CHARACTERS.includes(record.playerCharacter as PlayerCharacter)
     ? record.playerCharacter as PlayerCharacter
     : 'red';
+  const textbookSelection = normalizeTextbookSelection({
+    selectedTextbookIds: Array.isArray(record.selectedTextbookIds)
+      ? record.selectedTextbookIds.filter((id): id is string => typeof id === 'string')
+      : undefined,
+    mainTextbookId: typeof record.mainTextbookId === 'string' ? record.mainTextbookId : undefined
+  });
   const flags: Record<string, boolean> = {};
   if (isRecord(record.flags)) {
     for (const [flag, value] of Object.entries(record.flags)) {
@@ -285,6 +300,8 @@ function normalizeState(record: SaveRecord): GameState | null {
     started: record.started === true,
     playerName: typeof record.playerName === 'string' && record.playerName ? record.playerName : DEFAULT_STATE.playerName,
     playerCharacter,
+    selectedTextbookIds: textbookSelection.selectedTextbookIds,
+    mainTextbookId: textbookSelection.mainTextbookId,
     starterId: typeof record.starterId === 'string' && SPECIES[record.starterId] ? record.starterId : null,
     currentMap,
     visitedMaps,
@@ -471,12 +488,18 @@ export function getActivePlayerSaveKey(): string {
 
 export type CreatePlayerResult = { ok: true; id: string } | { ok: false; error: string };
 
-export function createPlayer(name: string, character: PlayerCharacter): CreatePlayerResult {
+export function createPlayer(
+  name: string,
+  character: PlayerCharacter,
+  selection: TextbookSelection = DEFAULT_TEXTBOOK_SELECTION
+): CreatePlayerResult {
   const error = validatePlayerName(name);
   if (error) return { ok: false, error };
   if (!PLAYER_CHARACTERS.includes(character)) {
     return { ok: false, error: '请选择一名主人公。' };
   }
+  const textbookError = validateTextbookSelection(selection);
+  if (textbookError) return { ok: false, error: textbookError };
   if (pendingSaveTimer) {
     clearTimeout(pendingSaveTimer);
     pendingSaveTimer = null;
@@ -490,6 +513,8 @@ export function createPlayer(name: string, character: PlayerCharacter): CreatePl
   fresh.started = true;
   fresh.playerName = normalizePlayerName(name);
   fresh.playerCharacter = character;
+  fresh.selectedTextbookIds = [...selection.selectedTextbookIds];
+  fresh.mainTextbookId = selection.mainTextbookId;
   fresh.savedAt = Date.now();
   Object.assign(state, fresh);
   activePlayerId = id;
@@ -679,7 +704,13 @@ export function getMastery(wordId: string): number {
 }
 
 export function getLearnedCount(): number {
-  return Object.values(state.wordProgress).filter((progress) => progress.mastery > 0).length;
+  const selectedWordIds = new Set(getSelectedWordIds({
+    selectedTextbookIds: state.selectedTextbookIds,
+    mainTextbookId: state.mainTextbookId
+  }));
+  return Object.entries(state.wordProgress)
+    .filter(([wordId, progress]) => selectedWordIds.has(wordId) && progress.mastery > 0)
+    .length;
 }
 
 export function getFirstHealthyIndex(): number {
