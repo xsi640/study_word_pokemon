@@ -41,6 +41,12 @@ export type MapId =
   | 'forest-deep'
   | 'forest-north'
   | 'cave'
+  | 'cave-depths-1'
+  | 'cave-depths-2'
+  | 'cave-core'
+  | 'pallet-cavern'
+  | 'viridian-cavern'
+  | 'pewter-mine'
   | 'pewter'
   | 'centerPewter'
   | 'martPewter'
@@ -51,9 +57,16 @@ export type MapId =
   | 'world-fuchsia'
   | 'world-cinnabar'
   | 'world-indigo'
-  | 'world-champion';
+  | 'world-champion'
+  | 'world-cerulean-dungeon'
+  | 'world-vermilion-dungeon'
+  | 'world-celadon-dungeon'
+  | 'world-fuchsia-dungeon'
+  | 'world-cinnabar-dungeon'
+  | 'world-indigo-dungeon'
+  | 'world-champion-dungeon';
 
-export type BattleMode = 'wild' | 'trainer' | 'rocket' | 'gym';
+export type BattleMode = 'wild' | 'trainer' | 'rocket' | 'gym' | 'boss';
 
 export type MoveEffect =
   | 'tackle'
@@ -216,6 +229,7 @@ export interface BattleSnapshot {
   turn: number;
   sourceMap: MapId;
   flagsOnWin: string[];
+  catchOnlyFlags?: string[];
   rewardCoins: number;
   badge?: string;
   catchableSpeciesId?: string;
@@ -287,7 +301,8 @@ export interface NpcDefinition {
   x: number;
   y: number;
   dialogue: string[];
-  action?: 'oak' | 'mom' | 'nurse' | 'shop' | 'trainer' | 'rocket' | 'brock' | 'sign' | 'gate' | 'hint';
+  postDefeatDialogue?: string[];
+  action?: 'oak' | 'mom' | 'nurse' | 'shop' | 'trainer' | 'rocket' | 'brock' | 'boss' | 'sign' | 'gate' | 'hint';
   trainerTitle?: string;
   enemyTeam?: { speciesId: string; level: number }[];
   wordModules?: ModuleNumber[];
@@ -301,12 +316,15 @@ export interface NpcDefinition {
 export interface PropDefinition {
   x: number;
   y: number;
-  kind: 'sign' | 'flower' | 'rock' | 'lamp' | 'cave' | 'waygate';
+  kind: 'sign' | 'flower' | 'rock' | 'lamp' | 'cave' | 'waygate' | 'altar';
   text?: string;
+  caughtText?: string;
   requireFlag?: string;
   requireFlags?: string[];
   blockedMessage?: string;
   setFlag?: string;
+  staticSpeciesId?: string;
+  staticLevel?: number;
 }
 
 export interface BuildingDefinition {

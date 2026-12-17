@@ -197,6 +197,9 @@ const expectedMapMusic = {
   'forest-deep': 'forest',
   'forest-north': 'forest',
   cave: 'cave',
+  'cave-depths-1': 'cave',
+  'cave-depths-2': 'cave',
+  'cave-core': 'cave',
   lab: 'indoor',
   centerPallet: 'indoor',
   martPallet: 'indoor',
@@ -211,7 +214,17 @@ const expectedMapMusic = {
   'world-fuchsia': 'route',
   'world-cinnabar': 'route',
   'world-indigo': 'route',
-  'world-champion': 'route'
+  'world-champion': 'route',
+  'pallet-cavern': 'cave',
+  'viridian-cavern': 'cave',
+  'pewter-mine': 'cave',
+  'world-cerulean-dungeon': 'cave',
+  'world-vermilion-dungeon': 'cave',
+  'world-celadon-dungeon': 'cave',
+  'world-fuchsia-dungeon': 'cave',
+  'world-cinnabar-dungeon': 'cave',
+  'world-indigo-dungeon': 'cave',
+  'world-champion-dungeon': 'cave'
 };
 const mapMusicMismatch = Object.entries(expectedMapMusic).filter(([mapId, track]) => mapMusicTracks[mapId] !== track);
 if (mapMusicMismatch.length > 0 || Object.keys(mapMusicTracks).length !== Object.keys(expectedMapMusic).length) {
@@ -261,7 +274,7 @@ const curriculum = await page.evaluate(async () => {
   const progression = await import('/src/game/core/progression.ts');
   const battleEngine = await import('/src/game/core/battle-engine.ts');
   const battleEffects = await import('/src/game/scenes/battle-effects/core.ts');
-  const { MAPS, MAP_ORDER } = await import('/src/game/data/maps.ts');
+  const { MAPS, MAP_ORDER, DUNGEON_MAP_IDS } = await import('/src/game/data/maps.ts');
   const books = new Set(vocab.CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`));
   const modulesPerBook = [...books].map((book) => vocab.CURRICULUM_MODULES.filter((module) => `${module.grade}${module.term}` === book).length);
   const missingWordIds = vocab.CURRICULUM_MODULES.flatMap((module) => module.wordIds.filter((id) => !vocab.WORD_MAP[id]));
@@ -284,19 +297,25 @@ const curriculum = await page.evaluate(async () => {
     };
   });
   const expectedPools = {
+    'pallet-cavern': vocab.idsForModules(3, '上', [1]),
     route1: vocab.idsForModules(3, '上', [1]),
     'route1-meadow': vocab.idsForModules(3, '上', [1]),
     'route1-grove': vocab.idsForModules(3, '上', [1]),
     'route1-hill': vocab.idsForModules(3, '上', [1]),
     'route1-north': vocab.idsForModules(3, '上', [1]),
     viridian: vocab.idsForModules(3, '上', [2]),
+    'viridian-cavern': vocab.idsForModules(3, '上', [2, 3]),
     route2: vocab.idsForModules(3, '上', [3]),
     'route2-grove': vocab.idsForModules(3, '上', [3]),
     cave: vocab.idsForModules(3, '上', [4]),
+    'cave-depths-1': vocab.idsForModules(3, '上', [4]),
+    'cave-depths-2': vocab.idsForModules(3, '上', [4]),
+    'cave-core': vocab.idsForModules(3, '上', [1, 2, 3, 4]),
     forest: vocab.idsForModules(3, '上', [5]),
     'forest-deep': vocab.idsForModules(3, '上', [5]),
     'forest-north': vocab.idsForModules(3, '上', [5]),
     pewter: vocab.idsForModules(3, '上', [6, 7, 8]),
+    'pewter-mine': vocab.idsForModules(3, '上', [6, 7, 8]),
     centerPewter: vocab.idsForModules(3, '上', [9, 10]),
     gym: vocab.idsForModules(3, '上', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
   };
@@ -307,6 +326,19 @@ const curriculum = await page.evaluate(async () => {
   const forestExit = MAPS['forest-north'].portals.find((portal) => portal.targetMap === 'pewter');
   const caveTablet = MAPS.cave.props.find((prop) => prop.setFlag === 'caveTabletRead');
   const gymEntrance = MAPS.pewter.portals.find((portal) => portal.targetMap === 'gym');
+  const caveDepthsGate = MAPS.cave.portals.find((portal) => portal.targetMap === 'cave-depths-1');
+  const caveDepthsOne = MAPS['cave-depths-1'];
+  const caveDepthsTwo = MAPS['cave-depths-2'];
+  const caveCore = MAPS['cave-core'];
+  const caveDungeonBoss = caveCore.npcs.find((npc) => npc.action === 'boss');
+  const caveDungeonAltar = caveCore.props.find((prop) => prop.kind === 'altar');
+  const caveDungeonRareEncounters =
+    ['dragonair', 'lapras', 'snorlax', 'chansey', 'gengar']
+      .every((speciesId) => caveCore.encounters.some((entry) => entry.speciesId === speciesId)) &&
+    ['dratini', 'lapras', 'snorlax', 'clefable']
+      .every((speciesId) => caveDepthsOne.encounters.some((entry) => entry.speciesId === speciesId)) &&
+    ['dragonair', 'lapras', 'snorlax', 'gengar']
+      .every((speciesId) => caveDepthsTwo.encounters.some((entry) => entry.speciesId === speciesId));
   const gymTrainerFlags = MAPS.gym.npcs
     .filter((npc) => npc.setFlag?.startsWith('gymTrainer'))
     .map((npc) => npc.setFlag);
@@ -314,10 +346,90 @@ const curriculum = await page.evaluate(async () => {
     const tile = map.terrain[y]?.[x];
     if (!tile || ['T', 'w', 'B', 'W', 'R', '#', 'S', 'D'].includes(tile)) return false;
     if (map.npcs.some((npc) => npc.x === x && npc.y === y)) return false;
-    if (map.props.some((prop) => prop.x === x && prop.y === y && ['sign', 'rock', 'cave', 'waygate'].includes(prop.kind))) return false;
+    if (map.props.some((prop) => prop.x === x && prop.y === y && ['sign', 'rock', 'cave', 'waygate', 'altar'].includes(prop.kind))) return false;
     if (map.portals.some((portal) => portal.x === x && portal.y === y)) return false;
     return true;
   };
+  const expectedDungeons = [
+    { id: 'pallet-cavern', entryMap: 'pallet', bossFlag: 'palletCavernBossDefeated', altarSpeciesId: 'dratini', altarLevel: 12, altarFlag: 'palletCavernDratiniCaught' },
+    { id: 'viridian-cavern', entryMap: 'viridian', bossFlag: 'viridianCavernBossDefeated', altarSpeciesId: 'scyther', altarLevel: 16, altarFlag: 'viridianCavernScytherCaught' },
+    { id: 'pewter-mine', entryMap: 'pewter', bossFlag: 'pewterMineBossDefeated', altarSpeciesId: 'aerodactyl', altarLevel: 20, altarFlag: 'pewterMineAerodactylCaught' },
+    { id: 'world-cerulean-dungeon', entryMap: 'world-cerulean', bossFlag: 'ceruleanDungeonBossDefeated', altarSpeciesId: 'gyarados', altarLevel: 25, altarFlag: 'ceruleanDungeonGyaradosCaught' },
+    { id: 'world-vermilion-dungeon', entryMap: 'world-vermilion', bossFlag: 'vermilionDungeonBossDefeated', altarSpeciesId: 'electabuzz', altarLevel: 30, altarFlag: 'vermilionDungeonElectabuzzCaught' },
+    { id: 'world-celadon-dungeon', entryMap: 'world-celadon', bossFlag: 'celadonDungeonBossDefeated', altarSpeciesId: 'exeggutor', altarLevel: 34, altarFlag: 'celadonDungeonExeggutorCaught' },
+    { id: 'world-fuchsia-dungeon', entryMap: 'world-fuchsia', bossFlag: 'fuchsiaDungeonBossDefeated', altarSpeciesId: 'kangaskhan', altarLevel: 38, altarFlag: 'fuchsiaDungeonKangaskhanCaught' },
+    { id: 'world-cinnabar-dungeon', entryMap: 'world-cinnabar', bossFlag: 'cinnabarDungeonBossDefeated', altarSpeciesId: 'moltres', altarLevel: 50, altarFlag: 'cinnabarDungeonMoltresCaught' },
+    { id: 'world-indigo-dungeon', entryMap: 'world-indigo', bossFlag: 'indigoDungeonBossDefeated', altarSpeciesId: 'articuno', altarLevel: 55, altarFlag: 'indigoDungeonArticunoCaught' },
+    { id: 'world-champion-dungeon', entryMap: 'world-champion', bossFlag: 'championDungeonBossDefeated', altarSpeciesId: 'mew', altarLevel: 70, altarFlag: 'championDungeonMewCaught' }
+  ];
+  const dungeonChecks = expectedDungeons.map((expected) => {
+    const dungeon = MAPS[expected.id];
+    const entry = MAPS[expected.entryMap];
+    const boss = dungeon.npcs.find((npc) => npc.action === 'boss');
+    const altar = dungeon.props.find((prop) => prop.kind === 'altar');
+    const entryPortal = entry.portals.find((portal) => portal.targetMap === expected.id);
+    const returnPortal = dungeon.portals.find((portal) => portal.targetMap === expected.entryMap);
+    const caveProp = entry.props.find((prop) =>
+      prop.kind === 'cave' && prop.x === entryPortal?.x && prop.y === entryPortal?.y - 1
+    );
+    const pathWalkable = (map, x, y) => {
+      const tile = map.terrain[y]?.[x];
+      if (!tile || ['T', 'w', 'B', 'W', 'R', '#', 'S', 'D'].includes(tile)) return false;
+      if (map.npcs.some((npc) => npc.x === x && npc.y === y)) return false;
+      if (map.props.some((prop) => prop.x === x && prop.y === y && ['sign', 'rock', 'cave', 'waygate', 'altar'].includes(prop.kind))) return false;
+      return true;
+    };
+    const reachable = new Set();
+    if (entryPortal && pathWalkable(dungeon, entryPortal.targetX, entryPortal.targetY)) {
+      const queue = [[entryPortal.targetX, entryPortal.targetY]];
+      while (queue.length > 0) {
+        const [x, y] = queue.shift();
+        const key = `${x},${y}`;
+        if (reachable.has(key) || !pathWalkable(dungeon, x, y)) continue;
+        reachable.add(key);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) queue.push([x + dx, y + dy]);
+      }
+    }
+    const adjacentReachable = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .some(([dx, dy]) => reachable.has(`${x + dx},${y + dy}`));
+    return {
+      id: expected.id,
+      linked: Boolean(caveProp && entryPortal && returnPortal),
+      entrySafe: Boolean(entryPortal && canStand(dungeon, entryPortal.targetX, entryPortal.targetY)),
+      returnSafe: Boolean(returnPortal && canStand(entry, returnPortal.targetX, returnPortal.targetY)),
+      bossPath: Boolean(boss && adjacentReachable(boss.x, boss.y)),
+      altarPath: Boolean(altar && adjacentReachable(altar.x, altar.y)),
+      bossValid: Boolean(boss &&
+        boss.x === 13 &&
+        boss.y === 6 &&
+        boss.setFlag === expected.bossFlag &&
+        (boss.enemyTeam?.length ?? 0) >= 3 &&
+        (boss.postDefeatDialogue?.length ?? 0) > 0 &&
+        boss.rewardCoins === undefined),
+      altarValid: Boolean(altar &&
+        altar.x === 13 &&
+        altar.y === 3 &&
+        altar.requireFlag === expected.bossFlag &&
+        altar.staticSpeciesId === expected.altarSpeciesId &&
+        altar.staticLevel === expected.altarLevel &&
+        altar.setFlag === expected.altarFlag),
+      rareEncounter: dungeon.encounters.some((entry) => entry.weight <= 8 && Boolean(species.SPECIES[entry.speciesId])),
+      modulesRegistered: chapters.modulesForMap(expected.id).length > 0 && dungeon.wordPool.length > 0,
+      worldRegistered: chapters.worldForMap(expected.id)?.mapIds.includes(expected.id) === true
+    };
+  });
+  const dungeonFlags = expectedDungeons.flatMap((expected) => [expected.bossFlag, expected.altarFlag]);
+  const allSetFlags = Object.values(MAPS).flatMap((map) => [
+    ...map.npcs.map((npc) => npc.setFlag).filter(Boolean),
+    ...map.props.map((prop) => prop.setFlag).filter(Boolean)
+  ]);
+  const dungeonFlagsUnique = new Set(dungeonFlags).size === dungeonFlags.length &&
+    dungeonFlags.every((flag) => allSetFlags.filter((candidate) => candidate === flag).length === 1);
+  const allDungeonsValid = expectedDungeons.length === 10 &&
+    expectedDungeons.every((expected) => DUNGEON_MAP_IDS.includes(expected.id)) &&
+    dungeonChecks.every((check) =>
+      Object.entries(check).filter(([key]) => key !== 'id').every(([, value]) => value === true)
+    );
   const cityFacilitySpecs = [
     { town: 'pallet', center: 'centerPallet', mart: 'martPallet' },
     { town: 'viridian', center: 'centerViridian', mart: 'martViridian' },
@@ -360,9 +472,13 @@ const curriculum = await page.evaluate(async () => {
     'route2', 'route2-grove',
     'forest', 'forest-deep', 'forest-north',
     'cave',
+    'cave-depths-1', 'cave-depths-2', 'cave-core',
     'pewter', 'centerPewter', 'martPewter', 'gym',
     'world-cerulean', 'world-vermilion', 'world-celadon', 'world-fuchsia',
-    'world-cinnabar', 'world-indigo', 'world-champion'
+    'world-cinnabar', 'world-indigo', 'world-champion',
+    'pallet-cavern', 'viridian-cavern', 'pewter-mine',
+    'world-cerulean-dungeon', 'world-vermilion-dungeon', 'world-celadon-dungeon', 'world-fuchsia-dungeon',
+    'world-cinnabar-dungeon', 'world-indigo-dungeon', 'world-champion-dungeon'
   ];
   const route1Chain = ['route1', 'route1-meadow', 'route1-grove', 'route1-hill', 'route1-north', 'viridian'];
   const route2Chain = ['route2', 'route2-grove', 'forest', 'forest-deep', 'forest-north', 'pewter'];
@@ -754,6 +870,26 @@ const curriculum = await page.evaluate(async () => {
         .every((flag) => forestExit.requireFlags.includes(flag)),
     caveTabletGate: caveTablet?.requireFlags?.length === 2 &&
       ['caveScoutDefeated', 'rocketCaveDefeated'].every((flag) => caveTablet.requireFlags.includes(flag)),
+    caveDepthsGate: caveDepthsGate?.requireFlag === 'caveTabletRead' && caveDepthsGate?.x === 3 && caveDepthsGate?.y === 10,
+    caveDepthsConnected: Boolean(
+      caveDepthsOne.portals.some((portal) => portal.targetMap === 'cave' && portal.targetX === 4 && portal.targetY === 10) &&
+      caveDepthsOne.portals.some((portal) => portal.targetMap === 'cave-depths-2' && portal.targetX === 13 && portal.targetY === 14) &&
+      caveDepthsTwo.portals.some((portal) => portal.targetMap === 'cave-depths-1' && portal.targetX === 13 && portal.targetY === 1) &&
+      caveDepthsTwo.portals.some((portal) => portal.targetMap === 'cave-core' && portal.targetX === 13 && portal.targetY === 14) &&
+      caveCore.portals.some((portal) => portal.targetMap === 'cave-depths-2' && portal.targetX === 13 && portal.targetY === 1)
+    ),
+    caveDungeonBoss: caveDungeonBoss?.action === 'boss' &&
+      caveDungeonBoss?.x === 13 &&
+      caveDungeonBoss?.y === 6 &&
+      caveDungeonBoss?.setFlag === 'caveDungeonBossDefeated' &&
+      caveDungeonBoss?.enemyTeam?.length === 3 &&
+      caveDungeonBoss?.rewardCoins === undefined,
+    caveDungeonAltar: caveDungeonAltar?.x === 13 &&
+      caveDungeonAltar?.y === 3 &&
+      caveDungeonAltar?.requireFlag === 'caveDungeonBossDefeated' &&
+      caveDungeonAltar?.staticSpeciesId === 'mewtwo' &&
+      caveDungeonAltar?.staticLevel === 70 &&
+      caveDungeonAltar?.setFlag === 'mewtwoCaught',
     gymTabletGate: gymEntrance?.requireFlag === 'caveTabletRead',
     gymThreeTrainers: gymTrainerFlags.length === 3 &&
       ['gymTrainer1Defeated', 'gymTrainer2Defeated', 'gymTrainer3Defeated'].every((flag) => gymTrainerFlags.includes(flag))
@@ -764,8 +900,11 @@ const curriculum = await page.evaluate(async () => {
     modules: chapter.modules.length,
     mapCount: Object.keys(chapter.mapModules).length
   }));
-  const chapterPoolsMatch = Object.keys(chapters.CHAPTER_ONE_MAP_MODULES)
-    .every((mapId) => JSON.stringify(chapters.wordPoolForMap(mapId)) === JSON.stringify(MAPS[mapId].wordPool));
+  const chapterPoolsMatch = chapters.CHAPTERS.every((chapter) =>
+    Object.keys(chapter.mapModules).every((mapId) =>
+      JSON.stringify(chapters.wordPoolForMap(mapId)) === JSON.stringify(MAPS[mapId].wordPool)
+    )
+  );
   const route1WordSource = chapters.wordSourceForMap('route1');
   const rocketNpc = MAPS.viridian.npcs.find((npc) => npc.id === 'viridian-rocket');
   const signatureEffects = ['petal-dance', 'flame-wheel', 'aqua-jet', 'thunderbolt', 'hyper-fang'];
@@ -795,6 +934,10 @@ const curriculum = await page.evaluate(async () => {
     audioQuestions,
     mapPoolMatches,
     mainlineLatches,
+    caveDungeonRareEncounters,
+    allDungeonsValid,
+    dungeonChecks,
+    dungeonFlagsUnique,
     chapterSummary,
     chapterPoolsMatch,
     route1WordSource,
@@ -849,6 +992,9 @@ if (!curriculum.mapPoolMatches) throw new Error('Map word pools do not match cur
 if (Object.values(curriculum.mainlineLatches).some((passed) => !passed)) {
   throw new Error(`Extended mainline gate chain is incomplete: ${JSON.stringify(curriculum.mainlineLatches)}`);
 }
+if (!curriculum.caveDungeonRareEncounters) {
+  throw new Error('Mt. Moon depths must include rare wild encounters');
+}
 if (!curriculum.mapOrderMatches) throw new Error('Map order must include every expanded scene');
 if (!curriculum.cityFacilitiesOk) {
   throw new Error(`Every city needs enterable center and mart facilities: ${JSON.stringify({
@@ -896,6 +1042,12 @@ if (
   throw new Error(`Chapter configuration is incomplete: ${JSON.stringify(curriculum.chapterSummary)}`);
 }
 if (!curriculum.chapterPoolsMatch) throw new Error('Chapter map modules do not match map word pools');
+if (!curriculum.allDungeonsValid || !curriculum.dungeonFlagsUnique) {
+  throw new Error(`Town and world dungeon configuration is incomplete: ${JSON.stringify({
+    checks: curriculum.dungeonChecks,
+    flagsUnique: curriculum.dungeonFlagsUnique
+  })}`);
+}
 if (
   !curriculum.route1WordSource.wordIds.length ||
   !curriculum.route1WordSource.bookLabel.includes('三年级上册') ||
@@ -3178,6 +3330,439 @@ if (
 }
 await centerEdgeContext.close();
 
+const caveDungeonContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await caveDungeonContext.addInitScript((save) => {
+  if (sessionStorage.getItem('__cave_dungeon_seeded')) return;
+  localStorage.clear();
+  localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
+  sessionStorage.setItem('__cave_dungeon_seeded', '1');
+}, {
+  version: 3,
+  started: true,
+  playerName: '副本测试',
+  playerCharacter: 'red',
+  starterId: 'squirtle',
+  currentMap: 'cave-core',
+  visitedMaps: ['pallet', 'route1', 'viridian', 'route2', 'cave', 'cave-depths-1', 'cave-depths-2', 'cave-core'],
+  playerX: 13,
+  playerY: 14,
+  facing: 'up',
+  party: [{
+    uid: 'dungeon-starter',
+    speciesId: 'blastoise',
+    level: 50,
+    hp: 200,
+    maxHp: 200,
+    moves: [],
+    xp: 0,
+    xpToNext: 0
+  }],
+  pc: [],
+  inventory: { pokeballs: 4, potions: 2 },
+  coins: 200,
+  badges: [],
+  seenSpecies: ['blastoise'],
+  caughtSpecies: ['blastoise'],
+  wordProgress: {},
+  flags: {
+    hasStarter: true,
+    caveScoutDefeated: true,
+    rocketCaveDefeated: true,
+    caveTabletRead: true
+  },
+  settings: { reducedEffects: true },
+  totalSteps: 0,
+  trailProgress: 0,
+  lastCenter: { map: 'centerPewter', x: 13, y: 13 },
+  activeBattle: null,
+  pendingToast: null,
+  savedAt: 1
+});
+const cavePage = await caveDungeonContext.newPage();
+cavePage.on('console', (message) => {
+  if (message.type() === 'error') errors.push(`cave dungeon console: ${message.text()}`);
+});
+cavePage.on('pageerror', (error) => errors.push(`cave dungeon pageerror: ${error.message}`));
+const waitCave = (ms) => cavePage.waitForTimeout(ms);
+const waitCaveWorld = async () => {
+  await cavePage.waitForFunction(
+    () => {
+      const app = window.__wordPokemon;
+      const scene = app?.game.scene.getScene('WorldScene');
+      return app?.game.scene.isActive('WorldScene') &&
+        app.state.currentMap === 'cave-core' &&
+        scene?.map?.id === 'cave-core' &&
+        Boolean(scene.player?.setPosition) &&
+        Boolean(document.querySelector('.hud-map'));
+    },
+    null,
+    { timeout: 12000 }
+  );
+  await waitCave(220);
+};
+const placeCavePlayer = async (x, y, facing) => {
+  await cavePage.evaluate(({ x, y, facing }) => {
+    const { game, state, save } = window.__wordPokemon;
+    const scene = game.scene.getScene('WorldScene');
+    const tile = 48;
+    state.playerX = x;
+    state.playerY = y;
+    state.facing = facing;
+    scene.facing = facing;
+    scene.player.setPosition(x * tile + tile / 2, y * tile + tile / 2);
+    scene.playerShadow.setPosition(x * tile + tile / 2, y * tile + tile / 2 + 15);
+    scene.player.setDepth(y * tile + tile / 2);
+    scene.player.anims.stop();
+    save();
+  }, { x, y, facing });
+  await waitCave(180);
+};
+const closeCaveDialogue = async () => {
+  for (let step = 0; step < 50; step += 1) {
+    if (!(await cavePage.locator('.dialogue-box').count())) return;
+    await cavePage.locator('.dialogue-box').click();
+    await waitCave(140);
+  }
+  throw new Error('Cave dialogue did not close');
+};
+const answerCaveQuestion = async (correct) => {
+  await cavePage.waitForSelector('#question-input', { timeout: 10000 });
+  const answer = correct
+    ? await cavePage.evaluate(() => window.__wordPokemon.ui.lastQuestion?.answer)
+    : 'zzzz-not-the-answer';
+  if (typeof answer !== 'string' || answer.length === 0) {
+    throw new Error('Cave question answer is missing');
+  }
+  await cavePage.locator('#question-input').fill(answer);
+  await cavePage.locator('#question-input').press('Enter');
+  await cavePage.waitForSelector('.question-feedback.show', { timeout: 8000 });
+  await cavePage.locator('#question-continue').click();
+  await waitCave(320);
+};
+
+await cavePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await cavePage.waitForSelector('#title-continue', { timeout: 12000 });
+await cavePage.click('#title-continue');
+await waitCaveWorld();
+
+await placeCavePlayer(13, 4, 'up');
+await cavePage.keyboard.press('e');
+await cavePage.waitForSelector('.dialogue-box', { timeout: 5000 });
+await cavePage.waitForFunction(
+  () => (document.querySelector('.dialogue-text')?.textContent ?? '').includes('祭坛被强大的封印笼罩'),
+  null,
+  { timeout: 5000 }
+);
+const blockedAltar = await cavePage.evaluate(() => ({
+  text: document.querySelector('.dialogue-text')?.textContent ?? '',
+  battle: window.__wordPokemon.game.scene.isActive('BattleScene'),
+  activeBattle: window.__wordPokemon.state.activeBattle
+}));
+if (
+  !blockedAltar.text.includes('祭坛被强大的封印笼罩') ||
+  blockedAltar.battle ||
+  blockedAltar.activeBattle
+) {
+  throw new Error(`Sealed altar must block battles before the boss: ${JSON.stringify(blockedAltar)}`);
+}
+await closeCaveDialogue();
+
+await placeCavePlayer(13, 7, 'up');
+await cavePage.keyboard.press('e');
+await cavePage.waitForSelector('.dialogue-box', { timeout: 5000 });
+await closeCaveDialogue();
+await cavePage.waitForFunction(
+  () => {
+    const app = window.__wordPokemon;
+    const command = document.querySelector('#battle-command');
+    return app?.game.scene.isActive('BattleScene') &&
+      app.state.activeBattle?.mode === 'boss' &&
+      Boolean(document.querySelector('#battle-rule')) &&
+      command && !command.classList.contains('hidden') &&
+      document.querySelectorAll('.move-button').length > 0;
+  },
+  null,
+  { timeout: 12000 }
+);
+const bossStart = await cavePage.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  const battle = state.activeBattle;
+  return {
+    mode: battle?.mode ?? null,
+    title: battle?.title ?? '',
+    teamLength: battle?.enemyTeam.length ?? 0,
+    levels: battle?.enemyTeam.map((pokemon) => pokemon.level) ?? [],
+    rewardCoins: battle?.rewardCoins ?? 0,
+    flagsOnWin: battle?.flagsOnWin ?? [],
+    catches: document.querySelectorAll('#battle-catch').length,
+    runs: document.querySelectorAll('#battle-run').length,
+    rule: document.querySelector('#battle-rule')?.textContent?.trim() ?? '',
+    coins: state.coins,
+    partyLevel: state.party[0].level,
+    partyXp: state.party[0].xp
+  };
+});
+if (
+  bossStart.mode !== 'boss' ||
+  !bossStart.title.includes('守关 Boss') ||
+  bossStart.teamLength !== 3 ||
+  JSON.stringify(bossStart.levels) !== JSON.stringify([14, 15, 16]) ||
+  bossStart.rewardCoins !== 1000 ||
+  !bossStart.flagsOnWin.includes('caveDungeonBossDefeated') ||
+  bossStart.catches !== 0 ||
+  bossStart.runs !== 0 ||
+  !bossStart.rule.includes('副本 Boss 战')
+) {
+  throw new Error(`Cave boss encounter setup is incorrect: ${JSON.stringify(bossStart)}`);
+}
+
+for (let enemyIndex = 0; enemyIndex < 3; enemyIndex += 1) {
+  await cavePage.waitForFunction(
+    (index) => {
+      const app = window.__wordPokemon;
+      const command = document.querySelector('#battle-command');
+      return app?.game.scene.isActive('BattleScene') &&
+        app.state.activeBattle?.mode === 'boss' &&
+        app.state.activeBattle?.enemyIndex === index &&
+        command && !command.classList.contains('hidden') &&
+        document.querySelectorAll('.move-button').length > 0;
+    },
+    enemyIndex,
+    { timeout: 15000 }
+  );
+  await cavePage.evaluate(() => {
+    const { state, save } = window.__wordPokemon;
+    if (!state.activeBattle) return;
+    state.activeBattle.enemyTeam[state.activeBattle.enemyIndex].hp = 1;
+    save();
+  });
+  await cavePage.locator('.move-button').first().click();
+  await answerCaveQuestion(true);
+  if (enemyIndex < 2) {
+    await cavePage.waitForFunction(
+      (index) => {
+        const app = window.__wordPokemon;
+        const command = document.querySelector('#battle-command');
+        return app?.game.scene.isActive('BattleScene') &&
+          app.state.activeBattle?.enemyIndex === index &&
+          command && !command.classList.contains('hidden') &&
+          document.querySelectorAll('.move-button').length > 0;
+      },
+      enemyIndex + 1,
+      { timeout: 15000 }
+    );
+  } else {
+    await cavePage.waitForSelector('.battle-result-panel', { timeout: 15000 });
+  }
+}
+const bossResult = await cavePage.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  return {
+    title: document.querySelector('.battle-result-panel h2')?.textContent?.trim() ?? '',
+    text: document.querySelector('.battle-result-panel p')?.textContent?.trim() ?? '',
+    bossDefeated: state.flags.caveDungeonBossDefeated === true,
+    coins: state.coins,
+    partyLevel: state.party[0].level,
+    partyXp: state.party[0].xp,
+    activeBattle: state.activeBattle
+  };
+});
+if (
+  !bossResult.title.includes('副本 Boss 击破') ||
+  !bossResult.text.includes('1000 金币') ||
+  !bossResult.text.includes('经验') ||
+  !bossResult.bossDefeated ||
+  bossResult.coins !== bossStart.coins + 1000 ||
+  !(bossResult.partyLevel > bossStart.partyLevel || bossResult.partyXp > bossStart.partyXp) ||
+  bossResult.activeBattle !== null
+) {
+  throw new Error(`Cave boss rewards or unlock flag are incorrect: ${JSON.stringify(bossResult)}`);
+}
+await cavePage.locator('#battle-result-continue').click();
+await waitCaveWorld();
+
+await placeCavePlayer(13, 4, 'up');
+await cavePage.keyboard.press('e');
+await cavePage.waitForSelector('.dialogue-box', { timeout: 5000 });
+await closeCaveDialogue();
+await cavePage.waitForFunction(
+  () => {
+    const app = window.__wordPokemon;
+    const command = document.querySelector('#battle-command');
+    return app?.game.scene.isActive('BattleScene') &&
+      app.state.activeBattle?.mode === 'wild' &&
+      app.state.activeBattle?.catchableSpeciesId === 'mewtwo' &&
+      command && !command.classList.contains('hidden') &&
+      Boolean(document.querySelector('#battle-catch'));
+  },
+  null,
+  { timeout: 12000 }
+);
+const mewtwoStart = await cavePage.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  const battle = state.activeBattle;
+  const enemy = battle?.enemyTeam[0];
+  return {
+    mode: battle?.mode ?? null,
+    catchable: battle?.catchableSpeciesId ?? null,
+    teamLength: battle?.enemyTeam.length ?? 0,
+    speciesId: enemy?.speciesId ?? null,
+    level: enemy?.level ?? null,
+    catchOnlyFlags: battle?.catchOnlyFlags ?? [],
+    flagsOnWin: battle?.flagsOnWin ?? [],
+    catches: document.querySelectorAll('#battle-catch').length,
+    runs: document.querySelectorAll('#battle-run').length,
+    pokeballs: state.inventory.pokeballs,
+    coins: state.coins
+  };
+});
+if (
+  mewtwoStart.mode !== 'wild' ||
+  mewtwoStart.catchable !== 'mewtwo' ||
+  mewtwoStart.teamLength !== 1 ||
+  mewtwoStart.speciesId !== 'mewtwo' ||
+  mewtwoStart.level !== 70 ||
+  !mewtwoStart.catchOnlyFlags.includes('mewtwoCaught') ||
+  mewtwoStart.flagsOnWin.length !== 0 ||
+  mewtwoStart.catches !== 1 ||
+  mewtwoStart.runs !== 1
+) {
+  throw new Error(`Mewtwo altar encounter setup is incorrect: ${JSON.stringify(mewtwoStart)}`);
+}
+
+await cavePage.evaluate(() => {
+  window.__caveOriginalRandom = Math.random;
+  Math.random = () => 0.999;
+});
+await cavePage.locator('#battle-catch').click();
+for (let questionIndex = 0; questionIndex < 6; questionIndex += 1) {
+  await answerCaveQuestion(false);
+}
+await cavePage.waitForFunction(
+  () => {
+    const app = window.__wordPokemon;
+    const battle = app?.state.activeBattle;
+    const command = document.querySelector('#battle-command');
+    return app?.game.scene.isActive('BattleScene') &&
+      battle?.mode === 'wild' &&
+      !battle.catch &&
+      command && !command.classList.contains('hidden') &&
+      Boolean(document.querySelector('#battle-catch')) &&
+      !document.querySelector('.battle-result-panel');
+  },
+  null,
+  { timeout: 15000 }
+);
+await cavePage.evaluate(() => {
+  if (window.__caveOriginalRandom) Math.random = window.__caveOriginalRandom;
+  delete window.__caveOriginalRandom;
+});
+const failedCatch = await cavePage.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  return {
+    flag: state.flags.mewtwoCaught === true,
+    caught: state.caughtSpecies.includes('mewtwo'),
+    owned: [...state.party, ...state.pc].some((pokemon) => pokemon.speciesId === 'mewtwo'),
+    pokeballs: state.inventory.pokeballs,
+    coins: state.coins
+  };
+});
+if (
+  failedCatch.flag ||
+  failedCatch.caught ||
+  failedCatch.owned ||
+  failedCatch.pokeballs !== mewtwoStart.pokeballs - 1 ||
+  failedCatch.coins !== mewtwoStart.coins
+) {
+  throw new Error(`Failed Mewtwo catch must not unlock or persist ownership: ${JSON.stringify(failedCatch)}`);
+}
+
+await waitCave(160);
+await cavePage.locator('#battle-catch').click();
+for (let questionIndex = 0; questionIndex < 6; questionIndex += 1) {
+  await answerCaveQuestion(true);
+}
+await cavePage.waitForSelector('.battle-result-panel', { timeout: 15000 });
+const mewtwoResult = await cavePage.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  const ownedMewtwo = [...state.party, ...state.pc].find((pokemon) => pokemon.speciesId === 'mewtwo');
+  return {
+    title: document.querySelector('.battle-result-panel h2')?.textContent?.trim() ?? '',
+    text: document.querySelector('.battle-result-panel p')?.textContent?.trim() ?? '',
+    flag: state.flags.mewtwoCaught === true,
+    caught: state.caughtSpecies.includes('mewtwo'),
+    ownedLevel: ownedMewtwo?.level ?? null,
+    coins: state.coins,
+    pokeballs: state.inventory.pokeballs,
+    activeBattle: state.activeBattle
+  };
+});
+if (
+  mewtwoResult.title !== '收服成功！' ||
+  !mewtwoResult.text.includes('超梦') ||
+  !mewtwoResult.flag ||
+  !mewtwoResult.caught ||
+  mewtwoResult.ownedLevel !== 70 ||
+  mewtwoResult.coins !== failedCatch.coins + 30 ||
+  mewtwoResult.pokeballs !== failedCatch.pokeballs - 1 ||
+  mewtwoResult.activeBattle !== null
+) {
+  throw new Error(`Mewtwo catch result is incorrect: ${JSON.stringify(mewtwoResult)}`);
+}
+await cavePage.locator('#battle-result-continue').click();
+await waitCaveWorld();
+
+await cavePage.reload({ waitUntil: 'domcontentloaded' });
+await cavePage.waitForSelector('#title-continue', { timeout: 12000 });
+await cavePage.click('#title-continue');
+await waitCaveWorld();
+const persistedDungeon = await cavePage.evaluate(() => {
+  const { state } = window.__wordPokemon;
+  const ownedMewtwo = [...state.party, ...state.pc].find((pokemon) => pokemon.speciesId === 'mewtwo');
+  return {
+    currentMap: state.currentMap,
+    bossDefeated: state.flags.caveDungeonBossDefeated === true,
+    mewtwoCaught: state.flags.mewtwoCaught === true,
+    caught: state.caughtSpecies.includes('mewtwo'),
+    ownedLevel: ownedMewtwo?.level ?? null
+  };
+});
+if (
+  persistedDungeon.currentMap !== 'cave-core' ||
+  !persistedDungeon.bossDefeated ||
+  !persistedDungeon.mewtwoCaught ||
+  !persistedDungeon.caught ||
+  persistedDungeon.ownedLevel !== 70
+) {
+  throw new Error(`Cave dungeon progress did not persist after reload: ${JSON.stringify(persistedDungeon)}`);
+}
+
+await placeCavePlayer(13, 4, 'up');
+await cavePage.keyboard.press('e');
+await cavePage.waitForSelector('.dialogue-box', { timeout: 5000 });
+await cavePage.waitForFunction(
+  () => {
+    const text = document.querySelector('.dialogue-text')?.textContent ?? '';
+    return text.includes('祭坛已经安静下来') || text.includes('超梦的力量已经与你同在');
+  },
+  null,
+  { timeout: 5000 }
+);
+const claimedAltar = await cavePage.evaluate(() => ({
+  text: document.querySelector('.dialogue-text')?.textContent ?? '',
+  battle: window.__wordPokemon.game.scene.isActive('BattleScene'),
+  activeBattle: window.__wordPokemon.state.activeBattle
+}));
+if (
+  (!claimedAltar.text.includes('祭坛已经安静下来') && !claimedAltar.text.includes('超梦的力量已经与你同在')) ||
+  claimedAltar.battle ||
+  claimedAltar.activeBattle
+) {
+  throw new Error(`Claimed Mewtwo altar must stay calm after reload: ${JSON.stringify(claimedAltar)}`);
+}
+await closeCaveDialogue();
+await caveDungeonContext.close();
+
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery, Mt. Moon dungeon boss, rare encounters, Mewtwo altar catch and persistence');
 await browser.close();

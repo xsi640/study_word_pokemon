@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { MAPS } from '../data/maps';
+import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
 import { SPECIES, TYPE_COLORS } from '../data/species';
 import { WORLDS, worldForMap, wordSourceForMap, wordSourceForModules } from '../data/chapters';
 import { makeQuestion } from '../core/quiz-engine';
@@ -30,13 +30,15 @@ import type {
   NpcDefinition,
   PlayerCharacter,
   PortalDefinition,
+  PropDefinition,
   WorldMapDefinition
 } from '../types';
 
 const TILE = 48;
 const WALK_STEP_MS = 150;
 const BLOCKED = new Set(['T', 'w', 'B', 'W', 'R', '#', 'S']);
-const COLLIDE_PROPS = new Set(['sign', 'rock', 'cave', 'waygate']);
+const COLLIDE_PROPS = new Set(['sign', 'rock', 'cave', 'waygate', 'altar']);
+const CAVE_MAP_IDS = new Set<MapId>(DUNGEON_MAP_IDS);
 const HERO_SHEET: Record<PlayerCharacter, string> = {
   red: 'hero_red',
   misty: 'npc_misty',
@@ -455,7 +457,7 @@ export class WorldScene extends Phaser.Scene {
         let key = this.pickTile(x, y, grassKeys);
         let depth = 0;
 
-        if (this.map.id === 'cave') {
+        if (CAVE_MAP_IDS.has(this.map.id)) {
           key = tile === 'R' || tile === '#' ? 'world_cave_wall' : 'world_cave_floor';
         } else if (tile === 'w') {
           key = waterKeys[cycle % waterKeys.length];
@@ -474,7 +476,7 @@ export class WorldScene extends Phaser.Scene {
 
         if (tile === 'w') {
           this.drawWaterEdge(shore, x, y, px, py);
-        } else if (tile === 'G' && this.map.id !== 'cave') {
+        } else if (tile === 'G' && !CAVE_MAP_IDS.has(this.map.id)) {
           this.createGrassTilePatch(x, y, px, py, hash);
         } else if ((tile === 'T' || tile === '#') && !this.isTreeAt(x, y + 1)) {
           shades.fillStyle(0x12301c, 0.16);
@@ -594,7 +596,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
-    if (this.map.id === 'cave') {
+    if (CAVE_MAP_IDS.has(this.map.id)) {
       g.fillStyle(tile === 'R' ? 0x403a4d : 0x6d635f, 1);
       g.fillRect(px, py, TILE, TILE);
       if (tile === 'R') {
@@ -977,6 +979,45 @@ export class WorldScene extends Phaser.Scene {
         g.fillStyle(0x8fcfe4, 0.35);
         g.fillCircle(px - 7, py - 12, 2.2);
         g.fillCircle(px + 8, py - 7, 1.5);
+      } else if (prop.kind === 'altar') {
+        const unlocked =
+          (!prop.requireFlag || hasFlag(prop.requireFlag)) &&
+          (!prop.requireFlags || prop.requireFlags.every((flag) => hasFlag(flag)));
+        const claimed = Boolean(prop.setFlag && hasFlag(prop.setFlag));
+        g.fillStyle(0x0f1627, 0.28);
+        g.fillEllipse(px, py + 21, 66, 18);
+        g.fillStyle(0x4b4258, 1);
+        g.fillRect(px - 25, py + 4, 50, 14);
+        g.fillStyle(0x6d635f, 1);
+        g.fillRect(px - 21, py - 3, 42, 12);
+        g.fillStyle(0x8c7d6e, 0.7);
+        g.fillRect(px - 18, py - 1, 36, 3);
+        g.lineStyle(3, 0x171522, 1);
+        g.strokeRect(px - 25, py - 3, 50, 21);
+        g.fillStyle(0x403a4d, 1);
+        g.fillRect(px - 16, py + 8, 6, 5);
+        g.fillRect(px + 10, py + 8, 6, 5);
+        if (unlocked) {
+          g.fillStyle(claimed ? 0xe2b94e : 0x8fcfe4, 0.2);
+          g.fillCircle(px, py - 13, 25);
+          g.lineStyle(3, claimed ? 0xe2b94e : 0x8fcfe4, 0.95);
+          g.strokeCircle(px, py - 13, 15);
+          g.lineStyle(2, claimed ? 0xfff3b8 : 0xc4b5fd, 0.9);
+          g.strokeCircle(px, py - 13, 9);
+        } else {
+          g.fillStyle(0x2f2a38, 0.75);
+          g.fillCircle(px, py - 13, 18);
+          g.lineStyle(3, 0x5b5874, 1);
+          g.strokeCircle(px, py - 13, 17);
+          g.lineBetween(px - 17, py - 21, px + 17, py - 5);
+          g.lineBetween(px + 17, py - 21, px - 17, py - 5);
+          g.lineStyle(2, 0x8b95aa, 0.7);
+          g.strokeCircle(px, py - 13, 8);
+        }
+        g.fillStyle(claimed ? 0xe2b94e : unlocked ? 0xc4b5fd : 0x3d465b, 1);
+        g.fillCircle(px, py - 14, 6);
+        g.fillStyle(0xf0fdff, unlocked ? 0.85 : 0.25);
+        g.fillCircle(px - 2, py - 16, 2);
       }
     });
   }
@@ -1070,7 +1111,7 @@ export class WorldScene extends Phaser.Scene {
       sprite.setData('shadow', shadow);
       this.npcSprites.set(npc.id, sprite);
       const isDone = npc.setFlag ? hasFlag(npc.setFlag) : false;
-      const label = this.add.text(0, 0, isDone ? npc.name : `${npc.name}${npc.action === 'trainer' || npc.action === 'rocket' || npc.action === 'brock' ? ' !' : ''}`, {
+      const label = this.add.text(0, 0, isDone ? npc.name : `${npc.name}${npc.action === 'trainer' || npc.action === 'rocket' || npc.action === 'brock' || npc.action === 'boss' ? ' !' : ''}`, {
         fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
         fontSize: '11px',
         color: '#171522',
@@ -1471,7 +1512,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private updateWorldInteractLabel(): void {
-    ui.setWorldInteractMode(this.nearbyNpc() ? 'talk' : this.wildSpawnNearby() ? 'interact' : 'inspect');
+    const facingProp = this.facingProp();
+    const propPriority = facingProp?.kind === 'altar' || facingProp?.kind === 'waygate';
+    ui.setWorldInteractMode(this.nearbyNpc() ? 'talk' : !propPriority && this.wildSpawnNearby() ? 'interact' : 'inspect');
   }
 
   private isEligibleChallenger(npc: NpcDefinition): boolean {
@@ -1564,19 +1607,16 @@ export class WorldScene extends Phaser.Scene {
       await this.interactWithNpc(npc);
       return;
     }
+    const prop = this.facingProp();
+    if (prop?.kind === 'altar') {
+      await this.interactWithAltar(prop);
+      return;
+    }
     const wild = this.wildSpawnNearby();
     if (wild) {
       await this.startWildEncounter(wild);
       return;
     }
-    const facingOffsets: Record<string, [number, number]> = {
-      up: [0, -1],
-      down: [0, 1],
-      left: [-1, 0],
-      right: [1, 0]
-    };
-    const [dx, dy] = facingOffsets[state.facing] ?? [0, 1];
-    const prop = this.propAt(state.playerX + dx, state.playerY + dy);
     if (prop?.kind === 'waygate') {
       if (!hasFlag(WORLD_TELEPORT_FLAG)) {
         setFlag(WORLD_TELEPORT_FLAG);
@@ -1605,6 +1645,37 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     ui.showToast('这里没有可以调查的东西');
+  }
+
+  private facingProp(): PropDefinition | undefined {
+    const facingOffsets: Record<string, [number, number]> = {
+      up: [0, -1],
+      down: [0, 1],
+      left: [-1, 0],
+      right: [1, 0]
+    };
+    const [dx, dy] = facingOffsets[state.facing] ?? [0, 1];
+    return this.propAt(state.playerX + dx, state.playerY + dy);
+  }
+
+  private async interactWithAltar(prop: PropDefinition): Promise<void> {
+    const blocked =
+      (prop.requireFlag && !hasFlag(prop.requireFlag)) ||
+      prop.requireFlags?.some((flag) => !hasFlag(flag));
+    if (blocked) {
+      await ui.showDialogue([prop.blockedMessage ?? '祭坛被封印笼罩。']);
+      return;
+    }
+    if (prop.setFlag && hasFlag(prop.setFlag)) {
+      await ui.showDialogue([prop.caughtText ?? '祭坛已经安静下来。']);
+      return;
+    }
+    if (!prop.staticSpeciesId || !prop.staticLevel) {
+      await ui.showDialogue([prop.text ?? '祭坛上空空如也。']);
+      return;
+    }
+    await ui.showDialogue([prop.text ?? '远古祭坛上出现了强大的宝可梦！']);
+    await this.startStaticWildEncounter(prop);
   }
 
   private async interactWithNpc(npc: NpcDefinition): Promise<void> {
@@ -1725,6 +1796,19 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    if (npc.action === 'boss') {
+      if (done) {
+        const lines = npc.postDefeatDialogue ?? [
+          `${npc.name}：祭坛的封印已经解除……去面对它吧。`
+        ];
+        await ui.showDialogue(lines, npc.name);
+        return;
+      }
+      await ui.showDialogue(npc.dialogue, npc.name);
+      await this.startTrainerBattle(npc);
+      return;
+    }
+
     await ui.showDialogue(npc.dialogue, npc.name);
   }
 
@@ -1768,6 +1852,7 @@ export class WorldScene extends Phaser.Scene {
     enemyTeam.forEach((pokemon) => markSeen(pokemon.speciesId));
     const isRocket = npc.action === 'rocket';
     const isGym = npc.action === 'brock';
+    const isBoss = npc.action === 'boss';
     const wordSource = npc.wordModules && npc.wordModules.length > 0
       ? wordSourceForModules(npc.wordModules)
       : wordSourceForMap(state.currentMap);
@@ -1777,7 +1862,7 @@ export class WorldScene extends Phaser.Scene {
     }
     const snapshot: BattleSnapshot = {
       id: `trainer-${npc.id}-${Date.now()}`,
-      mode: isGym ? 'gym' : isRocket ? 'rocket' : 'trainer',
+      mode: isBoss ? 'boss' : isGym ? 'gym' : isRocket ? 'rocket' : 'trainer',
       title: `${npc.trainerTitle ?? '训练家'} · ${npc.name}`,
       trainerName: npc.name,
       trainerSprite: TRAINER_SPRITE[npc.sprite] ?? (isGym ? 'trainer_brock' : isRocket ? 'trainer_rocketgrunt' : 'trainer_youngster'),
@@ -1787,7 +1872,7 @@ export class WorldScene extends Phaser.Scene {
       turn: 0,
       sourceMap: state.currentMap,
       flagsOnWin,
-      rewardCoins: isGym ? 300 : isRocket ? 120 : 80,
+      rewardCoins: isBoss ? 1000 : isGym ? 300 : isRocket ? 120 : 80,
       badge: isGym ? '灰色徽章' : undefined,
       wordPool: wordSource.wordIds,
       bookLabel: wordSource.bookLabel,
@@ -1821,6 +1906,43 @@ export class WorldScene extends Phaser.Scene {
       flagsOnWin: [spawn.id],
       rewardCoins: 10,
       catchableSpeciesId: spawn.entry.speciesId,
+      wordPool: wordSource.wordIds,
+      bookLabel: wordSource.bookLabel,
+      moduleLabel: wordSource.moduleLabel,
+      unitTitles: wordSource.unitTitles,
+      log: []
+    };
+    state.activeBattle = snapshot;
+    audio.playSfx('encounterWild');
+    saveNow();
+    flashCamera(this, 120, 255, 255, 255);
+    this.cameras.main.fadeOut(220, 17, 21, 43);
+    this.time.delayedCall(230, () => this.scene.start('BattleScene'));
+  }
+
+  private async startStaticWildEncounter(prop: PropDefinition): Promise<void> {
+    if (!this.ensureBattleReady()) return;
+    if (!prop.staticSpeciesId || !prop.staticLevel) return;
+    const speciesId = prop.staticSpeciesId;
+    const level = prop.staticLevel;
+    this.transitioning = true;
+    this.moving = false;
+    const enemy = makePokemon(speciesId, level);
+    markSeen(speciesId);
+    const wordSource = wordSourceForMap(state.currentMap);
+    const snapshot: BattleSnapshot = {
+      id: `static-${speciesId}-${Date.now()}`,
+      mode: 'wild',
+      title: prop.text ?? `远古祭坛上的 ${SPECIES[speciesId].name} 出现了！`,
+      enemyTeam: [enemy],
+      enemyIndex: 0,
+      playerIndex: getFirstHealthyIndex(),
+      turn: 0,
+      sourceMap: state.currentMap,
+      flagsOnWin: [],
+      catchOnlyFlags: prop.setFlag ? [prop.setFlag] : undefined,
+      rewardCoins: 30,
+      catchableSpeciesId: speciesId,
       wordPool: wordSource.wordIds,
       bookLabel: wordSource.bookLabel,
       moduleLabel: wordSource.moduleLabel,

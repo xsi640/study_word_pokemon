@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { MAPS } from '../data/maps';
+import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
 import { SPECIES } from '../data/species';
 import { makeQuestion } from '../core/quiz-engine';
 import {
@@ -135,7 +135,7 @@ const ARENA_PALETTES: Record<ArenaTheme, ArenaPalette> = {
 };
 
 const arenaThemeFor = (source: BattleSnapshot['sourceMap']): ArenaTheme => {
-  if (source === 'cave') return 'cave';
+  if (DUNGEON_MAP_IDS.includes(source)) return 'cave';
   if (source === 'gym') return 'gym';
   if (source === 'lab') return 'lab';
   if (source === 'forest' || source === 'forest-deep' || source === 'forest-north') return 'forest';
@@ -157,6 +157,19 @@ const arenaLabelFor = (source: BattleSnapshot['sourceMap'], theme: ArenaTheme): 
     'forest-deep': 'FOREST · DEEP',
     'forest-north': 'FOREST · NORTH',
     cave: 'MT. MOON',
+    'cave-depths-1': 'MT. MOON · DEPTHS 1',
+    'cave-depths-2': 'MT. MOON · DEPTHS 2',
+    'cave-core': 'MT. MOON · CORE',
+    'pallet-cavern': 'PALLET CAVERN',
+    'viridian-cavern': 'VIRIDIAN CAVERN',
+    'pewter-mine': 'PEWTER MINE',
+    'world-cerulean-dungeon': 'CERULEAN DUNGEON',
+    'world-vermilion-dungeon': 'VERMILION DUNGEON',
+    'world-celadon-dungeon': 'CELADON DUNGEON',
+    'world-fuchsia-dungeon': 'FUCHSIA DUNGEON',
+    'world-cinnabar-dungeon': 'CINNABAR DUNGEON',
+    'world-indigo-dungeon': 'INDIGO DUNGEON',
+    'world-champion-dungeon': 'CHAMPION DUNGEON',
     pewter: 'PEWTER CITY',
     gym: 'PEWTER GYM',
     lab: 'PALLET LAB'
@@ -945,7 +958,9 @@ export class BattleScene extends Phaser.Scene {
     const wildBattle = this.snapshot.mode === 'wild';
     ui.showBattleMessage(wildBattle
       ? '野生的宝可梦不能对战，只能投出精灵球收服。'
-      : '训练家对战：你的队伍已经出战，击败对方全部宝可梦才能获胜。');
+      : this.snapshot.mode === 'boss'
+        ? '副本 Boss 战：使用你的队伍，击败守关者。'
+        : '训练家对战：你的队伍已经出战，击败对方全部宝可梦才能获胜。');
     ui.showMoves(this.player, {
       onMove: (move) => void this.useMove(move),
       onCatch: () => void this.tryCatch(),
@@ -1633,6 +1648,9 @@ export class BattleScene extends Phaser.Scene {
     const activeGrowth = growth[this.snapshot.playerIndex];
     state.coins += this.snapshot.rewardCoins;
     this.snapshot.flagsOnWin.forEach((flag) => setFlag(flag));
+    if (caught) {
+      this.snapshot.catchOnlyFlags?.forEach((flag) => setFlag(flag));
+    }
     if (firstBadge && badge) {
       state.badges.push(badge);
       setFlag('endingPending');
@@ -1647,17 +1665,21 @@ export class BattleScene extends Phaser.Scene {
     const xpText = `获得 ${xpTotal} 经验。${levelText}${moveText}`;
     const rewardText = `${detail || `${SPECIES[this.enemy.speciesId].name} 倒下了！获得 ${this.snapshot.rewardCoins} 金币。`} ${xpText}`;
     const titleText = title === '战斗胜利！'
-      ? this.snapshot.mode === 'gym'
-        ? '道馆挑战胜利！'
-        : this.snapshot.mode === 'rocket'
-          ? '击退火箭队！'
-          : '战斗胜利！'
+      ? this.snapshot.mode === 'boss'
+        ? '副本 Boss 击破！'
+        : this.snapshot.mode === 'gym'
+          ? '道馆挑战胜利！'
+          : this.snapshot.mode === 'rocket'
+            ? '击退火箭队！'
+            : '战斗胜利！'
       : title;
     state.pendingToast = badge
       ? `获得 ${badge}！新的冒险区域已记录。`
-      : this.snapshot.mode === 'rocket'
-        ? '火箭队逃走了，道路畅通了！'
-        : `获得 ${this.snapshot.rewardCoins} 金币与 ${xpTotal} 经验`;
+      : this.snapshot.mode === 'boss'
+        ? '守关者已击破，核心祭坛解除封印！'
+        : this.snapshot.mode === 'rocket'
+          ? '火箭队逃走了，道路畅通了！'
+          : `获得 ${this.snapshot.rewardCoins} 金币与 ${xpTotal} 经验`;
     state.activeBattle = null;
     saveNow();
     ui.updateBattleHP(this.player, this.enemy);

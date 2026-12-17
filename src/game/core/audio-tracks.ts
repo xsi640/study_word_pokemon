@@ -540,6 +540,9 @@ const MAP_MUSIC: Record<MapId, MusicTrackId> = {
   'forest-deep': 'forest',
   'forest-north': 'forest',
   cave: 'cave',
+  'cave-depths-1': 'cave',
+  'cave-depths-2': 'cave',
+  'cave-core': 'cave',
   pewter: 'town',
   centerPewter: 'indoor',
   martPewter: 'indoor',
@@ -550,7 +553,17 @@ const MAP_MUSIC: Record<MapId, MusicTrackId> = {
   'world-fuchsia': 'route',
   'world-cinnabar': 'route',
   'world-indigo': 'route',
-  'world-champion': 'route'
+  'world-champion': 'route',
+  'pallet-cavern': 'cave',
+  'viridian-cavern': 'cave',
+  'pewter-mine': 'cave',
+  'world-cerulean-dungeon': 'cave',
+  'world-vermilion-dungeon': 'cave',
+  'world-celadon-dungeon': 'cave',
+  'world-fuchsia-dungeon': 'cave',
+  'world-cinnabar-dungeon': 'cave',
+  'world-indigo-dungeon': 'cave',
+  'world-champion-dungeon': 'cave'
 };
 
 export function musicTrackForMap(mapId: MapId): MusicTrackId {

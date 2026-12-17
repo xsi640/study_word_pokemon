@@ -841,7 +841,8 @@ function cave(): WorldMapDefinition {
       },
       { x: 6, y: 7, kind: 'rock' },
       { x: 20, y: 7, kind: 'rock' },
-      { x: 13, y: 12, kind: 'lamp' }
+      { x: 13, y: 12, kind: 'lamp' },
+      { x: 3, y: 9, kind: 'cave' }
     ],
     npcs: [
       npc('cave-scout', '火箭队侦察兵', 'rocket', 12, 13, [
@@ -864,10 +865,22 @@ function cave(): WorldMapDefinition {
       }),
       npc('cave-archaeologist', '考古学家', 'girl', 7, 11, [
         '考古学家：这块石板记录着古代人的单词。',
-        '考古学家：清掉火箭队后调查石板，小刚才会接受你的挑战。'
+        '考古学家：清掉火箭队后调查石板，小刚才会接受你的挑战。',
+        '考古学家：读懂石板后，西侧被封印的深层入口也会打开。'
       ], { action: 'hint' })
     ],
-    portals: [portal(13, 15, 'route2', 21, 8)],
+    portals: [
+      portal(13, 15, 'route2', 21, 8),
+      portal(
+        3,
+        10,
+        'cave-depths-1',
+        13,
+        14,
+        'caveTabletRead',
+        '深层洞窟的入口被古老封印挡住，先去调查洞窟里的单词石板。'
+      )
+    ],
     encounters: [
       { speciesId: 'clefairy', minLevel: 5, maxLevel: 10, weight: 30 },
       { speciesId: 'clefable', minLevel: 5, maxLevel: 10, weight: 5 },
@@ -879,6 +892,181 @@ function cave(): WorldMapDefinition {
     ],
     wordPool: wordPoolForMap('cave'),
     encounterChance: 0.26
+  };
+}
+
+function caveDepthsOne(): WorldMapDefinition {
+  const terrain = caveBase();
+  fillRect(terrain, 12, 0, 2, 6, 'c');
+  fillRect(terrain, 4, 4, 18, 3, 'c');
+  fillRect(terrain, 16, 6, 3, 7, 'c');
+  fillRect(terrain, 4, 10, 18, 2, 'c');
+  fillRect(terrain, 12, 10, 2, 6, 'c');
+  fillRect(terrain, 2, 2, 4, 4, 'c');
+  fillRect(terrain, 20, 2, 4, 4, 'c');
+  fillRect(terrain, 2, 9, 4, 4, 'c');
+  fillRect(terrain, 20, 9, 4, 4, 'c');
+  fillRect(terrain, 7, 4, 2, 1, 'R');
+  fillRect(terrain, 10, 11, 3, 1, 'R');
+  fillRect(terrain, 3, 3, 1, 2, 'R');
+  fillRect(terrain, 21, 11, 2, 1, 'R');
+
+  return {
+    id: 'cave-depths-1',
+    name: '月见山深层 · 一层',
+    subtitle: '荧光苔藓覆盖着古老岩壁',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 11, y: 5, kind: 'lamp' },
+      { x: 19, y: 5, kind: 'lamp' },
+      { x: 8, y: 11, kind: 'lamp' },
+      { x: 17, y: 11, kind: 'rock' }
+    ],
+    npcs: [],
+    portals: [
+      portal(13, 15, 'cave', 4, 10),
+      portal(13, 0, 'cave-depths-2', 13, 14)
+    ],
+    encounters: [
+      { speciesId: 'dratini', minLevel: 10, maxLevel: 14, weight: 15 },
+      { speciesId: 'lapras', minLevel: 10, maxLevel: 14, weight: 10 },
+      { speciesId: 'snorlax', minLevel: 10, maxLevel: 14, weight: 8 },
+      { speciesId: 'chansey', minLevel: 10, maxLevel: 14, weight: 12 },
+      { speciesId: 'clefable', minLevel: 10, maxLevel: 14, weight: 15 },
+      { speciesId: 'onix', minLevel: 10, maxLevel: 14, weight: 15 },
+      { speciesId: 'zubat', minLevel: 10, maxLevel: 14, weight: 15 },
+      { speciesId: 'golbat', minLevel: 10, maxLevel: 14, weight: 10 }
+    ],
+    wordPool: wordPoolForMap('cave-depths-1'),
+    encounterChance: 0.28
+  };
+}
+
+function caveDepthsTwo(): WorldMapDefinition {
+  const terrain = caveBase();
+  fillRect(terrain, 12, 0, 2, 5, 'c');
+  fillRect(terrain, 3, 3, 20, 3, 'c');
+  fillRect(terrain, 21, 5, 2, 6, 'c');
+  fillRect(terrain, 3, 9, 20, 2, 'c');
+  fillRect(terrain, 3, 9, 2, 5, 'c');
+  fillRect(terrain, 4, 12, 9, 2, 'c');
+  fillRect(terrain, 12, 10, 2, 6, 'c');
+  fillRect(terrain, 2, 1, 5, 4, 'c');
+  fillRect(terrain, 19, 11, 5, 4, 'c');
+  fillRect(terrain, 10, 3, 2, 1, 'R');
+  fillRect(terrain, 14, 9, 3, 1, 'R');
+  fillRect(terrain, 20, 12, 1, 2, 'R');
+  fillRect(terrain, 3, 1, 1, 2, 'R');
+
+  return {
+    id: 'cave-depths-2',
+    name: '月见山深层 · 二层',
+    subtitle: '稀有的宝可梦在暗处低语',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 8, y: 4, kind: 'lamp' },
+      { x: 17, y: 4, kind: 'lamp' },
+      { x: 8, y: 10, kind: 'lamp' },
+      { x: 18, y: 10, kind: 'rock' },
+      { x: 4, y: 13, kind: 'rock' }
+    ],
+    npcs: [],
+    portals: [
+      portal(13, 15, 'cave-depths-1', 13, 1),
+      portal(13, 0, 'cave-core', 13, 14)
+    ],
+    encounters: [
+      { speciesId: 'dragonair', minLevel: 13, maxLevel: 17, weight: 12 },
+      { speciesId: 'lapras', minLevel: 13, maxLevel: 17, weight: 10 },
+      { speciesId: 'snorlax', minLevel: 13, maxLevel: 17, weight: 10 },
+      { speciesId: 'chansey', minLevel: 13, maxLevel: 17, weight: 12 },
+      { speciesId: 'gengar', minLevel: 13, maxLevel: 17, weight: 8 },
+      { speciesId: 'haunter', minLevel: 13, maxLevel: 17, weight: 14 },
+      { speciesId: 'onix', minLevel: 13, maxLevel: 17, weight: 14 },
+      { speciesId: 'golbat', minLevel: 13, maxLevel: 17, weight: 20 }
+    ],
+    wordPool: wordPoolForMap('cave-depths-2'),
+    encounterChance: 0.28
+  };
+}
+
+function caveCore(): WorldMapDefinition {
+  const terrain = caveBase();
+  fillRect(terrain, 3, 1, 20, 13, 'c');
+  fillRect(terrain, 12, 13, 2, 3, 'c');
+  fillRect(terrain, 7, 4, 2, 2, 'R');
+  fillRect(terrain, 17, 4, 2, 2, 'R');
+  fillRect(terrain, 7, 8, 2, 2, 'R');
+  fillRect(terrain, 17, 8, 2, 2, 'R');
+
+  return {
+    id: 'cave-core',
+    name: '月见山深层 · 核心',
+    subtitle: '守关者守护着远古祭坛',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 5, y: 2, kind: 'lamp' },
+      { x: 20, y: 2, kind: 'lamp' },
+      { x: 5, y: 12, kind: 'lamp' },
+      { x: 20, y: 12, kind: 'lamp' },
+      { x: 10, y: 11, kind: 'rock' },
+      { x: 15, y: 11, kind: 'rock' },
+      {
+        x: 13,
+        y: 3,
+        kind: 'altar',
+        text: '远古祭坛上的超梦出现了！',
+        caughtText: '祭坛已经安静下来，超梦的力量已经与你同在。',
+        requireFlag: 'caveDungeonBossDefeated',
+        blockedMessage: '祭坛被强大的封印笼罩。先击败洞穴深处的守关 Boss。',
+        staticSpeciesId: 'mewtwo',
+        staticLevel: 70,
+        setFlag: 'mewtwoCaught'
+      }
+    ],
+    npcs: [
+      npc('cave-boss', '守关者·岩渊', 'rocket', 13, 6, [
+        '守关者·岩渊：想触碰远古祭坛？先过我这关。',
+        '守关者·岩渊：这里的每一道题，都刻着月见山的考验！',
+        '守关者·岩渊：让我看看你的单词实力能否撼动岩石！'
+      ], {
+        action: 'boss',
+        trainerTitle: '月见山洞窟 · 守关 Boss',
+        enemyTeam: [
+          { speciesId: 'graveler', level: 14 },
+          { speciesId: 'golbat', level: 15 },
+          { speciesId: 'rhydon', level: 16 }
+        ],
+        wordModules: [1, 2, 3, 4],
+        setFlag: 'caveDungeonBossDefeated'
+      }),
+      npc('cave-depth-hint', '探险队员', 'youngster', 13, 13, [
+        '探险队员：击败守关者后，祭坛的封印才会解除。',
+        '探险队员：祭坛上封印着传说中的宝可梦，记得带够精灵球。'
+      ], { action: 'hint' })
+    ],
+    portals: [portal(13, 15, 'cave-depths-2', 13, 1)],
+    encounters: [
+      { speciesId: 'dragonair', minLevel: 14, maxLevel: 18, weight: 14 },
+      { speciesId: 'snorlax', minLevel: 14, maxLevel: 18, weight: 12 },
+      { speciesId: 'lapras', minLevel: 14, maxLevel: 18, weight: 12 },
+      { speciesId: 'chansey', minLevel: 14, maxLevel: 18, weight: 12 },
+      { speciesId: 'gengar', minLevel: 14, maxLevel: 18, weight: 10 },
+      { speciesId: 'haunter', minLevel: 14, maxLevel: 18, weight: 12 },
+      { speciesId: 'onix', minLevel: 14, maxLevel: 18, weight: 12 },
+      { speciesId: 'golbat', minLevel: 14, maxLevel: 18, weight: 16 }
+    ],
+    wordPool: wordPoolForMap('cave-core'),
+    encounterChance: 0.28
   };
 }
 
@@ -1240,7 +1428,580 @@ const WORLD_ENTRY_MAPS: Record<WorldEntryMapId, WorldMapDefinition> = {
   'world-champion': worldEntryMap('world-champion', WORLD_ENTRY_SPECS['world-champion'])
 };
 
-export const MAPS: Record<MapId, WorldMapDefinition> = {
+type DungeonMapId =
+  | 'pallet-cavern'
+  | 'viridian-cavern'
+  | 'pewter-mine'
+  | 'world-cerulean-dungeon'
+  | 'world-vermilion-dungeon'
+  | 'world-celadon-dungeon'
+  | 'world-fuchsia-dungeon'
+  | 'world-cinnabar-dungeon'
+  | 'world-indigo-dungeon'
+  | 'world-champion-dungeon';
+
+interface DungeonSpec {
+  id: DungeonMapId;
+  entryMap: MapId;
+  entryCave: [number, number];
+  entryPortal: [number, number];
+  returnSpawn: [number, number];
+  name: string;
+  subtitle: string;
+  bossId: string;
+  bossName: string;
+  bossTitle: string;
+  bossDialogue: string[];
+  bossPostDefeatDialogue: string[];
+  bossTeam: { speciesId: string; level: number }[];
+  bossFlag: string;
+  altarSpeciesId: string;
+  altarName: string;
+  altarLevel: number;
+  altarFlag: string;
+  guideDialogue: string[];
+  encounters: EncounterTableEntry[];
+  encounterChance: number;
+  layout: 0 | 1 | 2;
+}
+
+const DUNGEON_SPECS: DungeonSpec[] = [
+  {
+    id: 'pallet-cavern',
+    entryMap: 'pallet',
+    entryCave: [20, 12],
+    entryPortal: [20, 13],
+    returnSpawn: [20, 14],
+    name: '真新后山 · 翠影洞窟',
+    subtitle: '镇外秘境，草香与微光交织',
+    bossId: 'pallet-cavern-boss',
+    bossName: '巡林者·青岚',
+    bossTitle: '翠影洞窟 · 守关 Boss',
+    bossDialogue: [
+      '巡林者·青岚：翠影洞窟的入口不是谁都能闯。',
+      '巡林者·青岚：先让我看看你的单词基础有多扎实！'
+    ],
+    bossPostDefeatDialogue: ['巡林者·青岚：合格了。祭坛的封印已经解除，去见识迷你龙吧。'],
+    bossTeam: [
+      { speciesId: 'oddish', level: 8 },
+      { speciesId: 'butterfree', level: 9 },
+      { speciesId: 'pikachu', level: 10 }
+    ],
+    bossFlag: 'palletCavernBossDefeated',
+    altarSpeciesId: 'dratini',
+    altarName: '迷你龙',
+    altarLevel: 12,
+    altarFlag: 'palletCavernDratiniCaught',
+    guideDialogue: [
+      '探险队员：这里是真新镇后山的翠影洞窟。',
+      '探险队员：击败守关者后，最深处祭坛上的迷你龙才会现身，记得准备精灵球。'
+    ],
+    encounters: [
+      { speciesId: 'pidgey', minLevel: 5, maxLevel: 7, weight: 24 },
+      { speciesId: 'rattata', minLevel: 5, maxLevel: 7, weight: 24 },
+      { speciesId: 'oddish', minLevel: 6, maxLevel: 8, weight: 20 },
+      { speciesId: 'zubat', minLevel: 6, maxLevel: 8, weight: 14 },
+      { speciesId: 'bellsprout', minLevel: 6, maxLevel: 9, weight: 9 },
+      { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 5 },
+      { speciesId: 'clefairy', minLevel: 7, maxLevel: 9, weight: 3 },
+      { speciesId: 'bulbasaur', minLevel: 8, maxLevel: 10, weight: 1 }
+    ],
+    encounterChance: 0.26,
+    layout: 0
+  },
+  {
+    id: 'viridian-cavern',
+    entryMap: 'viridian',
+    entryCave: [23, 7],
+    entryPortal: [23, 8],
+    returnSpawn: [23, 9],
+    name: '常磐试炼洞窟',
+    subtitle: '试炼者与稀有宝可梦的试炼场',
+    bossId: 'viridian-cavern-boss',
+    bossName: '试炼官·岚牙',
+    bossTitle: '常磐试炼洞窟 · 守关 Boss',
+    bossDialogue: [
+      '试炼官·岚牙：常磐的试炼从来不会手下留情。',
+      '试炼官·岚牙：用连续的正确答案证明你的资格吧！'
+    ],
+    bossPostDefeatDialogue: ['试炼官·岚牙：试炼通过。祭坛封印已解，飞天螳螂在等你。'],
+    bossTeam: [
+      { speciesId: 'ekans', level: 12 },
+      { speciesId: 'zubat', level: 13 },
+      { speciesId: 'nidorino', level: 14 }
+    ],
+    bossFlag: 'viridianCavernBossDefeated',
+    altarSpeciesId: 'scyther',
+    altarName: '飞天螳螂',
+    altarLevel: 16,
+    altarFlag: 'viridianCavernScytherCaught',
+    guideDialogue: [
+      '探险队员：常磐试炼洞窟里栖息着许多稀有宝可梦。',
+      '探险队员：守关者的试炼通过后，祭坛会解封飞天螳螂。'
+    ],
+    encounters: [
+      { speciesId: 'ekans', minLevel: 9, maxLevel: 11, weight: 20 },
+      { speciesId: 'zubat', minLevel: 9, maxLevel: 11, weight: 20 },
+      { speciesId: 'oddish', minLevel: 9, maxLevel: 11, weight: 16 },
+      { speciesId: 'bellsprout', minLevel: 10, maxLevel: 12, weight: 15 },
+      { speciesId: 'growlithe', minLevel: 10, maxLevel: 12, weight: 12 },
+      { speciesId: 'pikachu', minLevel: 10, maxLevel: 12, weight: 8 },
+      { speciesId: 'chansey', minLevel: 11, maxLevel: 13, weight: 5 },
+      { speciesId: 'nidorino', minLevel: 11, maxLevel: 13, weight: 3 },
+      { speciesId: 'bulbasaur', minLevel: 11, maxLevel: 13, weight: 1 }
+    ],
+    encounterChance: 0.27,
+    layout: 1
+  },
+  {
+    id: 'pewter-mine',
+    entryMap: 'pewter',
+    entryCave: [3, 8],
+    entryPortal: [3, 9],
+    returnSpawn: [3, 10],
+    name: '尼比后山 · 古代矿坑',
+    subtitle: '岩层中埋着化石与远古气息',
+    bossId: 'pewter-mine-boss',
+    bossName: '矿坑守卫·铁岩',
+    bossTitle: '古代矿坑 · 守关 Boss',
+    bossDialogue: [
+      '矿坑守卫·铁岩：这座矿坑沉睡着古代的宝物。',
+      '矿坑守卫·铁岩：想带走化石翼龙，先击碎我的岩石防线！'
+    ],
+    bossPostDefeatDialogue: ['矿坑守卫·铁岩：好力量。封印已破，古代祭坛归你挑战了。'],
+    bossTeam: [
+      { speciesId: 'geodude', level: 16 },
+      { speciesId: 'onix', level: 17 },
+      { speciesId: 'rhydon', level: 18 }
+    ],
+    bossFlag: 'pewterMineBossDefeated',
+    altarSpeciesId: 'aerodactyl',
+    altarName: '化石翼龙',
+    altarLevel: 20,
+    altarFlag: 'pewterMineAerodactylCaught',
+    guideDialogue: [
+      '探险队员：尼比后山的矿坑里埋藏着远古化石。',
+      '探险队员：化石盔、菊石兽和迷你龙都可能在深层出现。'
+    ],
+    encounters: [
+      { speciesId: 'geodude', minLevel: 13, maxLevel: 15, weight: 20 },
+      { speciesId: 'onix', minLevel: 14, maxLevel: 16, weight: 18 },
+      { speciesId: 'machop', minLevel: 14, maxLevel: 16, weight: 18 },
+      { speciesId: 'sandshrew', minLevel: 14, maxLevel: 16, weight: 14 },
+      { speciesId: 'diglett', minLevel: 13, maxLevel: 15, weight: 12 },
+      { speciesId: 'rhyhorn', minLevel: 15, maxLevel: 17, weight: 9 },
+      { speciesId: 'clefairy', minLevel: 16, maxLevel: 18, weight: 5 },
+      { speciesId: 'kabuto', minLevel: 16, maxLevel: 19, weight: 2 },
+      { speciesId: 'omanyte', minLevel: 16, maxLevel: 19, weight: 1 },
+      { speciesId: 'dratini', minLevel: 17, maxLevel: 19, weight: 1 }
+    ],
+    encounterChance: 0.28,
+    layout: 2
+  },
+  {
+    id: 'world-cerulean-dungeon',
+    entryMap: 'world-cerulean',
+    entryCave: [22, 10],
+    entryPortal: [22, 11],
+    returnSpawn: [22, 12],
+    name: '华蓝水镜洞窟',
+    subtitle: '潮声在洞窟深处回荡',
+    bossId: 'cerulean-dungeon-boss',
+    bossName: '守关者·潮汐',
+    bossTitle: '水镜洞窟 · 守关 Boss',
+    bossDialogue: [
+      '守关者·潮汐：水镜洞窟会把每个单词的倒影都照得清清楚楚。',
+      '守关者·潮汐：来试试你的记忆能否经得起潮水冲刷！'
+    ],
+    bossPostDefeatDialogue: ['守关者·潮汐：潮水退去了。祭坛封印已解，去面对暴鲤龙吧。'],
+    bossTeam: [
+      { speciesId: 'poliwrath', level: 17 },
+      { speciesId: 'seadra', level: 18 },
+      { speciesId: 'blastoise', level: 19 }
+    ],
+    bossFlag: 'ceruleanDungeonBossDefeated',
+    altarSpeciesId: 'gyarados',
+    altarName: '暴鲤龙',
+    altarLevel: 25,
+    altarFlag: 'ceruleanDungeonGyaradosCaught',
+    guideDialogue: [
+      '探险队员：这里是华蓝世界的水镜洞窟，水汽很重。',
+      '探险队员：拉普拉斯和哈克龙偶尔也会游进这片水域。'
+    ],
+    encounters: [
+      { speciesId: 'squirtle', minLevel: 14, maxLevel: 16, weight: 14 },
+      { speciesId: 'pidgey', minLevel: 14, maxLevel: 16, weight: 16 },
+      { speciesId: 'rattata', minLevel: 14, maxLevel: 16, weight: 16 },
+      { speciesId: 'seadra', minLevel: 15, maxLevel: 17, weight: 18 },
+      { speciesId: 'slowbro', minLevel: 16, maxLevel: 18, weight: 14 },
+      { speciesId: 'lapras', minLevel: 16, maxLevel: 19, weight: 8 },
+      { speciesId: 'dratini', minLevel: 16, maxLevel: 19, weight: 6 },
+      { speciesId: 'dewgong', minLevel: 17, maxLevel: 19, weight: 5 },
+      { speciesId: 'dragonair', minLevel: 18, maxLevel: 20, weight: 3 }
+    ],
+    encounterChance: 0.28,
+    layout: 1
+  },
+  {
+    id: 'world-vermilion-dungeon',
+    entryMap: 'world-vermilion',
+    entryCave: [22, 10],
+    entryPortal: [22, 11],
+    returnSpawn: [22, 12],
+    name: '枯叶雷鸣矿道',
+    subtitle: '废弃矿道里闪烁着金色电光',
+    bossId: 'vermilion-dungeon-boss',
+    bossName: '守关者·雷砧',
+    bossTitle: '雷鸣矿道 · 守关 Boss',
+    bossDialogue: [
+      '守关者·雷砧：雷鸣矿道只欢迎反应够快的训练家。',
+      '守关者·雷砧：听清每一个单词，再接招吧！'
+    ],
+    bossPostDefeatDialogue: ['守关者·雷砧：火花熄灭了。祭坛已经解封，电击兽就在里面。'],
+    bossTeam: [
+      { speciesId: 'raichu', level: 20 },
+      { speciesId: 'magneton', level: 21 },
+      { speciesId: 'jolteon', level: 22 }
+    ],
+    bossFlag: 'vermilionDungeonBossDefeated',
+    altarSpeciesId: 'electabuzz',
+    altarName: '电击兽',
+    altarLevel: 30,
+    altarFlag: 'vermilionDungeonElectabuzzCaught',
+    guideDialogue: [
+      '探险队员：雷鸣矿道以前是枯叶世界的发电矿场。',
+      '探险队员：雷丘、三合一磁怪和雷伊布会在这里出没。'
+    ],
+    encounters: [
+      { speciesId: 'pikachu', minLevel: 16, maxLevel: 18, weight: 20 },
+      { speciesId: 'geodude', minLevel: 16, maxLevel: 18, weight: 18 },
+      { speciesId: 'ekans', minLevel: 16, maxLevel: 18, weight: 14 },
+      { speciesId: 'koffing', minLevel: 17, maxLevel: 19, weight: 14 },
+      { speciesId: 'growlithe', minLevel: 17, maxLevel: 19, weight: 10 },
+      { speciesId: 'raichu', minLevel: 18, maxLevel: 20, weight: 8 },
+      { speciesId: 'magneton', minLevel: 18, maxLevel: 20, weight: 6 },
+      { speciesId: 'jolteon', minLevel: 19, maxLevel: 21, weight: 4 },
+      { speciesId: 'chansey', minLevel: 19, maxLevel: 21, weight: 3 },
+      { speciesId: 'dratini', minLevel: 19, maxLevel: 21, weight: 3 }
+    ],
+    encounterChance: 0.29,
+    layout: 2
+  },
+  {
+    id: 'world-celadon-dungeon',
+    entryMap: 'world-celadon',
+    entryCave: [22, 10],
+    entryPortal: [22, 11],
+    returnSpawn: [22, 12],
+    name: '玉虹花影石窟',
+    subtitle: '花香从石缝中缓缓渗出',
+    bossId: 'celadon-dungeon-boss',
+    bossName: '守关者·花岚',
+    bossTitle: '花影石窟 · 守关 Boss',
+    bossDialogue: [
+      '守关者·花岚：石缝里的每一株花，都记得一个单词。',
+      '守关者·花岚：看看你能不能从花影中找出正确答案！'
+    ],
+    bossPostDefeatDialogue: ['守关者·花岚：花瓣落下了。祭坛封印已解，去迎接椰蛋树吧。'],
+    bossTeam: [
+      { speciesId: 'vileplume', level: 23 },
+      { speciesId: 'victreebel', level: 24 },
+      { speciesId: 'venusaur', level: 25 }
+    ],
+    bossFlag: 'celadonDungeonBossDefeated',
+    altarSpeciesId: 'exeggutor',
+    altarName: '椰蛋树',
+    altarLevel: 34,
+    altarFlag: 'celadonDungeonExeggutorCaught',
+    guideDialogue: [
+      '探险队员：花影石窟的植物依靠洞顶微光生长。',
+      '探险队员：霸王花、大食花和蔓藤怪常藏在花丛后面。'
+    ],
+    encounters: [
+      { speciesId: 'bulbasaur', minLevel: 19, maxLevel: 21, weight: 14 },
+      { speciesId: 'oddish', minLevel: 19, maxLevel: 21, weight: 16 },
+      { speciesId: 'bellsprout', minLevel: 19, maxLevel: 21, weight: 16 },
+      { speciesId: 'weepinbell', minLevel: 20, maxLevel: 22, weight: 16 },
+      { speciesId: 'vileplume', minLevel: 21, maxLevel: 23, weight: 12 },
+      { speciesId: 'victreebel', minLevel: 22, maxLevel: 24, weight: 10 },
+      { speciesId: 'tangela', minLevel: 21, maxLevel: 24, weight: 6 },
+      { speciesId: 'clefairy', minLevel: 22, maxLevel: 24, weight: 4 },
+      { speciesId: 'chansey', minLevel: 22, maxLevel: 24, weight: 3 },
+      { speciesId: 'dratini', minLevel: 22, maxLevel: 24, weight: 3 }
+    ],
+    encounterChance: 0.29,
+    layout: 0
+  },
+  {
+    id: 'world-fuchsia-dungeon',
+    entryMap: 'world-fuchsia',
+    entryCave: [22, 10],
+    entryPortal: [22, 11],
+    returnSpawn: [22, 12],
+    name: '浅红蛮荒兽穴',
+    subtitle: '野性气息在深邃兽穴中回荡',
+    bossId: 'fuchsia-dungeon-boss',
+    bossName: '守关者·赤鬃',
+    bossTitle: '蛮荒兽穴 · 守关 Boss',
+    bossDialogue: [
+      '守关者·赤鬃：蛮荒兽穴的规则只有一条：强者通行。',
+      '守关者·赤鬃：让我见识你的单词和胆量！'
+    ],
+    bossPostDefeatDialogue: ['守关者·赤鬃：痛快！祭坛的封印已经解除，袋兽等着你。'],
+    bossTeam: [
+      { speciesId: 'nidoking', level: 26 },
+      { speciesId: 'tauros', level: 27 },
+      { speciesId: 'pinsir', level: 28 }
+    ],
+    bossFlag: 'fuchsiaDungeonBossDefeated',
+    altarSpeciesId: 'kangaskhan',
+    altarName: '袋兽',
+    altarLevel: 38,
+    altarFlag: 'fuchsiaDungeonKangaskhanCaught',
+    guideDialogue: [
+      '探险队员：蛮荒兽穴里的宝可梦野性很强。',
+      '探险队员：卡比兽和快龙系偶尔也会出现在洞窟最深处。'
+    ],
+    encounters: [
+      { speciesId: 'tauros', minLevel: 22, maxLevel: 24, weight: 15 },
+      { speciesId: 'pinsir', minLevel: 22, maxLevel: 24, weight: 15 },
+      { speciesId: 'ekans', minLevel: 22, maxLevel: 24, weight: 14 },
+      { speciesId: 'zubat', minLevel: 22, maxLevel: 24, weight: 12 },
+      { speciesId: 'nidorino', minLevel: 23, maxLevel: 25, weight: 12 },
+      { speciesId: 'nidoking', minLevel: 24, maxLevel: 26, weight: 10 },
+      { speciesId: 'chansey', minLevel: 24, maxLevel: 27, weight: 8 },
+      { speciesId: 'snorlax', minLevel: 25, maxLevel: 28, weight: 6 },
+      { speciesId: 'dragonair', minLevel: 25, maxLevel: 28, weight: 4 },
+      { speciesId: 'dragonite', minLevel: 27, maxLevel: 30, weight: 2 },
+      { speciesId: 'dratini', minLevel: 25, maxLevel: 28, weight: 2 }
+    ],
+    encounterChance: 0.29,
+    layout: 1
+  },
+  {
+    id: 'world-cinnabar-dungeon',
+    entryMap: 'world-cinnabar',
+    entryCave: [22, 10],
+    entryPortal: [22, 11],
+    returnSpawn: [22, 12],
+    name: '红莲熔岩古窟',
+    subtitle: '炽热熔流映照着古老祭坛',
+    bossId: 'cinnabar-dungeon-boss',
+    bossName: '守关者·焰岳',
+    bossTitle: '熔岩古窟 · 守关 Boss',
+    bossDialogue: [
+      '守关者·焰岳：熔岩古窟的温度，会烧掉所有犹豫。',
+      '守关者·焰岳：用最快的判断穿过火墙吧！'
+    ],
+    bossPostDefeatDialogue: ['守关者·焰岳：火焰平息了。祭坛已解封，火焰鸟正在等待挑战者。'],
+    bossTeam: [
+      { speciesId: 'charizard', level: 31 },
+      { speciesId: 'magmar', level: 32 },
+      { speciesId: 'arcanine', level: 33 }
+    ],
+    bossFlag: 'cinnabarDungeonBossDefeated',
+    altarSpeciesId: 'moltres',
+    altarName: '火焰鸟',
+    altarLevel: 50,
+    altarFlag: 'cinnabarDungeonMoltresCaught',
+    guideDialogue: [
+      '探险队员：红莲熔岩古窟里热浪滚滚，要小心脚下。',
+      '探险队员：击败守关者后，传说中的火焰鸟会在祭坛现身。'
+    ],
+    encounters: [
+      { speciesId: 'charmander', minLevel: 25, maxLevel: 27, weight: 14 },
+      { speciesId: 'growlithe', minLevel: 25, maxLevel: 27, weight: 14 },
+      { speciesId: 'geodude', minLevel: 25, maxLevel: 27, weight: 14 },
+      { speciesId: 'onix', minLevel: 26, maxLevel: 28, weight: 12 },
+      { speciesId: 'magmar', minLevel: 27, maxLevel: 29, weight: 12 },
+      { speciesId: 'arcanine', minLevel: 28, maxLevel: 30, weight: 10 },
+      { speciesId: 'flareon', minLevel: 28, maxLevel: 30, weight: 8 },
+      { speciesId: 'charizard', minLevel: 29, maxLevel: 31, weight: 6 },
+      { speciesId: 'ninetales', minLevel: 29, maxLevel: 31, weight: 4 },
+      { speciesId: 'dragonair', minLevel: 29, maxLevel: 31, weight: 2 },
+      { speciesId: 'snorlax', minLevel: 30, maxLevel: 32, weight: 4 }
+    ],
+    encounterChance: 0.3,
+    layout: 2
+  },
+  {
+    id: 'world-indigo-dungeon',
+    entryMap: 'world-indigo',
+    entryCave: [22, 10],
+    entryPortal: [22, 11],
+    returnSpawn: [22, 12],
+    name: '石英极寒冰窟',
+    subtitle: '冰晶洞壁折射出幽蓝星光',
+    bossId: 'indigo-dungeon-boss',
+    bossName: '守关者·霜穹',
+    bossTitle: '极寒冰窟 · 守关 Boss',
+    bossDialogue: [
+      '守关者·霜穹：这里的寒意会让杂念和错误答案一起冻结。',
+      '守关者·霜穹：保持专注，才有资格见到急冻鸟。'
+    ],
+    bossPostDefeatDialogue: ['守关者·霜穹：冰封解除了。祭坛上的急冻鸟已经苏醒。'],
+    bossTeam: [
+      { speciesId: 'gyarados', level: 35 },
+      { speciesId: 'cloyster', level: 36 },
+      { speciesId: 'lapras', level: 37 }
+    ],
+    bossFlag: 'indigoDungeonBossDefeated',
+    altarSpeciesId: 'articuno',
+    altarName: '急冻鸟',
+    altarLevel: 55,
+    altarFlag: 'indigoDungeonArticunoCaught',
+    guideDialogue: [
+      '探险队员：石英极寒冰窟的冰层多年不化。',
+      '探险队员：拉普拉斯、刺甲贝和迷唇姐在冰雪中格外活跃。'
+    ],
+    encounters: [
+      { speciesId: 'squirtle', minLevel: 28, maxLevel: 30, weight: 12 },
+      { speciesId: 'seadra', minLevel: 28, maxLevel: 30, weight: 16 },
+      { speciesId: 'slowbro', minLevel: 29, maxLevel: 31, weight: 16 },
+      { speciesId: 'dewgong', minLevel: 29, maxLevel: 31, weight: 14 },
+      { speciesId: 'cloyster', minLevel: 30, maxLevel: 32, weight: 14 },
+      { speciesId: 'lapras', minLevel: 30, maxLevel: 33, weight: 10 },
+      { speciesId: 'gyarados', minLevel: 31, maxLevel: 33, weight: 8 },
+      { speciesId: 'jynx', minLevel: 31, maxLevel: 34, weight: 5 },
+      { speciesId: 'dragonair', minLevel: 32, maxLevel: 35, weight: 3 },
+      { speciesId: 'dragonite', minLevel: 34, maxLevel: 36, weight: 1 },
+      { speciesId: 'dratini', minLevel: 31, maxLevel: 34, weight: 1 }
+    ],
+    encounterChance: 0.3,
+    layout: 0
+  },
+  {
+    id: 'world-champion-dungeon',
+    entryMap: 'world-champion',
+    entryCave: [22, 10],
+    entryPortal: [22, 11],
+    returnSpawn: [22, 12],
+    name: '冠军星辉秘境',
+    subtitle: '传说中的宝可梦守护着最终试炼',
+    bossId: 'champion-dungeon-boss',
+    bossName: '守关者·星冕',
+    bossTitle: '星辉秘境 · 最终守关 Boss',
+    bossDialogue: [
+      '守关者·星冕：走到这里，你已经跨越了无数个世界。',
+      '守关者·星冕：最后一场试炼，用全部单词实力来证明自己！'
+    ],
+    bossPostDefeatDialogue: ['守关者·星冕：星辉为你闪耀。最终祭坛已经解除封印，去吧！'],
+    bossTeam: [
+      { speciesId: 'charizard', level: 38 },
+      { speciesId: 'blastoise', level: 39 },
+      { speciesId: 'venusaur', level: 40 },
+      { speciesId: 'dragonite', level: 41 }
+    ],
+    bossFlag: 'championDungeonBossDefeated',
+    altarSpeciesId: 'mew',
+    altarName: '梦幻',
+    altarLevel: 70,
+    altarFlag: 'championDungeonMewCaught',
+    guideDialogue: [
+      '探险队员：星辉秘境是冠军世界最深处的试炼场。',
+      '探险队员：击败最终守关者后，传说中的梦幻会在祭坛现身。'
+    ],
+    encounters: [
+      { speciesId: 'bulbasaur', minLevel: 32, maxLevel: 34, weight: 10 },
+      { speciesId: 'charmander', minLevel: 32, maxLevel: 34, weight: 10 },
+      { speciesId: 'squirtle', minLevel: 32, maxLevel: 34, weight: 10 },
+      { speciesId: 'snorlax', minLevel: 33, maxLevel: 36, weight: 12 },
+      { speciesId: 'lapras', minLevel: 33, maxLevel: 36, weight: 10 },
+      { speciesId: 'dragonite', minLevel: 35, maxLevel: 38, weight: 8 },
+      { speciesId: 'dragonair', minLevel: 33, maxLevel: 36, weight: 12 },
+      { speciesId: 'gengar', minLevel: 34, maxLevel: 37, weight: 8 },
+      { speciesId: 'clefairy', minLevel: 34, maxLevel: 37, weight: 8 },
+      { speciesId: 'chansey', minLevel: 35, maxLevel: 38, weight: 6 },
+      { speciesId: 'dratini', minLevel: 33, maxLevel: 36, weight: 6 }
+    ],
+    encounterChance: 0.31,
+    layout: 1
+  }
+];
+
+export const DUNGEON_MAP_IDS: MapId[] = [
+  'cave',
+  'cave-depths-1',
+  'cave-depths-2',
+  'cave-core',
+  ...DUNGEON_SPECS.map((spec) => spec.id)
+];
+
+function dungeonTerrain(layout: DungeonSpec['layout']): Grid {
+  const terrain = caveBase();
+  fillRect(terrain, 3, 1, 20, 13, 'c');
+  fillRect(terrain, 12, 13, 2, 3, 'c');
+  if (layout === 1) {
+    fillRect(terrain, 4, 4, 4, 2, 'R');
+    fillRect(terrain, 18, 4, 4, 2, 'R');
+    fillRect(terrain, 4, 9, 4, 2, 'R');
+    fillRect(terrain, 18, 9, 4, 2, 'R');
+    fillRect(terrain, 9, 5, 2, 3, 'R');
+    fillRect(terrain, 15, 5, 2, 3, 'R');
+  } else if (layout === 2) {
+    fillRect(terrain, 6, 3, 2, 4, 'R');
+    fillRect(terrain, 18, 3, 2, 4, 'R');
+    fillRect(terrain, 6, 9, 2, 4, 'R');
+    fillRect(terrain, 18, 9, 2, 4, 'R');
+    fillRect(terrain, 10, 8, 6, 2, 'R');
+  } else {
+    fillRect(terrain, 7, 4, 2, 2, 'R');
+    fillRect(terrain, 17, 4, 2, 2, 'R');
+    fillRect(terrain, 7, 8, 2, 2, 'R');
+    fillRect(terrain, 17, 8, 2, 2, 'R');
+  }
+  return terrain;
+}
+
+function dungeonCoreMap(spec: DungeonSpec): WorldMapDefinition {
+  return {
+    id: spec.id,
+    name: spec.name,
+    subtitle: spec.subtitle,
+    width: W,
+    height: H,
+    terrain: dungeonTerrain(spec.layout),
+    buildings: [],
+    props: [
+      { x: 5, y: 2, kind: 'lamp' },
+      { x: 20, y: 2, kind: 'lamp' },
+      { x: 5, y: 12, kind: 'lamp' },
+      { x: 20, y: 12, kind: 'lamp' },
+      { x: 10, y: 11, kind: 'rock' },
+      { x: 15, y: 11, kind: 'rock' },
+      {
+        x: 13,
+        y: 3,
+        kind: 'altar',
+        text: `${spec.name}的祭坛上，${spec.altarName}出现了！`,
+        caughtText: `祭坛已经安静下来，${spec.altarName}的力量已经与你同在。`,
+        requireFlag: spec.bossFlag,
+        blockedMessage: `祭坛被强大的封印笼罩。先击败${spec.bossName}。`,
+        staticSpeciesId: spec.altarSpeciesId,
+        staticLevel: spec.altarLevel,
+        setFlag: spec.altarFlag
+      }
+    ],
+    npcs: [
+      npc(spec.bossId, spec.bossName, 'rocket', 13, 6, spec.bossDialogue, {
+        action: 'boss',
+        trainerTitle: spec.bossTitle,
+        enemyTeam: spec.bossTeam,
+        postDefeatDialogue: spec.bossPostDefeatDialogue,
+        setFlag: spec.bossFlag
+      }),
+      npc(`${spec.id}-guide`, '探险队员', 'youngster', 15, 13, spec.guideDialogue, {
+        action: 'hint'
+      })
+    ],
+    portals: [portal(13, 15, spec.entryMap, spec.returnSpawn[0], spec.returnSpawn[1])],
+    encounters: spec.encounters,
+    wordPool: wordPoolForMap(spec.id),
+    encounterChance: spec.encounterChance
+  };
+}
+
+const BASE_MAPS = {
   pallet: palletTown(),
   centerPallet: pokemonCenter('centerPallet', '真新宝可梦中心', 'pallet', 4, 12),
   martPallet: mart('martPallet', '真新友好商店', 'pallet', 21, 12),
@@ -1259,12 +2020,32 @@ export const MAPS: Record<MapId, WorldMapDefinition> = {
   'forest-deep': forestDeep(),
   'forest-north': forestNorth(),
   cave: cave(),
+  'cave-depths-1': caveDepthsOne(),
+  'cave-depths-2': caveDepthsTwo(),
+  'cave-core': caveCore(),
   pewter: pewterCity(),
   centerPewter: pokemonCenter('centerPewter', '尼比宝可梦中心', 'pewter', 20, 6),
   martPewter: mart('martPewter', '尼比友好商店', 'pewter', 20, 11),
   gym: gym(),
   ...WORLD_ENTRY_MAPS
 };
+
+const DUNGEON_MAPS = Object.fromEntries(
+  DUNGEON_SPECS.map((spec) => [spec.id, dungeonCoreMap(spec)])
+) as Record<DungeonMapId, WorldMapDefinition>;
+
+export const MAPS: Record<MapId, WorldMapDefinition> = { ...BASE_MAPS, ...DUNGEON_MAPS };
+
+for (const spec of DUNGEON_SPECS) {
+  const entryMap = MAPS[spec.entryMap];
+  entryMap.props.push({
+    x: spec.entryCave[0],
+    y: spec.entryCave[1],
+    kind: 'cave',
+    text: `前往${spec.name}`
+  });
+  entryMap.portals.push(portal(spec.entryPortal[0], spec.entryPortal[1], spec.id, 13, 14));
+}
 
 export const MAP_ORDER: MapId[] = [
   'pallet',
@@ -1285,6 +2066,9 @@ export const MAP_ORDER: MapId[] = [
   'forest-deep',
   'forest-north',
   'cave',
+  'cave-depths-1',
+  'cave-depths-2',
+  'cave-core',
   'pewter',
   'centerPewter',
   'martPewter',
@@ -1295,5 +2079,15 @@ export const MAP_ORDER: MapId[] = [
   'world-fuchsia',
   'world-cinnabar',
   'world-indigo',
-  'world-champion'
+  'world-champion',
+  'pallet-cavern',
+  'viridian-cavern',
+  'pewter-mine',
+  'world-cerulean-dungeon',
+  'world-vermilion-dungeon',
+  'world-celadon-dungeon',
+  'world-fuchsia-dungeon',
+  'world-cinnabar-dungeon',
+  'world-indigo-dungeon',
+  'world-champion-dungeon'
 ];

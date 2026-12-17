@@ -1,4 +1,4 @@
-import { MAPS } from '../data/maps';
+import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
 import { ELEMENT_TYPES, MOVES, SPECIES } from '../data/species';
 import { WORD_MAP } from '../data/vocabulary';
 import type {
@@ -33,7 +33,7 @@ import {
 } from './save-system';
 
 const PLAYER_CHARACTERS: PlayerCharacter[] = ['red', 'misty', 'may', 'brendan'];
-const BATTLE_MODES: BattleMode[] = ['wild', 'trainer', 'rocket', 'gym'];
+const BATTLE_MODES: BattleMode[] = ['wild', 'trainer', 'rocket', 'gym', 'boss'];
 const QUIZ_KINDS: QuizKind[] = ['listen', 'meaning', 'spelling', 'context'];
 const FACINGS: GameState['facing'][] = ['up', 'down', 'left', 'right'];
 const KNOWN_MOVES = Object.values(MOVES);
@@ -207,6 +207,9 @@ function normalizeBattle(value: unknown): BattleSnapshot | null {
     flagsOnWin: Array.isArray(value.flagsOnWin)
       ? value.flagsOnWin.filter((flag): flag is string => typeof flag === 'string')
       : [],
+    catchOnlyFlags: Array.isArray(value.catchOnlyFlags)
+      ? value.catchOnlyFlags.filter((flag): flag is string => typeof flag === 'string')
+      : undefined,
     rewardCoins: integerInRange(value.rewardCoins, 0, 1_000_000, 0),
     badge: typeof value.badge === 'string' ? value.badge : undefined,
     catchableSpeciesId: typeof value.catchableSpeciesId === 'string' && SPECIES[value.catchableSpeciesId]
@@ -535,7 +538,7 @@ export function goToCenter(): void {
 
 export function mapModule(mapId: MapId): 1 | 2 | 'mixed' {
   if (['forest', 'forest-deep', 'forest-north', 'pewter', 'centerPewter', 'gym'].includes(mapId)) return 2;
-  if (mapId === 'cave') return 'mixed';
+  if (DUNGEON_MAP_IDS.includes(mapId)) return 'mixed';
   return 1;
 }
 

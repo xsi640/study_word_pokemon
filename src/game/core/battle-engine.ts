@@ -149,7 +149,7 @@ export function experienceForEnemyTeam(
 ): number {
   return enemies.slice(0, Math.max(0, defeatedCount)).reduce((total, enemy) => {
     const base = 22 + enemy.level * 10;
-    const multiplier = mode === 'gym' ? 1.8 : mode === 'rocket' ? 1.4 : mode === 'trainer' ? 1.25 : 1;
+    const multiplier = mode === 'boss' ? 4 : mode === 'gym' ? 1.8 : mode === 'rocket' ? 1.4 : mode === 'trainer' ? 1.25 : 1;
     return total + Math.round(base * multiplier);
   }, 0);
 }

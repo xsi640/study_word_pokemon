@@ -1558,6 +1558,8 @@ export class UIManager {
     this.syncReducedEffects();
     const rule = view.mode === 'wild'
       ? '野外交战 · 野生宝可梦不能对战，只能投出精灵球收服'
+      : view.mode === 'boss'
+        ? '副本 Boss 战 · 使用你的队伍，击败守关者'
       : view.mode === 'gym'
         ? '道馆战 · 使用你的队伍，击败馆主全部宝可梦'
         : view.mode === 'rocket'

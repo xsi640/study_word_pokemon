@@ -105,7 +105,7 @@ export const maxHpForLevel = (speciesId: string, level: number): number => {
 
 export function experienceForDefeat(level: number, mode: BattleMode): number {
   const base = 22 + level * 10;
-  const multiplier = mode === 'gym' ? 1.8 : mode === 'rocket' ? 1.4 : mode === 'trainer' ? 1.25 : 1;
+  const multiplier = mode === 'boss' ? 4 : mode === 'gym' ? 1.8 : mode === 'rocket' ? 1.4 : mode === 'trainer' ? 1.25 : 1;
   return Math.round(base * multiplier);
 }
 

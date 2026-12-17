@@ -6,35 +6,63 @@ export const CHAPTER_ONE_ID = 'chapter-1-pewter';
 // Story-map assignments are intentionally explicit. A chapter can only become
 // playable once every location it references exists in MAPS.
 export const CHAPTER_ONE_MAP_MODULES: Partial<Record<MapId, ModuleNumber[]>> = {
+  'pallet-cavern': [1],
   route1: [1],
   'route1-meadow': [1],
   'route1-grove': [1],
   'route1-hill': [1],
   'route1-north': [1],
   viridian: [2],
+  'viridian-cavern': [2, 3],
   route2: [3],
   'route2-grove': [3],
   cave: [4],
+  'cave-depths-1': [4],
+  'cave-depths-2': [4],
+  'cave-core': [1, 2, 3, 4],
   forest: [5],
   'forest-deep': [5],
   'forest-north': [5],
   pewter: [6, 7, 8],
+  'pewter-mine': [6, 7, 8],
   centerPewter: [9, 10],
   gym: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 };
 
 const WORLD_ENTRY_MAP_MODULES: Record<string, Partial<Record<MapId, ModuleNumber[]>>> = {
-  'chapter-2-cerulean': { 'world-cerulean': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
-  'chapter-3-vermilion': { 'world-vermilion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
-  'chapter-4-celadon': { 'world-celadon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
-  'chapter-5-fuchsia': { 'world-fuchsia': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
-  'chapter-6-cinnabar': { 'world-cinnabar': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
-  'chapter-7-indigo': { 'world-indigo': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
-  'chapter-8-champion': { 'world-champion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }
+  'chapter-2-cerulean': {
+    'world-cerulean': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'world-cerulean-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  },
+  'chapter-3-vermilion': {
+    'world-vermilion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'world-vermilion-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  },
+  'chapter-4-celadon': {
+    'world-celadon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'world-celadon-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  },
+  'chapter-5-fuchsia': {
+    'world-fuchsia': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'world-fuchsia-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  },
+  'chapter-6-cinnabar': {
+    'world-cinnabar': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'world-cinnabar-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  },
+  'chapter-7-indigo': {
+    'world-indigo': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'world-indigo-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  },
+  'chapter-8-champion': {
+    'world-champion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'world-champion-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  }
 };
 
 export const CHAPTER_ONE_MAP_IDS: MapId[] = [
   'pallet',
+  'pallet-cavern',
   'centerPallet',
   'martPallet',
   'lab',
@@ -44,6 +72,7 @@ export const CHAPTER_ONE_MAP_IDS: MapId[] = [
   'route1-hill',
   'route1-north',
   'viridian',
+  'viridian-cavern',
   'centerViridian',
   'martViridian',
   'route2',
@@ -52,7 +81,11 @@ export const CHAPTER_ONE_MAP_IDS: MapId[] = [
   'forest-deep',
   'forest-north',
   'cave',
+  'cave-depths-1',
+  'cave-depths-2',
+  'cave-core',
   'pewter',
+  'pewter-mine',
   'centerPewter',
   'martPewter',
   'gym'
@@ -80,7 +113,7 @@ export const WORLDS: WorldDefinition[] = [
     entryMap: 'world-cerulean',
     entryX: 13,
     entryY: 12,
-    mapIds: ['world-cerulean'],
+    mapIds: ['world-cerulean', 'world-cerulean-dungeon'],
     status: 'planned'
   },
   {
@@ -92,7 +125,7 @@ export const WORLDS: WorldDefinition[] = [
     entryMap: 'world-vermilion',
     entryX: 13,
     entryY: 12,
-    mapIds: ['world-vermilion'],
+    mapIds: ['world-vermilion', 'world-vermilion-dungeon'],
     status: 'planned'
   },
   {
@@ -104,7 +137,7 @@ export const WORLDS: WorldDefinition[] = [
     entryMap: 'world-celadon',
     entryX: 13,
     entryY: 12,
-    mapIds: ['world-celadon'],
+    mapIds: ['world-celadon', 'world-celadon-dungeon'],
     status: 'planned'
   },
   {
@@ -116,7 +149,7 @@ export const WORLDS: WorldDefinition[] = [
     entryMap: 'world-fuchsia',
     entryX: 13,
     entryY: 12,
-    mapIds: ['world-fuchsia'],
+    mapIds: ['world-fuchsia', 'world-fuchsia-dungeon'],
     status: 'planned'
   },
   {
@@ -128,7 +161,7 @@ export const WORLDS: WorldDefinition[] = [
     entryMap: 'world-cinnabar',
     entryX: 13,
     entryY: 12,
-    mapIds: ['world-cinnabar'],
+    mapIds: ['world-cinnabar', 'world-cinnabar-dungeon'],
     status: 'planned'
   },
   {
@@ -140,7 +173,7 @@ export const WORLDS: WorldDefinition[] = [
     entryMap: 'world-indigo',
     entryX: 13,
     entryY: 12,
-    mapIds: ['world-indigo'],
+    mapIds: ['world-indigo', 'world-indigo-dungeon'],
     status: 'planned'
   },
   {
@@ -152,7 +185,7 @@ export const WORLDS: WorldDefinition[] = [
     entryMap: 'world-champion',
     entryX: 13,
     entryY: 12,
-    mapIds: ['world-champion'],
+    mapIds: ['world-champion', 'world-champion-dungeon'],
     status: 'planned'
   }
 ];
