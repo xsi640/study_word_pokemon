@@ -1,6 +1,6 @@
 # 单词宝可梦 · 关都单词大冒险
 
-一个面向家庭自用的 Phaser 3 单机网页单词游戏，支持在同一浏览器中创建多名玩家并分别保存独立进度。孩子在关都地区探索、用键盘填空题发动招式、用精灵球收服伙伴，并一路挑战到尼比道馆；启动星界装置后，还可以在开放世界中传送到 8 个世界，探索城镇与世界洞窟副本、挑战守关 Boss、解封祭坛收服稀有宝可梦。
+一个面向家庭自用的 Phaser 3 单机游戏，可在浏览器或 Windows / macOS Electron 桌面端运行，支持创建多名玩家并分别保存独立进度。孩子在关都地区探索、用键盘填空题发动招式、用精灵球收服伙伴，并一路挑战到尼比道馆；启动星界装置后，还可以在开放世界中传送到 8 个世界，探索城镇与世界洞窟副本、挑战守关 Boss、解封祭坛收服稀有宝可梦。
 
 当前版本已实现完整的**第一章 · 尼比篇**主线，以及覆盖全部八册教材词池的**开放世界星界传送、月见山深层副本和 10 个城镇/世界副本**；后七章已有各自的世界入口与副本可供探索，完整城镇、道馆和主线剧情仍在制作中。
 
@@ -207,6 +207,49 @@ npm run build
 npm run preview
 ```
 
+### 桌面应用
+
+Electron 桌面端直接加载 `dist/`，通过应用内自定义协议运行，不依赖本地服务器。桌面端存档写入 Electron 自己的本地应用数据目录，与浏览器网页版存档相互独立。
+
+本地构建并启动桌面版：
+
+```bash
+npm run desktop
+```
+
+本地打包桌面应用：
+
+```bash
+npm run package:win   # Windows x64：NSIS 安装版 + Portable 免安装版
+npm run package:mac   # macOS：Intel / Apple Silicon 的 DMG + ZIP，需在 macOS 上执行
+```
+
+打包产物输出到 `release/`（已由 `.gitignore` 排除）：
+
+```text
+release/
+├── Study-Word-Pokemon-Setup-<version>-x64.exe       # Windows 安装版
+├── Study-Word-Pokemon-Portable-<version>-x64.exe    # Windows 免安装版
+├── Study-Word-Pokemon-<version>-mac-x64.dmg
+├── Study-Word-Pokemon-<version>-mac-x64.zip
+├── Study-Word-Pokemon-<version>-mac-arm64.dmg
+└── Study-Word-Pokemon-<version>-mac-arm64.zip
+```
+
+### GitHub Release
+
+仓库提供 `.github/workflows/release.yml`。推送 `v*` 标签时，工作流会在 Windows 与 macOS runner 上并行构建，并把安装包发布到 GitHub Release：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+也可以在 GitHub Actions 页面手动运行 `Release Desktop Apps`，填写 `v0.1.0` 形式的标签。工作流会把 `package.json` 与 `package-lock.json` 的版本同步为该标签版本，发布后可在仓库的 Releases 页面下载。
+
+- macOS 构建使用临时签名（ad-hoc signing），未经过 Apple Developer ID 签名与公证；首次打开可能提示“无法验证开发者”，需要在“系统设置 → 隐私与安全性”中允许，或执行 `xattr -dr com.apple.quarantine "/Applications/Study Word Pokemon.app"`。
+- Windows 构建未使用代码签名证书，首次运行可能触发 SmartScreen 提示。
+
 ## 冒烟测试
 
 先启动开发服务器，再运行：
@@ -246,6 +289,9 @@ BASE_URL=http://127.0.0.1:5180 npm run test:e2e
 ├── tsconfig.json                      # TypeScript 配置
 ├── README.md                          # 项目说明与截图
 ├── TASK.md                            # 开发交接记录
+├── .github/workflows/release.yml      # GitHub Actions 跨平台打包并发布 Release
+├── build/icon.png                     # 桌面应用图标
+├── electron/main.cjs                  # Electron 主进程与本地应用协议
 ├── docs/
 │   ├── game-design.md                 # 玩法与系统设计文档
 │   ├── screenshots/                   # README 展示图
@@ -295,7 +341,7 @@ BASE_URL=http://127.0.0.1:5180 npm run test:e2e
     └── artifacts/                     # 课程抽取校验产物（不入库）
 ```
 
-`node_modules/`、`dist/` 和本地环境文件由 `.gitignore` 排除。
+`node_modules/`、`dist/`、`release/` 和本地环境文件由 `.gitignore` 排除。
 
 ## 开发者入口
 
@@ -313,11 +359,12 @@ BASE_URL=http://127.0.0.1:5180 npm run test:e2e
 
 ## 已知边界
 
-- **仅本地单机**：支持同一浏览器中的多玩家独立档案，但没有联机、账号、排行榜、服务器或云存档。
+- **仅本地单机**：支持同一浏览器或桌面应用中的多玩家独立档案，但没有联机、账号、排行榜、服务器或云存档。
 - **课程已录入、主线仅第一章完整**：三年级上册至六年级下册的 80 个 Module、677 个词条已进入课程数据；当前只有三年级上册对应第一章拥有完整主线，其余七章各有 1 张世界入口地图和 1 个单层副本可供探索，完整城镇、道馆与主线剧情仍待制作。
 - **剧情范围有限**：第一章主线到击败尼比道馆小刚、获得灰色徽章为止；常磐道馆目前只有建筑和守卫提示，不能挑战。
 - **副本结构有限**：月见山洞窟在读懂石板后开放 3 张连续深层地图 `cave-depths-1` → `cave-depths-2` → `cave-core`（守关 Boss 与 Lv.70 超梦祭坛）；真新镇、常磐市、尼比市和 7 个世界入口各有 1 个单层副本（共 10 个，均含守关 Boss、稀有遭遇与祭坛宝可梦），暂未制作其他多层连续洞窟或各章完整城镇/道馆。
 - **宝可梦图鉴覆盖全作，完整可探索区域仍以第一章为主**：全部 153 只的属性、招式和《Let’s Go，皮卡丘！》出现地均可查看；当前可实际探索和收服的地图包括第一章全部地图、7 张世界入口地图、月见山 3 张深层地图，以及 10 个城镇/世界单层副本；各章完整区域仍待制作。
 - **发音使用内置音频**：听音题、学习面板和图鉴发音直接播放随应用打包在 `public/audio/words/` 的 677 个本地音频（优先英式发音），不依赖浏览器语音合成或外部语音服务，断网也能正常朗读。新词没有伪造音标，若音频资源缺失会给出明确提示。
-- **仅本地多玩家档案**：没有存档导出或跨设备同步；清除浏览器站点数据会删除所有玩家进度。
+- **仅本地多玩家档案**：没有存档导出或跨设备同步；清除浏览器站点数据或桌面端应用数据会删除对应端的所有玩家进度。
+- **桌面版未使用付费证书签名**：Windows 与 macOS 桌面包可本机运行，但未做商业代码签名或 Apple 公证；首次打开可能触发 SmartScreen 或 Gatekeeper 提示。桌面端、浏览器网页版与不同设备之间的存档互不自动同步。
 - **后续内容未实现**：后续七章完整城镇与道馆、完整火箭队主线、更多副本层数和联机对战都不在当前版本中；后续七章词条已接入对应的世界入口与副本词池（Module 1–10），完整课程学习与主线关卡仍待制作。

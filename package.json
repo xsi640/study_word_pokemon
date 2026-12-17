@@ -1,12 +1,19 @@
 {
   "name": "study-word-pokemon",
+  "productName": "Study Word Pokemon",
   "private": true,
   "version": "0.1.0",
+  "description": "单词宝可梦 · 关都单词大冒险",
+  "author": "xsi640",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "desktop": "npm run build && electron .",
+    "package:win": "npm run build && electron-builder --win --publish never",
+    "package:mac": "npm run build && electron-builder --mac --publish never",
     "generate:pronunciations": "node scripts/generate-pronunciations.mjs",
     "test:e2e": "node test/smoke.mjs"
   },
@@ -14,8 +21,72 @@
     "phaser": "3.90.0"
   },
   "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
     "playwright": "^1.55.0",
     "typescript": "5.9.3",
     "vite": "6.3.6"
+  },
+  "build": {
+    "appId": "com.xsi640.studywordpokemon",
+    "productName": "Study Word Pokemon",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Study Word Pokemon",
+      "artifactName": "Study-Word-Pokemon-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Study-Word-Pokemon-Portable-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.games",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["x64", "arm64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64", "arm64"]
+        }
+      ],
+      "artifactName": "Study-Word-Pokemon-${version}-mac-${arch}.${ext}"
+    }
   }
 }

@@ -1,0 +1,127 @@
+name: Release Desktop Apps
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (for example: v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            platform: win
+            artifact: release-windows
+          - name: macOS
+            os: macos-latest
+            platform: mac
+            artifact: release-macos
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate release tag and sync version
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag must look like v0.1.0"
+            exit 1
+          fi
+          npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Package desktop app
+        run: npx electron-builder --${{ matrix.platform }} --publish never
+
+      - name: Upload Windows artifacts
+        if: matrix.platform == 'win'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload macOS artifacts
+        if: matrix.platform == 'mac'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            release/*.dmg
+            release/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh artifacts
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: 单词宝可梦 ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          body: |
+            ## 桌面版下载
+
+            - **Windows 安装版**：`Study-Word-Pokemon-Setup-*.exe`
+            - **Windows 免安装版**：`Study-Word-Pokemon-Portable-*.exe`
+            - **macOS（Intel）**：`*-mac-x64.dmg` / `.zip`
+            - **macOS（Apple Silicon）**：`*-mac-arm64.dmg` / `.zip`
+
+            macOS 与 Windows 构建均未使用付费开发者证书签名。Windows 首次运行可能提示 SmartScreen；macOS 首次打开可能提示“无法验证开发者”。在 macOS 上可在“系统设置 → 隐私与安全性”中允许打开，或执行：
+
+            ```bash
+            xattr -dr com.apple.quarantine "/Applications/Study Word Pokemon.app"
+            ```
+
+            游戏进度保存在本机应用数据中；不同设备与浏览器网页版之间的存档互不自动同步。
+          files: artifacts/*

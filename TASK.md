@@ -2,6 +2,34 @@
 
 更新时间：2026-12-17
 
+## 最新一轮：Electron 桌面端与 GitHub Release（2026-12-17）
+
+### 桌面端与打包配置
+
+- 新增 `electron/main.cjs` 作为 Electron 主进程：通过 `app://local` 自定义协议加载 `dist/`，启用 `contextIsolation`、关闭 `nodeIntegration`、启用 `sandbox`，阻止任意外部导航并仅将 HTTP/HTTPS 链接交给系统浏览器；macOS 配置应用菜单，Windows 设置 AppUserModelId。
+- 新增 1024×1024 应用图标 `build/icon.png`，用于窗口、Windows/macOS 打包图标与运行时 `resources/icon.png`。
+- `package.json` 增加 `desktop`、`package:win`、`package:mac` 脚本与 electron-builder 配置：产物输出到 `release/`；Windows x64 生成 NSIS 安装版和 Portable 免安装版；macOS 生成 Intel / Apple Silicon 的 DMG 与 ZIP，采用 ad-hoc 签名（`identity: "-"`、`hardenedRuntime: false`）。
+- `.gitignore` 增加 `release/`；`README.md`、`docs/game-design.md` 同步桌面端入口、下载说明、目录结构与已知边界。
+
+### GitHub Actions 工作流
+
+- 新增 `.github/workflows/release.yml`：推送 `v*` 标签或手动运行 `Release Desktop Apps` 时，在 `windows-latest`、`macos-latest` 并行执行 `npm ci`、同步标签版本、`npm run build` 与 `electron-builder`，上传 `.exe`、`.dmg`、`.zip`，汇总后通过 `softprops/action-gh-release@v2` 发布 GitHub Release。
+- 手动触发时填写 `v0.1.0` 形式的标签；非法标签会中止工作流。工作流使用 `contents: write` 权限，Release 说明包含 Windows SmartScreen 与 macOS Gatekeeper 的提示和放行命令。
+
+### 验证
+
+- `npm run build` 通过（仅既有 Vite chunk 体积提示）。
+- Electron 源码端、Windows `win-unpacked\Study Word Pokemon.exe` 与 Windows Portable 免安装版均完成冒烟验证：`app://local`、标题页、Canvas、`audio/words/use.wav`（200，131656 字节）、`sprites/pikachu.png`（475×475）及 `localStorage` 正常，控制台无错误。
+- 本地 Windows 打包成功，生成 `release/Study-Word-Pokemon-Setup-0.1.0-x64.exe`、`release/Study-Word-Pokemon-Portable-0.1.0-x64.exe` 与 `release/win-unpacked/`。
+- 已用 JSON / YAML 解析校验 `package.json` 与工作流；本轮未运行浏览器 E2E，也未在本地构建 macOS 产物。
+
+### 已知边界
+
+- macOS 安装包需由 GitHub Actions 的 macOS runner 实际构建；当前未配置 Apple Developer ID 签名与公证，首次打开可能需要手动放行。
+- Windows 安装包未做代码签名，首次运行可能出现 SmartScreen 提示。
+- 桌面端存档保存在 Electron 本机应用数据目录，与浏览器网页版存档相互独立，也不跨设备同步。
+- 本轮未执行 `git commit` / `git push`，GitHub Actions 尚未在远端实际运行。
+
 ## 最新一轮：本地多玩家独立档案（2026-12-17）
 
 ### 玩家入口与流程
