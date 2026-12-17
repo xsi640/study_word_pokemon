@@ -10,7 +10,17 @@ import {
   WORD_MAP
 } from '../data/vocabulary';
 import { PRONUNCIATION_FILES } from '../data/pronunciations';
-import { state, saveNow, healParty, upgradePokemonAtCenter, type CenterTrainingSuccess } from '../core/game-state';
+import {
+  PLAYER_NAME_MAX_LENGTH,
+  normalizePlayerName,
+  state,
+  saveNow,
+  healParty,
+  upgradePokemonAtCenter,
+  validatePlayerName,
+  type CenterTrainingSuccess,
+  type PlayerProfileSummary
+} from '../core/game-state';
 import {
   TRAINING_XP_PER_COIN,
   trainingCostForPokemon,
@@ -49,6 +59,43 @@ export interface WorldTravelDestination {
   current: boolean;
   status: 'playable' | 'planned';
 }
+
+export interface TitleOptions {
+  players: PlayerProfileSummary[];
+  onNew: (name: string, character: PlayerCharacter) => string | null;
+  onContinue: (playerId: string) => string | null;
+}
+
+interface HeroChoice {
+  id: PlayerCharacter;
+  name: string;
+  title: string;
+  blurb: string;
+  trainer: string;
+}
+
+const HERO_CHOICES: HeroChoice[] = [
+  { id: 'red', name: '小智', title: '真新镇的热血少年', blurb: '从真新镇出发，和皮卡丘一起成为单词大师。', trainer: 'red' },
+  { id: 'misty', name: '小霞', title: '华蓝道馆的水系训练家', blurb: '用水系宝可梦的冷静头脑，记住每一个单词。', trainer: 'misty' },
+  { id: 'may', name: '小遥', title: '丰缘地区的冒险者', blurb: '带着满满好奇心，探索关都的单词秘密。', trainer: 'may' },
+  { id: 'brendan', name: '小悠', title: '丰缘地区的稳健训练家', blurb: '一步一个脚印，把单词力量练得扎扎实实。', trainer: 'brendan' }
+];
+
+const formatSavedAt = (timestamp: number): string => {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return '尚未保存';
+  try {
+    return new Date(timestamp).toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+  } catch {
+    return new Date(timestamp).toLocaleString();
+  }
+};
 
 interface WorldControlHandlers {
   onAction: (action: InputAction) => void;
@@ -255,6 +302,10 @@ export class UIManager {
     this.game = game;
   }
 
+  syncSettings(): void {
+    this.syncReducedEffects();
+  }
+
   private syncReducedEffects(): void {
     const reduced = state.settings.reducedEffects === true;
     document.documentElement.dataset.reducedEffects = reduced ? 'true' : 'false';
@@ -320,10 +371,11 @@ export class UIManager {
     return true;
   }
 
-  showTitle(hasSaveGame: boolean, onNew: (character: PlayerCharacter) => void, onContinue: () => void): void {
+  showTitle(options: TitleOptions): void {
     this.syncReducedEffects();
     this.titleScreen.classList.remove('hidden');
     this.titleScreen.classList.add('show');
+    const hasSaveGame = options.players.length > 0;
     this.titleScreen.innerHTML = `
       <div class="title-halftone"></div>
       <div class="title-scene" aria-hidden="true">
@@ -369,7 +421,7 @@ export class UIManager {
           <span>外研社 3–6 年级</span>
           <span>8 册 · ${TOTAL_MODULE_COUNT} Module</span>
           <span>${TOTAL_WORD_COUNT} 个课程词</span>
-          <span>自动存档</span>
+          <span>多玩家独立存档</span>
         </div>
         <div class="title-actions">
           ${hasSaveGame ? '<button class="comic-button primary" id="title-continue">继续冒险</button>' : ''}
@@ -380,55 +432,141 @@ export class UIManager {
       <div class="title-footer">Nintendo-inspired private fan project · 自动保存到本机</div>
     `;
     document.getElementById('title-continue')?.addEventListener('click', () => {
-      this.hideTitle();
-      onContinue();
+      this.showPlayerList(options);
     });
     document.getElementById('title-new')?.addEventListener('click', () => {
-      if (!hasSaveGame) {
-        this.showCharacterChoice(onNew);
-        return;
-      }
-
-      let confirmed = false;
-      this.titleScreen.classList.add('hidden');
-      this.openModal(`
-        <div class="modal-kicker">覆盖存档</div>
-        <h2 class="modal-title">开始新的冒险？</h2>
-        <p class="modal-subtitle">当前冒险进度会被覆盖，已经收服的宝可梦和单词图鉴也会重置。</p>
-        <div class="title-actions">
-          <button class="comic-button primary" id="confirm-new-game">覆盖并开始</button>
-          <button class="comic-button" id="cancel-new-game">保留进度</button>
-        </div>
-      `, {
-        onClose: () => {
-          if (!confirmed) this.titleScreen.classList.remove('hidden');
-        }
-      });
-      document.getElementById('confirm-new-game')?.addEventListener('click', () => {
-        confirmed = true;
-        this.closeModal();
-        this.showCharacterChoice(onNew);
-      });
-      document.getElementById('cancel-new-game')?.addEventListener('click', () => {
-        this.modalClose?.();
-      });
+      this.showPlayerNameEntry(options.onNew);
     });
   }
 
-  showCharacterChoice(onPick: (character: PlayerCharacter) => void): void {
-    const characters: Array<{ id: PlayerCharacter; name: string; title: string; blurb: string; trainer: string }> = [
-      { id: 'red', name: '小智', title: '真新镇的热血少年', blurb: '从真新镇出发，和皮卡丘一起成为单词大师。', trainer: 'red' },
-      { id: 'misty', name: '小霞', title: '华蓝道馆的水系训练家', blurb: '用水系宝可梦的冷静头脑，记住每一个单词。', trainer: 'misty' },
-      { id: 'may', name: '小遥', title: '丰缘地区的冒险者', blurb: '带着满满好奇心，探索关都的单词秘密。', trainer: 'may' },
-      { id: 'brendan', name: '小悠', title: '丰缘地区的稳健训练家', blurb: '一步一个脚印，把单词力量练得扎扎实实。', trainer: 'brendan' }
-    ];
+  private showPlayerNameEntry(
+    onNew: (name: string, character: PlayerCharacter) => string | null,
+    initialName = '',
+    initialError = ''
+  ): void {
+    this.titleScreen.classList.add('hidden');
+    this.openModal(`
+      <div class="modal-kicker">新的冒险</div>
+      <h2 class="modal-title">训练家，你叫什么名字？</h2>
+      <p class="modal-subtitle">输入玩家名称后选择主人公。每位玩家都有独立存档，队伍、背包、地图进度和单词记录互不影响。</p>
+      <form class="player-name-form" id="player-name-form" novalidate>
+        <label class="player-name-label" for="player-name-input">玩家名称</label>
+        <input class="player-name-input" id="player-name-input" name="player-name" type="text" maxlength="24" autocomplete="off" enterkeyhint="done" placeholder="例如：小明" value="${escapeHtml(initialName)}" aria-describedby="player-name-hint player-name-error" />
+        <p class="player-name-hint" id="player-name-hint">最多 ${PLAYER_NAME_MAX_LENGTH} 个字符，名称不能与已有玩家重复。</p>
+        <p class="player-name-error" id="player-name-error" role="alert"${initialError ? '' : ' hidden'}>${escapeHtml(initialError)}</p>
+        <div class="player-name-actions">
+          <button class="comic-button primary" id="confirm-player-name" type="submit">下一步：选择主人公</button>
+          <button class="comic-button" id="cancel-player-name" type="button">返回标题</button>
+        </div>
+      </form>
+    `, { onClose: () => this.titleScreen.classList.remove('hidden') });
+    const form = this.modalLayer.querySelector<HTMLFormElement>('#player-name-form');
+    const input = this.modalLayer.querySelector<HTMLInputElement>('#player-name-input');
+    const errorElement = this.modalLayer.querySelector<HTMLElement>('#player-name-error');
+    const showError = (message: string): void => {
+      if (!errorElement) return;
+      errorElement.textContent = message;
+      errorElement.hidden = !message;
+    };
+    input?.addEventListener('input', () => {
+      if (!errorElement?.hidden) showError('');
+    });
+    form?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const rawName = input?.value ?? '';
+      const error = validatePlayerName(rawName);
+      if (error) {
+        showError(error);
+        input?.focus();
+        return;
+      }
+      const name = normalizePlayerName(rawName);
+      this.closeModal();
+      this.showCharacterChoice(name, onNew, () => {
+        this.showPlayerNameEntry(onNew, name);
+      });
+    });
+    this.modalLayer.querySelector('#cancel-player-name')?.addEventListener('click', () => {
+      this.modalClose?.();
+    });
+  }
+
+  private showPlayerList(options: TitleOptions): void {
+    const players = options.players;
+    if (players.length === 0) {
+      this.showPlayerNameEntry(options.onNew);
+      return;
+    }
+    this.titleScreen.classList.add('hidden');
+    this.openModal(`
+      <div class="modal-kicker">继续冒险</div>
+      <h2 class="modal-title">选择要继续的玩家</h2>
+      <p class="modal-subtitle">每位玩家都有独立的队伍、背包、金币、地图进度、剧情与单词掌握记录。选择一名玩家继续冒险。</p>
+      <div class="player-list" id="player-list">
+        ${players.map((player) => {
+          const hero = HERO_CHOICES.find((character) => character.id === player.playerCharacter);
+          const mapName = MAPS[player.currentMap as MapId]?.name ?? player.currentMap;
+          const savedAt = formatSavedAt(player.savedAt);
+          return `
+            <button class="player-profile-card" type="button" data-player-id="${escapeHtml(player.id)}" data-player-name="${escapeHtml(player.name)}" aria-label="${escapeHtml(`继续玩家 ${player.name}`)}">
+              <span class="player-profile-avatar">${trainerImage(hero?.trainer ?? 'red', 'player-profile-avatar-img')}</span>
+              <span class="player-profile-main">
+                <span class="player-profile-name">${escapeHtml(player.name)}</span>
+                <span class="player-profile-map">${escapeHtml(mapName)} · ${escapeHtml(hero?.name ?? '小智')}</span>
+                <span class="player-profile-stats">${player.badges} 枚徽章 · ${player.partyCount} 只同行宝可梦 · ${player.learnedCount} 个已掌握单词</span>
+                <span class="player-profile-saved">上次保存：${escapeHtml(savedAt)}</span>
+              </span>
+              <span class="player-profile-go">继续 →</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <p class="player-name-error player-list-error" id="player-select-error" role="alert" hidden></p>
+      <div class="player-list-actions">
+        <button class="comic-button" id="player-list-new" type="button">创建新玩家</button>
+        <button class="comic-button" id="player-list-cancel" type="button">返回标题</button>
+      </div>
+    `, { wide: players.length >= 2, onClose: () => this.titleScreen.classList.remove('hidden') });
+    const errorElement = this.modalLayer.querySelector<HTMLElement>('#player-select-error');
+    const showError = (message: string): void => {
+      if (!errorElement) return;
+      errorElement.textContent = message;
+      errorElement.hidden = !message;
+    };
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('.player-profile-card').forEach((button) => {
+      button.addEventListener('click', () => {
+        const playerId = button.dataset.playerId;
+        if (!playerId) return;
+        const error = options.onContinue(playerId);
+        if (error) {
+          showError(error);
+          return;
+        }
+        this.closeModal();
+        this.hideTitle();
+      });
+    });
+    this.modalLayer.querySelector('#player-list-new')?.addEventListener('click', () => {
+      this.closeModal();
+      this.showPlayerNameEntry(options.onNew);
+    });
+    this.modalLayer.querySelector('#player-list-cancel')?.addEventListener('click', () => {
+      this.modalClose?.();
+    });
+  }
+
+  showCharacterChoice(
+    playerName: string,
+    onNew: (name: string, character: PlayerCharacter) => string | null,
+    onBack?: () => void
+  ): void {
     this.titleScreen.classList.add('hidden');
     this.openModal(`
       <div class="modal-kicker">选择主人公</div>
       <h2 class="modal-title">你想和谁一起冒险？</h2>
-      <p class="modal-subtitle">每位主人公都能体验完整剧情，选择后会自动保存。</p>
+      <p class="modal-subtitle">玩家「${escapeHtml(playerName)}」将开始一段全新的冒险。每位主人公都能体验完整剧情，选择后会自动保存。</p>
       <div class="hero-grid">
-        ${characters.map((character) => `
+        ${HERO_CHOICES.map((character) => `
           <article class="hero-card ${character.id}">
             <div class="hero-art">${trainerImage(character.trainer, 'hero-portrait')}</div>
             <div class="hero-copy">
@@ -440,14 +578,30 @@ export class UIManager {
           </article>
         `).join('')}
       </div>
+      <div class="hero-footer">
+        <span>当前玩家：<b>${escapeHtml(playerName)}</b></span>
+        <button class="comic-button" id="edit-player-name" type="button">修改名称</button>
+      </div>
     `, { wide: true, onClose: () => this.titleScreen.classList.remove('hidden') });
     this.modalLayer.querySelectorAll<HTMLButtonElement>('.pick-hero').forEach((button) => {
       button.addEventListener('click', () => {
         const character = button.dataset.character as PlayerCharacter;
+        const error = onNew(playerName, character);
+        if (error) {
+          this.closeModal();
+          this.titleScreen.classList.remove('hidden');
+          this.showPlayerNameEntry(onNew, playerName, error);
+          return;
+        }
         this.closeModal();
         this.hideTitle();
-        onPick(character);
       });
+    });
+    this.modalLayer.querySelector('#edit-player-name')?.addEventListener('click', () => {
+      if (onBack) {
+        this.closeModal();
+        onBack();
+      }
     });
   }
 
@@ -689,9 +843,11 @@ export class UIManager {
       </section>
     `;
     let closing = false;
+    let handleKeyDown: ((event: KeyboardEvent) => void) | null = null;
     const close = (notify = true): void => {
       if (closing) return;
       closing = true;
+      if (handleKeyDown) document.removeEventListener('keydown', handleKeyDown);
       if (!this.removeOverlay(entry)) return;
       if (notify) audio.playSfx('cancel');
       if (this.modalClose === notifyClose) this.modalClose = null;
@@ -701,6 +857,13 @@ export class UIManager {
     entry.close = close;
     this.modalClose = notifyClose;
     audio.playSfx('uiClick');
+    handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || !this.isTopOverlay(entry)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    };
+    document.addEventListener('keydown', handleKeyDown);
     this.modalLayer.querySelector('.modal-close')?.addEventListener('click', notifyClose);
     this.modalLayer.querySelector('.modal-backdrop')?.addEventListener('click', notifyClose);
     window.requestAnimationFrame(() => {

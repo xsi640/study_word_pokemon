@@ -6,7 +6,7 @@ import { WorldScene } from './game/scenes/WorldScene';
 import { BattleScene } from './game/scenes/BattleScene';
 import { ui } from './game/ui/ui-manager';
 import { audio } from './game/core/audio-manager';
-import { hasSave, resetGame, saveNow, setPlayerCharacter, state } from './game/core/game-state';
+import { createPlayer, listPlayers, loadPlayer, saveNow, state } from './game/core/game-state';
 import type { PlayerCharacter } from './game/types';
 
 audio.installUnlockHandlers();
@@ -44,21 +44,33 @@ const startBattle = (): void => {
   game.scene.start('BattleScene');
 };
 
-const beginNewGame = (character: PlayerCharacter): void => {
-  resetGame();
-  setPlayerCharacter(character);
+const beginNewGame = (name: string, character: PlayerCharacter): string | null => {
+  const result = createPlayer(name, character);
+  if (!result.ok) return result.error;
+  audio.syncFromSettings();
+  ui.syncSettings();
   startWorld();
+  return null;
 };
 
-const continueGame = (): void => {
+const continueGame = (playerId: string): string | null => {
+  const result = loadPlayer(playerId);
+  if (!result.ok) return result.error;
+  audio.syncFromSettings();
+  ui.syncSettings();
   if (state.activeBattle) startBattle();
   else startWorld();
+  return null;
 };
 
 const bootDelay = window.setInterval(() => {
   if (game.scene.isActive('TitleScene')) {
     window.clearInterval(bootDelay);
-    ui.showTitle(hasSave(), beginNewGame, continueGame);
+    ui.showTitle({
+      players: listPlayers(),
+      onNew: beginNewGame,
+      onContinue: continueGame
+    });
   }
 }, 120);
 

@@ -45,6 +45,23 @@ const answerWrongCurrent = async () => {
   await page.locator('#question-continue').click();
   await wait(320);
 };
+const startNewPlayer = async (targetPage, name, character) => {
+  await targetPage.click('#title-new');
+  await targetPage.waitForSelector('#player-name-input', { timeout: 6000 });
+  await targetPage.locator('#player-name-input').fill(name);
+  await targetPage.click('#confirm-player-name');
+  await targetPage.waitForSelector(`[data-character="${character}"]`, { timeout: 6000 });
+  await targetPage.click(`[data-character="${character}"]`);
+};
+const continuePlayer = async (targetPage, name) => {
+  await targetPage.waitForSelector('#title-continue', { timeout: 12000 });
+  await targetPage.click('#title-continue');
+  await targetPage.waitForSelector('.player-profile-card', { timeout: 6000 });
+  const card = name
+    ? targetPage.locator(`.player-profile-card[data-player-name="${name}"]`)
+    : targetPage.locator('.player-profile-card').first();
+  await card.click();
+};
 
 await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
 await wait(1800);
@@ -1074,7 +1091,11 @@ if (curriculum.audioQuestions.some((question) => question.speakText !== question
 }
 
 await page.click('#title-new');
-await wait(1100);
+await wait(450);
+await page.waitForSelector('#player-name-input', { timeout: 6000 });
+await page.locator('#player-name-input').fill('主测试玩家');
+await page.click('#confirm-player-name');
+await wait(450);
 if ((await page.locator('.hero-card').count()) !== 4) throw new Error('Character chooser missing');
 await page.click('[data-character="red"]');
 await wait(1100);
@@ -1479,9 +1500,9 @@ if (
 const battleWordSource = await page.evaluate(async () => {
   const { state } = window.__wordPokemon;
   const { saveNow } = await import('/src/game/core/game-state.ts');
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
   saveNow();
-  const stored = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}').activeBattle;
+  const stored = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}').activeBattle;
   const battle = state.activeBattle;
   return {
     livePool: battle?.wordPool ?? [],
@@ -1638,7 +1659,7 @@ if (!spawnFlag) throw new Error('Captured wild spawn flag was not set');
 await page.reload({ waitUntil: 'domcontentloaded' });
 await wait(1800);
 if (!(await page.locator('#title-continue').count())) throw new Error('Continue button missing after reload');
-await page.click('#title-continue');
+await continuePlayer(page);
 await wait(1300);
 const restored = await page.evaluate(() => window.__wordPokemon?.state);
 if (restored?.party.length !== 2 || restored?.currentMap !== 'route1') {
@@ -1919,11 +1940,7 @@ if (partyXpUi.party.some((pokemon) => !Number.isFinite(pokemon.xpToNext) || poke
 for (const character of ['misty', 'may', 'brendan']) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await wait(1500);
-  await page.click('#title-new');
-  await wait(450);
-  await page.click('#confirm-new-game');
-  await wait(450);
-  await page.click(`[data-character="${character}"]`);
+  await startNewPlayer(page, `角色测试-${character}`, character);
   await wait(900);
   const chosen = await page.evaluate(() => window.__wordPokemon?.state);
   if (chosen?.playerCharacter !== character) throw new Error(`Character ${character} was not saved`);
@@ -1944,9 +1961,7 @@ await overlayWait(1200);
 await overlayPage.evaluate(() => localStorage.clear());
 await overlayPage.reload({ waitUntil: 'domcontentloaded' });
 await overlayWait(1400);
-await overlayPage.click('#title-new');
-await overlayWait(900);
-await overlayPage.click('[data-character="red"]');
+await startNewPlayer(overlayPage, '界面测试玩家', 'red');
 await overlayWait(1000);
 
 await overlayPage.click('[data-menu="pokedex"]');
@@ -2025,8 +2040,8 @@ await overlayPage.evaluate(() => {
 });
 await overlayWait(250);
 const reducedSetting = await overlayPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const saved = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   return {
     live: window.__wordPokemon.state.settings.reducedEffects,
     stored: saved.settings?.reducedEffects,
@@ -2314,7 +2329,8 @@ await savePage.reload({ waitUntil: 'domcontentloaded' });
 await wait(1400);
 const migration = await savePage.evaluate(async () => {
   const state = window.__wordPokemon.state;
-  const { saveLoadInfo } = await import('/src/game/core/game-state.ts');
+  const { listPlayers, saveLoadInfo } = await import('/src/game/core/game-state.ts');
+  const legacyRaw = localStorage.getItem('word-pokemon-save-v1');
   return {
     version: state.version,
     playerName: state.playerName,
@@ -2325,7 +2341,14 @@ const migration = await savePage.evaluate(async () => {
     currentMap: state.currentMap,
     lastCenter: state.lastCenter,
     source: saveLoadInfo.source,
-    reason: saveLoadInfo.reason
+    reason: saveLoadInfo.reason,
+    players: listPlayers().map((player) => ({
+      name: player.name,
+      currentMap: player.currentMap,
+      partyCount: player.partyCount,
+      learnedCount: player.learnedCount
+    })),
+    legacyPreserved: Boolean(legacyRaw) && JSON.parse(legacyRaw ?? '{}').playerName === '迁移训练家'
   };
 });
 if (migration.version !== 3 || migration.playerName !== '迁移训练家' || migration.source !== 'primary') {
@@ -2353,6 +2376,16 @@ if (
   migration.lastCenter?.map !== 'centerViridian'
 ) {
   throw new Error(`Old save must seed visitedMaps from currentMap without unlocking lastCenter: ${JSON.stringify(migration)}`);
+}
+if (
+  migration.players.length !== 1 ||
+  migration.players[0].name !== '迁移训练家' ||
+  migration.players[0].currentMap !== 'route1' ||
+  migration.players[0].partyCount !== 1 ||
+  migration.players[0].learnedCount !== 1 ||
+  !migration.legacyPreserved
+) {
+  throw new Error(`Legacy save must migrate into a selectable player without overwriting the old key: ${JSON.stringify(migration)}`);
 }
 
 await saveContext.close();
@@ -2447,8 +2480,7 @@ await challengeContext.addInitScript((save) => {
 const challengePage = await challengeContext.newPage();
 challengePage.on('pageerror', (error) => errors.push(`challenge pageerror: ${error.message}`));
 await challengePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-await challengePage.waitForSelector('#title-continue', { timeout: 6000 });
-await challengePage.click('#title-continue');
+await continuePlayer(challengePage);
 await challengePage.waitForFunction(
   () => {
     const text = document.querySelector('.dialogue-text')?.textContent ?? '';
@@ -2538,8 +2570,7 @@ await mapTravelContext.addInitScript((save) => {
 const mapTravelPage = await mapTravelContext.newPage();
 mapTravelPage.on('pageerror', (error) => errors.push(`map travel pageerror: ${error.message}`));
 await mapTravelPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-await mapTravelPage.waitForSelector('#title-continue', { timeout: 6000 });
-await mapTravelPage.click('#title-continue');
+await continuePlayer(mapTravelPage);
 await mapTravelPage.waitForFunction(
   () => window.__wordPokemon?.game.scene.isActive('WorldScene') && Boolean(document.querySelector('[data-menu="map"]')),
   null,
@@ -2601,8 +2632,8 @@ await mapTravelPage.waitForFunction(
   { timeout: 7000 }
 );
 const visitedTownTravel = await mapTravelPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   const { state, audio } = window.__wordPokemon;
   return {
     currentMap: state.currentMap,
@@ -2643,8 +2674,8 @@ await mapTravelPage.waitForFunction(
   { timeout: 7000 }
 );
 const visitedCenterTravel = await mapTravelPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   const { state, audio } = window.__wordPokemon;
   return {
     currentMap: state.currentMap,
@@ -2720,8 +2751,7 @@ await worldTravelContext.addInitScript((save) => {
 const worldTravelPage = await worldTravelContext.newPage();
 worldTravelPage.on('pageerror', (error) => errors.push(`world travel pageerror: ${error.message}`));
 await worldTravelPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-await worldTravelPage.waitForSelector('#title-continue', { timeout: 12000 });
-await worldTravelPage.click('#title-continue');
+await continuePlayer(worldTravelPage);
 await worldTravelPage.waitForFunction(
   () => window.__wordPokemon?.game.scene.isActive('WorldScene') && Boolean(document.querySelector('[data-menu="map"]')),
   null,
@@ -2753,8 +2783,8 @@ if (
   throw new Error(`World teleport cards must be locked before activation: ${JSON.stringify(lockedWorldUi)}`);
 }
 await worldTravelPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   window.__worldTravelBefore = {
     savedFlags: JSON.stringify(save.flags ?? {})
   };
@@ -2762,8 +2792,8 @@ await worldTravelPage.evaluate(async () => {
 });
 await worldTravelPage.waitForTimeout(350);
 const lockedWorldAttempt = await worldTravelPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   const { state } = window.__wordPokemon;
   return {
     before: window.__worldTravelBefore,
@@ -2796,8 +2826,8 @@ await worldTravelPage.waitForFunction(
   { timeout: 4000 }
 );
 const activatedWaygate = await worldTravelPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   return {
     unlocked: window.__wordPokemon.state.flags.worldTeleportUnlocked === true,
     savedUnlocked: save.flags?.worldTeleportUnlocked === true,
@@ -2850,8 +2880,8 @@ await worldTravelPage.waitForFunction(
   { timeout: 7000 }
 );
 const worldTravel = await worldTravelPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const saveRaw = localStorage.getItem(SAVE_KEY) ?? '';
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const saveRaw = localStorage.getItem(getActiveSaveKey()) ?? '';
   const save = JSON.parse(saveRaw || '{}');
   const { state, audio } = window.__wordPokemon;
   return {
@@ -2885,8 +2915,7 @@ if (
   throw new Error(`World teleport did not reach and persist the new world: ${JSON.stringify(worldTravelState)}`);
 }
 await worldTravelPage.reload({ waitUntil: 'domcontentloaded' });
-await worldTravelPage.waitForSelector('#title-continue', { timeout: 12000 });
-await worldTravelPage.click('#title-continue');
+await continuePlayer(worldTravelPage);
 await worldTravelPage.waitForFunction(
   () => window.__wordPokemon?.game.scene.isActive('WorldScene') && Boolean(document.querySelector('.hud-map')),
   null,
@@ -2971,8 +3000,7 @@ const centerTrainingContext = await browser.newContext({
 const centerTrainingPage = await centerTrainingContext.newPage();
 centerTrainingPage.on('pageerror', (error) => errors.push(`center training pageerror: ${error.message}`));
 await centerTrainingPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-await centerTrainingPage.waitForSelector('#title-continue', { timeout: 6000 });
-await centerTrainingPage.click('#title-continue');
+await continuePlayer(centerTrainingPage);
 await centerTrainingPage.waitForFunction(
   () => window.__wordPokemon?.game.scene.isActive('WorldScene') &&
     document.querySelector('#interact-button')?.dataset.mode === 'talk',
@@ -3069,8 +3097,8 @@ await centerTrainingPage.waitForFunction(
   { timeout: 5000 }
 );
 const upgradedTraining = await centerTrainingPage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const saved = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   const { state, audio } = window.__wordPokemon;
   const card = document.querySelector('[data-training-pokemon="0"]');
   const button = card?.querySelector('[data-training-upgrade]');
@@ -3143,8 +3171,7 @@ if (
 }
 
 await centerTrainingPage.reload({ waitUntil: 'domcontentloaded' });
-await centerTrainingPage.waitForSelector('#title-continue', { timeout: 6000 });
-await centerTrainingPage.click('#title-continue');
+await continuePlayer(centerTrainingPage);
 await centerTrainingPage.waitForFunction(
   () => window.__wordPokemon?.game.scene.isActive('WorldScene') &&
     document.querySelector('#interact-button')?.dataset.mode === 'talk',
@@ -3246,8 +3273,7 @@ await centerEdgeContext.addInitScript((save) => {
 const centerEdgePage = await centerEdgeContext.newPage();
 centerEdgePage.on('pageerror', (error) => errors.push(`center edge pageerror: ${error.message}`));
 await centerEdgePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-await centerEdgePage.waitForSelector('#title-continue', { timeout: 6000 });
-await centerEdgePage.click('#title-continue');
+await continuePlayer(centerEdgePage);
 await centerEdgePage.waitForFunction(
   () => window.__wordPokemon?.game.scene.isActive('WorldScene') &&
     document.querySelector('#interact-button')?.dataset.mode === 'talk',
@@ -3301,8 +3327,8 @@ await centerEdgePage.waitForFunction(
   { timeout: 4000 }
 );
 const freeHealing = await centerEdgePage.evaluate(async () => {
-  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
-  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { getActiveSaveKey } = await import('/src/game/core/save-system.ts');
+  const saved = JSON.parse(localStorage.getItem(getActiveSaveKey()) ?? '{}');
   const { state } = window.__wordPokemon;
   return {
     coins: state.coins,
@@ -3441,8 +3467,7 @@ const answerCaveQuestion = async (correct) => {
 };
 
 await cavePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-await cavePage.waitForSelector('#title-continue', { timeout: 12000 });
-await cavePage.click('#title-continue');
+await continuePlayer(cavePage);
 await waitCaveWorld();
 
 await placeCavePlayer(13, 4, 'up');
@@ -3713,8 +3738,7 @@ await cavePage.locator('#battle-result-continue').click();
 await waitCaveWorld();
 
 await cavePage.reload({ waitUntil: 'domcontentloaded' });
-await cavePage.waitForSelector('#title-continue', { timeout: 12000 });
-await cavePage.click('#title-continue');
+await continuePlayer(cavePage);
 await waitCaveWorld();
 const persistedDungeon = await cavePage.evaluate(() => {
   const { state } = window.__wordPokemon;
@@ -3763,6 +3787,351 @@ if (
 await closeCaveDialogue();
 await caveDungeonContext.close();
 
+const multiContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+const multiPage = await multiContext.newPage();
+multiPage.on('console', (message) => {
+  if (message.type() === 'error') errors.push(`multi-player console: ${message.text()}`);
+});
+multiPage.on('pageerror', (error) => errors.push(`multi-player pageerror: ${error.message}`));
+const waitMultiWorld = async (mapHint) => {
+  await multiPage.waitForFunction(
+    (hint) => {
+      const app = window.__wordPokemon;
+      return app?.game.scene.isActive('WorldScene') &&
+        Boolean(document.querySelector('.hud-map')) &&
+        (!hint || (document.querySelector('.hud-map')?.textContent ?? '').includes(hint));
+    },
+    mapHint,
+    { timeout: 10000 }
+  );
+};
+
+await multiPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await multiPage.waitForSelector('#title-new', { timeout: 8000 });
+await multiPage.evaluate(() => localStorage.clear());
+await multiPage.reload({ waitUntil: 'domcontentloaded' });
+await multiPage.waitForSelector('#title-new', { timeout: 8000 });
+if (await multiPage.locator('#title-continue').count()) {
+  throw new Error('Fresh storage must not show Continue before any player exists');
+}
+
+await multiPage.click('#title-new');
+await multiPage.waitForSelector('#player-name-input', { timeout: 6000 });
+await multiPage.click('#confirm-player-name');
+await multiPage.waitForSelector('#player-name-error:not([hidden])', { timeout: 4000 });
+const emptyNameError = (await multiPage.locator('#player-name-error').textContent())?.trim() ?? '';
+if (!emptyNameError.includes('请输入玩家名称')) {
+  throw new Error(`Empty player name must be rejected: ${JSON.stringify(emptyNameError)}`);
+}
+await multiPage.locator('#player-name-input').fill('一二三四五六七八九十甲乙丙');
+await multiPage.click('#confirm-player-name');
+await multiPage.waitForFunction(
+  () => {
+    const error = document.querySelector('#player-name-error');
+    return Boolean(error && !error.hidden && (error.textContent ?? '').includes('最多 12'));
+  },
+  null,
+  { timeout: 4000 }
+);
+const longNameError = (await multiPage.locator('#player-name-error').textContent())?.trim() ?? '';
+if (!longNameError.includes('最多 12')) {
+  throw new Error(`Overlong player name must be rejected: ${JSON.stringify(longNameError)}`);
+}
+if ((await multiPage.locator('.hero-card').count()) !== 0) {
+  throw new Error('Invalid player name must not open the hero chooser');
+}
+
+await multiPage.locator('#player-name-input').fill('  小明  ');
+await multiPage.click('#confirm-player-name');
+await multiPage.waitForSelector('[data-character="red"]', { timeout: 6000 });
+await multiPage.click('[data-character="red"]');
+await waitMultiWorld('真新镇');
+const firstPlayer = await multiPage.evaluate(async () => {
+  const { listPlayers } = await import('/src/game/core/game-state.ts');
+  const { state } = window.__wordPokemon;
+  return {
+    name: state.playerName,
+    character: state.playerCharacter,
+    coins: state.coins,
+    pokeballs: state.inventory.pokeballs,
+    partyCount: state.party.length,
+    players: listPlayers().map((player) => ({ id: player.id, name: player.name, character: player.playerCharacter }))
+  };
+});
+if (
+  firstPlayer.name !== '小明' ||
+  firstPlayer.character !== 'red' ||
+  firstPlayer.coins !== 120 ||
+  firstPlayer.pokeballs !== 8 ||
+  firstPlayer.partyCount !== 0 ||
+  firstPlayer.players.length !== 1 ||
+  firstPlayer.players[0].name !== '小明'
+) {
+  throw new Error(`First new player was not created with trimmed defaults: ${JSON.stringify(firstPlayer)}`);
+}
+
+await multiPage.evaluate(async () => {
+  const { state, save } = window.__wordPokemon;
+  const { makePokemon } = await import('/src/game/core/game-state.ts');
+  state.coins = 777;
+  state.inventory.pokeballs = 11;
+  state.inventory.potions = 6;
+  state.badges = ['boulder'];
+  state.party = [makePokemon('pikachu', 12)];
+  state.caughtSpecies = ['pikachu'];
+  state.seenSpecies = ['pikachu'];
+  state.currentMap = 'route1';
+  state.visitedMaps = ['pallet', 'route1'];
+  state.playerX = 12;
+  state.playerY = 13;
+  state.flags = { ...state.flags, 'multi-player-flag': true };
+  state.wordProgress = { use: { seen: 3, correct: 3, wrong: 0, mastery: 3, lastSeen: 12345 } };
+  state.settings.reducedEffects = true;
+  state.settings.musicEnabled = false;
+  state.settings.musicVolume = 0.15;
+  state.settings.sfxEnabled = false;
+  state.settings.sfxVolume = 0.25;
+  save();
+});
+
+await multiPage.reload({ waitUntil: 'domcontentloaded' });
+await multiPage.waitForSelector('#title-continue', { timeout: 8000 });
+await startNewPlayer(multiPage, '小红', 'misty');
+await waitMultiWorld('真新镇');
+const secondPlayer = await multiPage.evaluate(async () => {
+  const { listPlayers } = await import('/src/game/core/game-state.ts');
+  const { state, audio } = window.__wordPokemon;
+  return {
+    name: state.playerName,
+    character: state.playerCharacter,
+    coins: state.coins,
+    pokeballs: state.inventory.pokeballs,
+    potions: state.inventory.potions,
+    badges: [...state.badges],
+    partyCount: state.party.length,
+    pcCount: state.pc.length,
+    currentMap: state.currentMap,
+    visitedMaps: [...state.visitedMaps],
+    flags: { ...state.flags },
+    wordProgressKeys: Object.keys(state.wordProgress),
+    settings: { ...state.settings },
+    reducedDataset: document.documentElement.dataset.reducedEffects,
+    audio: audio.getDebugState(),
+    players: listPlayers().map((player) => ({ id: player.id, name: player.name, character: player.playerCharacter }))
+  };
+});
+if (
+  secondPlayer.name !== '小红' ||
+  secondPlayer.character !== 'misty' ||
+  secondPlayer.coins !== 120 ||
+  secondPlayer.pokeballs !== 8 ||
+  secondPlayer.potions !== 3 ||
+  secondPlayer.badges.length !== 0 ||
+  secondPlayer.partyCount !== 0 ||
+  secondPlayer.pcCount !== 0 ||
+  secondPlayer.currentMap !== 'pallet' ||
+  JSON.stringify(secondPlayer.visitedMaps) !== JSON.stringify(['pallet']) ||
+  secondPlayer.flags['multi-player-flag'] ||
+  secondPlayer.wordProgressKeys.length !== 0 ||
+  secondPlayer.settings.reducedEffects !== false ||
+  secondPlayer.settings.musicEnabled !== true ||
+  Math.abs(secondPlayer.settings.musicVolume - 0.35) > 0.001 ||
+  secondPlayer.settings.sfxEnabled !== true ||
+  Math.abs(secondPlayer.settings.sfxVolume - 0.55) > 0.001 ||
+  secondPlayer.reducedDataset !== 'false' ||
+  secondPlayer.audio.enabled !== true ||
+  Math.abs(secondPlayer.audio.volume - 0.35) > 0.001 ||
+  secondPlayer.audio.sfxEnabled !== true ||
+  Math.abs(secondPlayer.audio.sfxVolume - 0.55) > 0.001 ||
+  secondPlayer.players.length !== 2 ||
+  !secondPlayer.players.some((player) => player.name === '小明' && player.character === 'red') ||
+  !secondPlayer.players.some((player) => player.name === '小红' && player.character === 'misty')
+) {
+  throw new Error(`Second player must start clean without leaking the first player's progress: ${JSON.stringify(secondPlayer)}`);
+}
+
+await multiPage.reload({ waitUntil: 'domcontentloaded' });
+await multiPage.waitForSelector('#title-continue', { timeout: 8000 });
+await multiPage.click('#title-continue');
+await multiPage.waitForSelector('.player-profile-card', { timeout: 6000 });
+const profiles = await multiPage.evaluate(() => [...document.querySelectorAll('.player-profile-card')].map((card) => ({
+  id: card.getAttribute('data-player-id') ?? '',
+  name: card.getAttribute('data-player-name') ?? '',
+  text: (card.textContent ?? '').replace(/\s+/g, ' ').trim()
+})));
+const xiaomingProfile = profiles.find((profile) => profile.name === '小明');
+const xiaohongProfile = profiles.find((profile) => profile.name === '小红');
+if (
+  profiles.length !== 2 ||
+  !xiaomingProfile ||
+  !xiaohongProfile ||
+  xiaomingProfile.id === xiaohongProfile.id ||
+  !xiaomingProfile.text.includes('1 号道路') ||
+  !xiaomingProfile.text.includes('1 枚徽章') ||
+  !xiaomingProfile.text.includes('1 只同行宝可梦') ||
+  !xiaomingProfile.text.includes('1 个已掌握单词') ||
+  !xiaohongProfile.text.includes('真新镇') ||
+  !xiaohongProfile.text.includes('0 枚徽章') ||
+  !xiaohongProfile.text.includes('0 只同行宝可梦') ||
+  !xiaohongProfile.text.includes('0 个已掌握单词')
+) {
+  throw new Error(`Continue player list did not show separate progress summaries: ${JSON.stringify(profiles)}`);
+}
+
+await multiPage.locator('.player-profile-card[data-player-name="小明"]').click();
+await waitMultiWorld('1 号道路');
+const restoredXiaoming = await multiPage.evaluate(async (xiaomingId) => {
+  const { getActiveSaveKey, playerSaveKey, PLAYERS_KEY } = await import('/src/game/core/save-system.ts');
+  const activeKey = getActiveSaveKey();
+  const saved = JSON.parse(localStorage.getItem(activeKey) ?? '{}');
+  const { state, audio } = window.__wordPokemon;
+  const index = JSON.parse(localStorage.getItem(PLAYERS_KEY) ?? '{}');
+  return {
+    activeKey,
+    savedName: saved.playerName,
+    name: state.playerName,
+    character: state.playerCharacter,
+    coins: state.coins,
+    pokeballs: state.inventory.pokeballs,
+    potions: state.inventory.potions,
+    badges: [...state.badges],
+    party: state.party.map((pokemon) => ({ speciesId: pokemon.speciesId, level: pokemon.level })),
+    currentMap: state.currentMap,
+    visitedMaps: [...state.visitedMaps],
+    flag: state.flags['multi-player-flag'] === true,
+    mastery: state.wordProgress.use?.mastery ?? 0,
+    settings: { ...state.settings },
+    reducedDataset: document.documentElement.dataset.reducedEffects,
+    audio: audio.getDebugState(),
+    savedCoins: saved.coins,
+    savedParty: saved.party?.map((pokemon) => pokemon.speciesId) ?? [],
+    playerKeys: Object.keys(localStorage)
+      .filter((key) => key.startsWith('word-pokemon-save-v1:player:') && !key.endsWith('-backup')),
+    activePlayerId: index.activeId,
+    indexPlayerCount: index.players?.length ?? 0,
+    legacySave: localStorage.getItem('word-pokemon-save-v1'),
+    xiaomingKey: playerSaveKey(xiaomingId)
+  };
+}, xiaomingProfile.id);
+if (
+  !restoredXiaoming.activeKey.startsWith('word-pokemon-save-v1:player:') ||
+  !restoredXiaoming.activeKey.endsWith(xiaomingProfile.id) ||
+  restoredXiaoming.activeKey !== restoredXiaoming.xiaomingKey ||
+  restoredXiaoming.savedName !== '小明' ||
+  restoredXiaoming.name !== '小明' ||
+  restoredXiaoming.character !== 'red' ||
+  restoredXiaoming.coins !== 777 ||
+  restoredXiaoming.pokeballs !== 11 ||
+  restoredXiaoming.potions !== 6 ||
+  JSON.stringify(restoredXiaoming.badges) !== JSON.stringify(['boulder']) ||
+  restoredXiaoming.party.length !== 1 ||
+  restoredXiaoming.party[0].speciesId !== 'pikachu' ||
+  restoredXiaoming.party[0].level !== 12 ||
+  restoredXiaoming.currentMap !== 'route1' ||
+  !restoredXiaoming.visitedMaps.includes('route1') ||
+  !restoredXiaoming.flag ||
+  restoredXiaoming.mastery !== 3 ||
+  restoredXiaoming.settings.reducedEffects !== true ||
+  restoredXiaoming.settings.musicEnabled !== false ||
+  Math.abs(restoredXiaoming.settings.musicVolume - 0.15) > 0.001 ||
+  restoredXiaoming.settings.sfxEnabled !== false ||
+  Math.abs(restoredXiaoming.settings.sfxVolume - 0.25) > 0.001 ||
+  restoredXiaoming.reducedDataset !== 'true' ||
+  restoredXiaoming.audio.enabled !== false ||
+  Math.abs(restoredXiaoming.audio.volume - 0.15) > 0.001 ||
+  restoredXiaoming.audio.sfxEnabled !== false ||
+  Math.abs(restoredXiaoming.audio.sfxVolume - 0.25) > 0.001 ||
+  restoredXiaoming.savedCoins !== 777 ||
+  JSON.stringify(restoredXiaoming.savedParty) !== JSON.stringify(['pikachu']) ||
+  restoredXiaoming.playerKeys.length !== 2 ||
+  restoredXiaoming.indexPlayerCount !== 2 ||
+  restoredXiaoming.activePlayerId !== xiaomingProfile.id ||
+  restoredXiaoming.legacySave !== null
+) {
+  throw new Error(`Selecting the first player must restore all isolated progress and settings: ${JSON.stringify(restoredXiaoming)}`);
+}
+
+await multiPage.reload({ waitUntil: 'domcontentloaded' });
+await multiPage.waitForSelector('#title-continue', { timeout: 8000 });
+await continuePlayer(multiPage, '小红');
+await waitMultiWorld('真新镇');
+const restoredXiaohong = await multiPage.evaluate(async ({ xiaomingId, xiaohongId }) => {
+  const { getActiveSaveKey, playerSaveKey, PLAYERS_KEY } = await import('/src/game/core/save-system.ts');
+  const activeKey = getActiveSaveKey();
+  const xiaomingStored = JSON.parse(localStorage.getItem(playerSaveKey(xiaomingId)) ?? '{}');
+  const { state, audio } = window.__wordPokemon;
+  const index = JSON.parse(localStorage.getItem(PLAYERS_KEY) ?? '{}');
+  return {
+    activeKey,
+    xiaohongKey: playerSaveKey(xiaohongId),
+    name: state.playerName,
+    character: state.playerCharacter,
+    coins: state.coins,
+    pokeballs: state.inventory.pokeballs,
+    partyCount: state.party.length,
+    currentMap: state.currentMap,
+    flag: Boolean(state.flags['multi-player-flag']),
+    wordProgressKeys: Object.keys(state.wordProgress),
+    settings: { ...state.settings },
+    reducedDataset: document.documentElement.dataset.reducedEffects,
+    audio: audio.getDebugState(),
+    xiaomingCoins: xiaomingStored.coins,
+    xiaomingParty: xiaomingStored.party?.map((pokemon) => pokemon.speciesId) ?? [],
+    xiaomingFlag: xiaomingStored.flags?.['multi-player-flag'] === true,
+    activePlayerId: index.activeId
+  };
+}, { xiaomingId: xiaomingProfile.id, xiaohongId: xiaohongProfile.id });
+if (
+  restoredXiaohong.activeKey !== restoredXiaohong.xiaohongKey ||
+  restoredXiaohong.name !== '小红' ||
+  restoredXiaohong.character !== 'misty' ||
+  restoredXiaohong.coins !== 120 ||
+  restoredXiaohong.pokeballs !== 8 ||
+  restoredXiaohong.partyCount !== 0 ||
+  restoredXiaohong.currentMap !== 'pallet' ||
+  restoredXiaohong.flag ||
+  restoredXiaohong.wordProgressKeys.length !== 0 ||
+  restoredXiaohong.settings.reducedEffects !== false ||
+  restoredXiaohong.settings.musicEnabled !== true ||
+  Math.abs(restoredXiaohong.settings.musicVolume - 0.35) > 0.001 ||
+  restoredXiaohong.settings.sfxEnabled !== true ||
+  Math.abs(restoredXiaohong.settings.sfxVolume - 0.55) > 0.001 ||
+  restoredXiaohong.reducedDataset !== 'false' ||
+  restoredXiaohong.audio.enabled !== true ||
+  Math.abs(restoredXiaohong.audio.volume - 0.35) > 0.001 ||
+  restoredXiaohong.audio.sfxEnabled !== true ||
+  Math.abs(restoredXiaohong.audio.sfxVolume - 0.55) > 0.001 ||
+  restoredXiaohong.xiaomingCoins !== 777 ||
+  JSON.stringify(restoredXiaohong.xiaomingParty) !== JSON.stringify(['pikachu']) ||
+  !restoredXiaohong.xiaomingFlag ||
+  restoredXiaohong.activePlayerId !== xiaohongProfile.id
+) {
+  throw new Error(`Selecting the second player must restore clean progress without touching the first player: ${JSON.stringify(restoredXiaohong)}`);
+}
+
+await multiPage.reload({ waitUntil: 'domcontentloaded' });
+await multiPage.waitForSelector('#title-continue', { timeout: 8000 });
+await multiPage.click('#title-new');
+await multiPage.waitForSelector('#player-name-input', { timeout: 6000 });
+await multiPage.locator('#player-name-input').fill('  小明  ');
+await multiPage.click('#confirm-player-name');
+await multiPage.waitForFunction(
+  () => {
+    const error = document.querySelector('#player-name-error');
+    return Boolean(error && !error.hidden && (error.textContent ?? '').includes('已经被使用'));
+  },
+  null,
+  { timeout: 4000 }
+);
+const duplicateName = await multiPage.evaluate(() => ({
+  error: document.querySelector('#player-name-error')?.textContent ?? '',
+  heroCards: document.querySelectorAll('.hero-card').length
+}));
+if (!duplicateName.error.includes('已经被使用') || duplicateName.heroCards !== 0) {
+  throw new Error(`Duplicate player names must be rejected after trimming: ${JSON.stringify(duplicateName)}`);
+}
+await multiContext.close();
+
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery, Mt. Moon dungeon boss, rare encounters, Mewtwo altar catch and persistence');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery, isolated multi-player saves, Mt. Moon dungeon boss, rare encounters, Mewtwo altar catch and persistence');
 await browser.close();

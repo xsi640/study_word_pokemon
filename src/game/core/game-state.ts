@@ -23,14 +23,29 @@ import {
   type GrowthResult
 } from './progression';
 import {
+  PLAYER_INDEX_VERSION,
   SAVE_KEY,
   SAVE_VERSION,
-  clearSaveHistory,
+  findPlayerIdsInStorage,
+  generatePlayerId,
+  hasLegacySavedState,
+  hasPlayerSavedState,
   hasSavedState,
+  loadPlayerSave,
   loadSavedState,
+  playerSaveKey,
+  playerSummaryFromState,
+  readPlayerIndex,
+  savePlayerState,
+  setActivePlayer,
+  writePlayerIndex,
   writeSavedState,
+  type LoadedSave,
+  type PlayerProfileSummary,
   type SaveRecord
 } from './save-system';
+
+export type { PlayerProfileSummary } from './save-system';
 
 const PLAYER_CHARACTERS: PlayerCharacter[] = ['red', 'misty', 'may', 'brendan'];
 const BATTLE_MODES: BattleMode[] = ['wild', 'trainer', 'rocket', 'gym', 'boss'];
@@ -316,13 +331,70 @@ function normalizeState(record: SaveRecord): GameState | null {
   };
 }
 
-const loaded = loadSavedState(normalizeState);
-export const state: GameState = loaded.state ?? normalizeState(clone(DEFAULT_STATE) as unknown as SaveRecord)!;
-export const saveLoadInfo = { source: loaded.source, recovered: loaded.recovered, reason: loaded.reason };
+let activePlayerId: string | null = null;
+
+function initializeGameState(): LoadedSave<GameState> {
+  const loadedIndex = readPlayerIndex();
+  const indexedIds = [
+    loadedIndex.index.activeId,
+    ...loadedIndex.index.players.map((player) => player.id)
+  ].filter((id): id is string => Boolean(id));
+
+  for (const id of indexedIds) {
+    const loaded = loadPlayerSave(id, normalizeState);
+    if (!loaded.state) continue;
+    activePlayerId = id;
+    if (loadedIndex.index.activeId !== id) setActivePlayer(id);
+    return loaded;
+  }
+
+  const scannedIds = findPlayerIdsInStorage();
+  if (scannedIds.length > 0) {
+    const summaries: PlayerProfileSummary[] = [];
+    let firstState: LoadedSave<GameState> | null = null;
+    let firstId: string | null = null;
+    for (const id of scannedIds) {
+      const loaded = loadPlayerSave(id, normalizeState);
+      if (!loaded.state) continue;
+      summaries.push(playerSummaryFromState(id, loaded.state));
+      if (!firstState) {
+        firstState = loaded;
+        firstId = id;
+      }
+    }
+    if (firstState && firstId) {
+      activePlayerId = firstId;
+      writePlayerIndex({
+        version: PLAYER_INDEX_VERSION,
+        activeId: firstId,
+        players: summaries
+      });
+      return firstState;
+    }
+  }
+
+  const legacy = loadSavedState(normalizeState);
+  if (legacy.state && legacy.state.started) {
+    const id = generatePlayerId();
+    const migratedState = normalizeState(clone(legacy.state) as unknown as SaveRecord) ?? legacy.state;
+    activePlayerId = id;
+    savePlayerState(id, migratedState, true);
+    return { ...legacy, state: migratedState };
+  }
+  return legacy;
+}
+
+const initial = initializeGameState();
+export const state: GameState = initial.state ?? normalizeState(clone(DEFAULT_STATE) as unknown as SaveRecord)!;
+export const saveLoadInfo = { source: initial.source, recovered: initial.recovered, reason: initial.reason };
 
 let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
-export const hasSave = (): boolean => hasSavedState();
+export const hasSave = (): boolean =>
+  listPlayers().length > 0 ||
+  findPlayerIdsInStorage().some((id) => hasPlayerSavedState(id)) ||
+  hasLegacySavedState() ||
+  hasSavedState();
 
 export function saveNow(): void {
   if (pendingSaveTimer) {
@@ -330,7 +402,11 @@ export function saveNow(): void {
     pendingSaveTimer = null;
   }
   state.savedAt = Date.now();
-  writeSavedState(state);
+  if (activePlayerId) {
+    savePlayerState(activePlayerId, state, true);
+  } else {
+    writeSavedState(state);
+  }
 }
 
 export function requestSave(delayMs = 900): void {
@@ -342,22 +418,111 @@ export function requestSave(delayMs = 900): void {
 }
 
 export function resetGame(): void {
-  clearSaveHistory();
+  if (pendingSaveTimer) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
   Object.assign(state, clone(DEFAULT_STATE));
   state.started = true;
   state.savedAt = Date.now();
-  saveNow();
+  if (activePlayerId) savePlayerState(activePlayerId, state, true);
 }
 
 export function setPlayerCharacter(character: PlayerCharacter): void {
   state.playerCharacter = character;
-  state.playerName = {
-    red: '小智',
-    misty: '小霞',
-    may: '小遥',
-    brendan: '小悠'
-  }[character];
   saveNow();
+}
+
+export const PLAYER_NAME_MAX_LENGTH = 12;
+
+export function normalizePlayerName(name: string): string {
+  return name.trim();
+}
+
+export function validatePlayerName(name: string): string | null {
+  const normalized = normalizePlayerName(name);
+  if (!normalized) return '请输入玩家名称。';
+  if (Array.from(normalized).length > PLAYER_NAME_MAX_LENGTH) {
+    return `玩家名称最多 ${PLAYER_NAME_MAX_LENGTH} 个字符。`;
+  }
+  const key = normalized.toLocaleLowerCase();
+  const duplicate = readPlayerIndex().index.players.some(
+    (player) => player.name.trim().toLocaleLowerCase() === key
+  );
+  if (duplicate) return '这个玩家名称已经被使用了，请换一个名字。';
+  return null;
+}
+
+export function listPlayers(): PlayerProfileSummary[] {
+  const { index } = readPlayerIndex();
+  return index.players
+    .filter((player) => hasPlayerSavedState(player.id))
+    .slice()
+    .sort((left, right) => right.savedAt - left.savedAt);
+}
+
+export function getActivePlayerId(): string | null {
+  return activePlayerId;
+}
+
+export function getActivePlayerSaveKey(): string {
+  return activePlayerId ? playerSaveKey(activePlayerId) : SAVE_KEY;
+}
+
+export type CreatePlayerResult = { ok: true; id: string } | { ok: false; error: string };
+
+export function createPlayer(name: string, character: PlayerCharacter): CreatePlayerResult {
+  const error = validatePlayerName(name);
+  if (error) return { ok: false, error };
+  if (!PLAYER_CHARACTERS.includes(character)) {
+    return { ok: false, error: '请选择一名主人公。' };
+  }
+  if (pendingSaveTimer) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  if (activePlayerId && state.started) saveNow();
+  const existingIds = new Set(listPlayers().map((player) => player.id));
+  let id = generatePlayerId();
+  while (existingIds.has(id) || hasPlayerSavedState(id)) id = generatePlayerId();
+
+  const fresh = normalizeState(clone(DEFAULT_STATE) as unknown as SaveRecord)!;
+  fresh.started = true;
+  fresh.playerName = normalizePlayerName(name);
+  fresh.playerCharacter = character;
+  fresh.savedAt = Date.now();
+  Object.assign(state, fresh);
+  activePlayerId = id;
+  savePlayerState(id, state, true);
+  Object.assign(saveLoadInfo, { source: 'primary', recovered: false, reason: undefined });
+  return { ok: true, id };
+}
+
+export type LoadPlayerResult = { ok: true } | { ok: false; error: string };
+
+export function loadPlayer(id: string): LoadPlayerResult {
+  if (pendingSaveTimer) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  if (activePlayerId === id && state.started) return { ok: true };
+  const loaded = loadPlayerSave(id, normalizeState);
+  if (!loaded.state) {
+    return { ok: false, error: '无法读取该玩家的存档，请选择其他玩家。' };
+  }
+  if (activePlayerId && state.started && activePlayerId !== id) saveNow();
+  Object.assign(state, loaded.state);
+  activePlayerId = id;
+  if (!setActivePlayer(id)) {
+    const { index } = readPlayerIndex();
+    writePlayerIndex({
+      version: PLAYER_INDEX_VERSION,
+      activeId: id,
+      players: [...index.players.filter((player) => player.id !== id), playerSummaryFromState(id, state)]
+    });
+  }
+  Object.assign(saveLoadInfo, { source: loaded.source, recovered: loaded.recovered, reason: loaded.reason });
+  return { ok: true };
 }
 
 export function setFlag(flag: string, value = true): void {
