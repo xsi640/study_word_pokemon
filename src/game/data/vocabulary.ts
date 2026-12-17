@@ -10502,7 +10502,7 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     order: 2,
     status: 'planned',
     locations: ['华蓝市'],
-    note: '课程已登记，地图与剧情待制作。'
+    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
   },
   {
     id: 'chapter-3-vermilion',
@@ -10513,7 +10513,7 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     order: 3,
     status: 'planned',
     locations: ['枯叶市'],
-    note: '课程已登记，地图与剧情待制作。'
+    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
   },
   {
     id: 'chapter-4-celadon',
@@ -10524,7 +10524,7 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     order: 4,
     status: 'planned',
     locations: ['玉虹市'],
-    note: '课程已登记，地图与剧情待制作。'
+    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
   },
   {
     id: 'chapter-5-fuchsia',
@@ -10535,7 +10535,7 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     order: 5,
     status: 'planned',
     locations: ['浅红市'],
-    note: '课程已登记，地图与剧情待制作。'
+    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
   },
   {
     id: 'chapter-6-cinnabar',
@@ -10546,7 +10546,7 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     order: 6,
     status: 'planned',
     locations: ['红莲镇'],
-    note: '课程已登记，地图与剧情待制作。'
+    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
   },
   {
     id: 'chapter-7-indigo',
@@ -10557,7 +10557,7 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     order: 7,
     status: 'planned',
     locations: ['石英高原'],
-    note: '课程已登记，地图与剧情待制作。'
+    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
   },
   {
     id: 'chapter-8-champion',
@@ -10568,7 +10568,7 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     order: 8,
     status: 'planned',
     locations: ['冠军之路'],
-    note: '课程已登记，地图与剧情待制作。'
+    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
   }
 ];
 

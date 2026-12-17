@@ -1,4 +1,5 @@
 import { state } from './game-state';
+import type { MapId } from '../types';
 import {
   BAR_STEP_COUNT,
   STEPS_PER_BEAT,
@@ -14,6 +15,13 @@ import {
 
 export { musicTrackForMap };
 export type { MusicTrackId };
+
+export type AmbienceRegion = 'town' | 'route' | 'forest' | 'cave' | 'indoor' | 'gym';
+
+export function ambienceRegionForMap(mapId: MapId): AmbienceRegion {
+  const track = musicTrackForMap(mapId);
+  return track === 'title' || track === 'battle' ? 'town' : track;
+}
 
 export type SfxId =
   | 'uiClick'
@@ -60,6 +68,15 @@ interface PlayingTrack {
   padAtStep: Array<SequenceEvent | null>;
   arpEvents: Map<number, SequenceEvent>;
   cleanupNodes: AudioNode[];
+}
+
+interface PlayingAmbience {
+  region: AmbienceRegion;
+  bus: GainNode;
+  sources: AudioScheduledSourceNode[];
+  cleanupNodes: AudioNode[];
+  nextEventTime: number;
+  eventIndex: number;
 }
 
 interface ToneBurstOptions {
@@ -123,6 +140,10 @@ class AudioManager {
   private reverbBuffer: AudioBuffer | null = null;
   private current: PlayingTrack | null = null;
   private targetTrack: MusicTrackId | null = null;
+  private ambienceBus: GainNode | null = null;
+  private currentAmbience: PlayingAmbience | null = null;
+  private targetAmbience: AmbienceRegion | null = null;
+  private retiredAmbience = new WeakSet<PlayingAmbience>();
   private timer: number | null = null;
   private unlockInstalled = false;
   private unlocked = false;
@@ -163,6 +184,7 @@ class AudioManager {
       window.removeEventListener('keydown', this.unlockKey);
       this.flushPendingSfx();
       if (this.enabled && this.targetTrack) this.play(this.targetTrack);
+      if (this.enabled && this.targetAmbience) this.startAmbience(this.targetAmbience);
     } catch {
       // Browsers may reject resume outside a direct user gesture. The next input retries.
     }
@@ -180,10 +202,35 @@ class AudioManager {
     this.startTrack(track);
   }
 
+  setAmbience(mapId: MapId | null): void {
+    const region = mapId ? ambienceRegionForMap(mapId) : null;
+    this.targetAmbience = region;
+    if (!this.enabled) return;
+    const context = this.ensureContext();
+    if (!context) return;
+    if (context.state !== 'running') {
+      this.installUnlockHandlers();
+      return;
+    }
+    if (region) {
+      this.startAmbience(region);
+      return;
+    }
+    if (this.currentAmbience) {
+      this.retireAmbience(this.currentAmbience);
+      this.currentAmbience = null;
+    }
+  }
+
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     this.applyMasterGain();
     if (enabled && this.targetTrack) this.play(this.targetTrack);
+    if (enabled && this.targetAmbience) {
+      const context = this.ensureContext();
+      if (context?.state === 'running') this.startAmbience(this.targetAmbience);
+      else this.installUnlockHandlers();
+    }
   }
 
   setVolume(volume: number): void {
@@ -254,6 +301,8 @@ class AudioManager {
     sfxVolume: number;
     lastSfx: SfxId | null;
     recentSfx: SfxId[];
+    ambience: AmbienceRegion | null;
+    ambiencePlaying: boolean;
   } {
     return {
       supported: Boolean(window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext),
@@ -265,7 +314,9 @@ class AudioManager {
       sfxEnabled: this.sfxEnabled,
       sfxVolume: this.sfxVolume,
       lastSfx: this.lastSfx,
-      recentSfx: [...this.recentSfx]
+      recentSfx: [...this.recentSfx],
+      ambience: this.targetAmbience,
+      ambiencePlaying: Boolean(this.currentAmbience)
     };
   }
 
@@ -278,6 +329,7 @@ class AudioManager {
     try {
       const context = new AudioCtor();
       const master = context.createGain();
+      const ambienceBus = context.createGain();
       const sfxBus = context.createGain();
       const sfxGain = context.createGain();
       const compressor = context.createDynamicsCompressor();
@@ -287,9 +339,11 @@ class AudioManager {
       compressor.attack.value = 0.004;
       compressor.release.value = 0.18;
       master.gain.value = 0;
+      ambienceBus.gain.value = 1;
       sfxBus.gain.value = 1;
       sfxGain.gain.value = 0;
       master.connect(compressor);
+      ambienceBus.connect(master);
       sfxBus.connect(sfxGain);
       sfxGain.connect(compressor);
       compressor.connect(context.destination);
@@ -306,6 +360,7 @@ class AudioManager {
 
       this.context = context;
       this.master = master;
+      this.ambienceBus = ambienceBus;
       this.compressor = compressor;
       this.sfxBus = sfxBus;
       this.sfxGain = sfxGain;
@@ -409,17 +464,243 @@ class AudioManager {
 
   private scheduleAhead(): void {
     const context = this.context;
-    const track = this.current;
-    if (!context || !track || context.state !== 'running') return;
+    if (!context || context.state !== 'running') return;
     const now = context.currentTime;
-    if (track.nextStepTime < now - 0.08) track.nextStepTime = now + 0.04;
-    const horizon = now + STEP_LOOKAHEAD_SECONDS;
-    let guard = 0;
-    while (track.nextStepTime < horizon && guard < 64) {
-      this.scheduleStep(track, track.step, track.nextStepTime);
-      track.step = (track.step + 1) % track.parsed.steps;
-      track.nextStepTime += track.stepDuration;
-      guard += 1;
+    const track = this.current;
+    if (track) {
+      if (track.nextStepTime < now - 0.08) track.nextStepTime = now + 0.04;
+      const horizon = now + STEP_LOOKAHEAD_SECONDS;
+      let guard = 0;
+      while (track.nextStepTime < horizon && guard < 64) {
+        this.scheduleStep(track, track.step, track.nextStepTime);
+        track.step = (track.step + 1) % track.parsed.steps;
+        track.nextStepTime += track.stepDuration;
+        guard += 1;
+      }
+    }
+
+    const ambience = this.currentAmbience;
+    if (!ambience) return;
+    if (ambience.nextEventTime < now - 0.1) ambience.nextEventTime = now + 0.24;
+    const ambienceHorizon = now + 0.34;
+    let events = 0;
+    while (ambience.nextEventTime < ambienceHorizon && events < 4) {
+      const interval = this.scheduleAmbienceEvent(ambience, ambience.nextEventTime);
+      ambience.eventIndex += 1;
+      ambience.nextEventTime += interval;
+      events += 1;
+    }
+  }
+
+  private startAmbience(region: AmbienceRegion): void {
+    const context = this.context;
+    const root = this.ambienceBus;
+    if (!context || !root) return;
+    if (this.currentAmbience?.region === region) return;
+    if (this.currentAmbience) {
+      this.retireAmbience(this.currentAmbience);
+      this.currentAmbience = null;
+    }
+
+    const now = context.currentTime;
+    const bus = context.createGain();
+    bus.gain.setValueAtTime(0.0001, now);
+    bus.gain.linearRampToValueAtTime(1, now + 0.78);
+    bus.connect(root);
+
+    const sources: AudioScheduledSourceNode[] = [];
+    const cleanupNodes: AudioNode[] = [bus];
+
+    const addNoiseBed = (
+      filterType: BiquadFilterType,
+      filterFrequency: number,
+      q: number,
+      gainLevel: number,
+      lfoRate: number,
+      lfoDepth: number
+    ): void => {
+      const source = context.createBufferSource();
+      source.buffer = this.ensureNoiseBuffer(context);
+      source.loop = true;
+      const filter = context.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.value = filterFrequency;
+      filter.Q.value = q;
+      const gain = context.createGain();
+      gain.gain.value = gainLevel;
+      const lfo = context.createOscillator();
+      const lfoGain = context.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.value = lfoRate;
+      lfoGain.gain.value = Math.min(gainLevel * 0.55, lfoDepth);
+      lfo.connect(lfoGain);
+      lfoGain.connect(gain.gain);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+      source.start(now + 0.01);
+      lfo.start(now + 0.01);
+      sources.push(source, lfo);
+      cleanupNodes.push(source, filter, gain, lfo, lfoGain);
+    };
+
+    const addToneBed = (frequency: number, gainLevel: number, wave: OscillatorType): void => {
+      const oscillator = context.createOscillator();
+      oscillator.type = wave;
+      oscillator.frequency.value = frequency;
+      const gain = context.createGain();
+      gain.gain.value = gainLevel;
+      oscillator.connect(gain);
+      gain.connect(bus);
+      oscillator.start(now + 0.01);
+      sources.push(oscillator);
+      cleanupNodes.push(oscillator, gain);
+    };
+
+    switch (region) {
+      case 'town':
+        addNoiseBed('bandpass', 540, 0.45, 0.026, 0.11, 0.008);
+        addToneBed(116, 0.0035, 'sine');
+        break;
+      case 'route':
+        addNoiseBed('bandpass', 760, 0.55, 0.022, 0.16, 0.009);
+        addNoiseBed('highpass', 2300, 0.35, 0.007, 0.23, 0.003);
+        break;
+      case 'forest':
+        addNoiseBed('bandpass', 1180, 0.6, 0.02, 0.19, 0.008);
+        addNoiseBed('lowpass', 330, 0.7, 0.013, 0.09, 0.004);
+        break;
+      case 'cave':
+        addNoiseBed('lowpass', 190, 0.8, 0.034, 0.07, 0.011);
+        addToneBed(53, 0.006, 'sine');
+        break;
+      case 'indoor':
+        addNoiseBed('lowpass', 360, 0.7, 0.017, 0.08, 0.004);
+        addToneBed(60, 0.003, 'sine');
+        break;
+      case 'gym':
+        addNoiseBed('lowpass', 240, 0.75, 0.021, 0.12, 0.008);
+        addToneBed(74, 0.0055, 'triangle');
+        break;
+    }
+
+    this.currentAmbience = {
+      region,
+      bus,
+      sources,
+      cleanupNodes,
+      nextEventTime: now + 0.38,
+      eventIndex: 0
+    };
+  }
+
+  private retireAmbience(ambience: PlayingAmbience): void {
+    const context = this.context;
+    if (!context || this.retiredAmbience.has(ambience)) return;
+    this.retiredAmbience.add(ambience);
+    const now = context.currentTime;
+    ambience.bus.gain.cancelScheduledValues(now);
+    ambience.bus.gain.setValueAtTime(Math.max(0.0001, ambience.bus.gain.value), now);
+    ambience.bus.gain.linearRampToValueAtTime(0, now + 0.52);
+    window.setTimeout(() => {
+      for (const source of ambience.sources) {
+        try {
+          source.stop();
+        } catch {}
+      }
+      for (const node of ambience.cleanupNodes) {
+        try {
+          node.disconnect();
+        } catch {}
+      }
+    }, 640);
+  }
+
+  private scheduleAmbienceEvent(ambience: PlayingAmbience, when: number): number {
+    const index = ambience.eventIndex;
+    const fraction = (salt: number): number => {
+      const value = Math.sin((index + 1) * 12.9898 + salt * 78.233 + ambience.region.length * 3.17) * 43758.5453;
+      return value - Math.floor(value);
+    };
+    const pan = -0.72 + fraction(1) * 1.44;
+    const pitch = 0.94 + fraction(2) * 0.12;
+    const target = ambience.bus;
+    const phase = index % 4;
+
+    switch (ambience.region) {
+      case 'town':
+        if (phase === 0) {
+          this.scheduleTone({ when, frequency: 1480 * pitch, endFrequency: 1710 * pitch, duration: 0.12, peak: 0.018, wave: 'sine', pan, panTo: pan + 0.18, reverb: 0.12 }, target);
+          this.scheduleTone({ when: when + 0.14, frequency: 1320 * pitch, endFrequency: 1580 * pitch, duration: 0.11, peak: 0.014, wave: 'sine', pan: pan + 0.18, reverb: 0.12 }, target);
+        } else if (phase === 1) {
+          this.scheduleNoise({ when, duration: 0.72, peak: 0.012, filterType: 'bandpass', filterFrequency: 520, filterEnd: 820, q: 0.45, attack: 0.18, pan, panTo: -pan, reverb: 0.08 }, target);
+        } else if (phase === 2) {
+          this.scheduleTone({ when, frequency: 659 * pitch, duration: 0.88, peak: 0.009, wave: 'sine', attack: 0.02, release: 0.58, sustain: 0.24, pan, reverb: 0.2 }, target);
+          this.scheduleTone({ when: when + 0.04, frequency: 988 * pitch, duration: 0.7, peak: 0.004, wave: 'sine', attack: 0.02, release: 0.5, sustain: 0.2, pan: -pan * 0.6, reverb: 0.18 }, target);
+        } else {
+          this.scheduleTone({ when, frequency: 440 * pitch, endFrequency: 523 * pitch, duration: 0.42, peak: 0.006, wave: 'triangle', attack: 0.03, release: 0.26, pan, reverb: 0.16 }, target);
+        }
+        return 1.75 + fraction(3) * 1.35;
+      case 'route':
+        if (phase === 0) {
+          this.scheduleNoise({ when, duration: 0.66, peak: 0.016, filterType: 'bandpass', filterFrequency: 860, filterEnd: 1380, q: 0.5, attack: 0.14, pan, panTo: -pan * 0.7 }, target);
+        } else if (phase === 1) {
+          this.scheduleTone({ when, frequency: 1240 * pitch, endFrequency: 1510 * pitch, duration: 0.1, peak: 0.016, wave: 'sine', pan, panTo: pan + 0.22 }, target);
+          this.scheduleTone({ when: when + 0.13, frequency: 1390 * pitch, endFrequency: 1690 * pitch, duration: 0.1, peak: 0.011, wave: 'sine', pan: pan + 0.22 }, target);
+        } else if (phase === 2) {
+          this.scheduleNoise({ when, duration: 0.29, peak: 0.012, filterType: 'bandpass', filterFrequency: 1850, filterEnd: 1150, q: 0.6, pan: -pan }, target);
+        } else {
+          this.scheduleTone({ when, frequency: 587 * pitch, endFrequency: 698 * pitch, duration: 0.38, peak: 0.007, wave: 'sine', attack: 0.03, release: 0.24, pan, reverb: 0.12 }, target);
+        }
+        return 1.35 + fraction(3) * 1.55;
+      case 'forest':
+        if (phase === 0) {
+          this.scheduleTone({ when, frequency: 1690 * pitch, endFrequency: 1920 * pitch, duration: 0.13, peak: 0.014, wave: 'sine', pan, panTo: pan + 0.16 }, target);
+          this.scheduleTone({ when: when + 0.17, frequency: 1510 * pitch, endFrequency: 1760 * pitch, duration: 0.1, peak: 0.01, wave: 'sine', pan: pan + 0.16 }, target);
+        } else if (phase === 1) {
+          this.scheduleNoise({ when, duration: 0.84, peak: 0.017, filterType: 'bandpass', filterFrequency: 1120, filterEnd: 690, q: 0.48, attack: 0.2, pan, panTo: -pan }, target);
+        } else if (phase === 2) {
+          this.scheduleTone({ when, frequency: 188 * pitch, endFrequency: 112 * pitch, duration: 0.16, peak: 0.017, wave: 'triangle', attack: 0.003, release: 0.12, pan }, target);
+          this.scheduleNoise({ when, duration: 0.08, peak: 0.008, filterType: 'bandpass', filterFrequency: 920, q: 1.5, pan }, target);
+        } else {
+          this.scheduleNoise({ when, duration: 1.05, peak: 0.011, filterType: 'bandpass', filterFrequency: 470, filterEnd: 390, q: 0.35, attack: 0.3, pan: -pan * 0.8 }, target);
+        }
+        return 1.5 + fraction(3) * 1.65;
+      case 'cave':
+        if (phase === 0) {
+          this.scheduleTone({ when, frequency: 850 * pitch, endFrequency: 375 * pitch, duration: 0.23, peak: 0.021, wave: 'sine', attack: 0.002, release: 0.18, pan, reverb: 0.16 }, target);
+          this.scheduleTone({ when: when + 0.08, frequency: 1680 * pitch, endFrequency: 740 * pitch, duration: 0.16, peak: 0.006, wave: 'sine', pan: -pan * 0.5, reverb: 0.12 }, target);
+        } else if (phase === 1) {
+          this.scheduleNoise({ when, duration: 1.15, peak: 0.016, filterType: 'bandpass', filterFrequency: 330, filterEnd: 175, q: 0.5, attack: 0.32, pan, panTo: -pan * 0.6, reverb: 0.14 }, target);
+        } else if (phase === 2) {
+          this.scheduleTone({ when, frequency: 640 * pitch, endFrequency: 490 * pitch, duration: 0.38, peak: 0.008, wave: 'sine', attack: 0.008, release: 0.3, pan: -pan * 0.5, reverb: 0.18 }, target);
+        } else {
+          this.scheduleNoise({ when, duration: 0.56, peak: 0.015, filterType: 'lowpass', filterFrequency: 130, q: 0.8, attack: 0.12, pan }, target);
+        }
+        return 1.9 + fraction(3) * 1.75;
+      case 'indoor':
+        if (phase === 0) {
+          this.scheduleTone({ when, frequency: 880 * pitch, endFrequency: 1175 * pitch, duration: 0.065, peak: 0.011, wave: 'triangle', release: 0.04 }, target);
+        } else if (phase === 1) {
+          this.scheduleNoise({ when, duration: 0.9, peak: 0.008, filterType: 'lowpass', filterFrequency: 340, q: 0.7, attack: 0.26, pan, panTo: -pan * 0.8 }, target);
+        } else if (phase === 2) {
+          this.scheduleNoise({ when, duration: 0.026, peak: 0.009, filterType: 'bandpass', filterFrequency: 2600, q: 2.4, pan }, target);
+        } else {
+          this.scheduleTone({ when, frequency: 1320 * pitch, duration: 0.44, peak: 0.007, wave: 'sine', attack: 0.004, release: 0.32, sustain: 0.16, pan: -pan * 0.4, reverb: 0.12 }, target);
+        }
+        return 1.8 + fraction(3) * 1.55;
+      case 'gym':
+        if (phase === 0) {
+          this.scheduleTone({ when, frequency: 72, endFrequency: 142, duration: 0.38, peak: 0.014, wave: 'sawtooth', cutoff: 340, attack: 0.06, release: 0.24, sustain: 0.48, pan: -pan * 0.35 }, target);
+        } else if (phase === 1) {
+          this.scheduleTone({ when, frequency: 470 * pitch, endFrequency: 255 * pitch, duration: 0.24, peak: 0.011, wave: 'triangle', attack: 0.002, release: 0.16, pan }, target);
+          this.scheduleNoise({ when, duration: 0.06, peak: 0.006, filterType: 'bandpass', filterFrequency: 2200, q: 1.6, pan }, target);
+        } else if (phase === 2) {
+          this.scheduleTone({ when, frequency: 180 * pitch, endFrequency: 620 * pitch, duration: 0.46, peak: 0.009, wave: 'sawtooth', cutoff: 900, cutoffEnd: 2100, attack: 0.08, release: 0.2, sustain: 0.42, pan: pan * 0.55 }, target);
+        } else {
+          this.scheduleNoise({ when, duration: 0.3, peak: 0.017, filterType: 'lowpass', filterFrequency: 185, q: 0.9, attack: 0.015, pan }, target);
+        }
+        return 1.45 + fraction(3) * 1.45;
     }
   }
 

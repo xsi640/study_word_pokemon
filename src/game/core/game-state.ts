@@ -1,5 +1,5 @@
 import { MAPS } from '../data/maps';
-import { MOVES, SPECIES } from '../data/species';
+import { ELEMENT_TYPES, MOVES, SPECIES } from '../data/species';
 import { WORD_MAP } from '../data/vocabulary';
 import type {
   BattleMode,
@@ -14,7 +14,14 @@ import type {
   QuizKind,
   WordProgress
 } from '../types';
-import { maxHpForLevel, xpToNextLevel } from './progression';
+import {
+  TRAINING_XP_PER_COIN,
+  grantExperience,
+  maxHpForLevel,
+  trainingCostForPokemon,
+  xpToNextLevel,
+  type GrowthResult
+} from './progression';
 import {
   SAVE_KEY,
   SAVE_VERSION,
@@ -27,12 +34,16 @@ import {
 
 const PLAYER_CHARACTERS: PlayerCharacter[] = ['red', 'misty', 'may', 'brendan'];
 const BATTLE_MODES: BattleMode[] = ['wild', 'trainer', 'rocket', 'gym'];
-const ELEMENT_TYPES: ElementType[] = [
-  'normal', 'grass', 'fire', 'water', 'electric', 'bug', 'flying', 'poison', 'rock', 'ground'
-];
 const QUIZ_KINDS: QuizKind[] = ['listen', 'meaning', 'spelling', 'context'];
 const FACINGS: GameState['facing'][] = ['up', 'down', 'left', 'right'];
 const KNOWN_MOVES = Object.values(MOVES);
+const CENTER_TOWN_MAP: Partial<Record<MapId, MapId>> = {
+  centerPallet: 'pallet',
+  centerViridian: 'viridian',
+  centerPewter: 'pewter'
+};
+
+export const WORLD_TELEPORT_FLAG = 'worldTeleportUnlocked';
 
 export const DEFAULT_STATE: GameState = {
   version: SAVE_VERSION,
@@ -41,6 +52,7 @@ export const DEFAULT_STATE: GameState = {
   playerCharacter: 'red',
   starterId: null,
   currentMap: 'pallet',
+  visitedMaps: ['pallet'],
   playerX: 13,
   playerY: 12,
   facing: 'down',
@@ -82,6 +94,22 @@ const integerInRange = (value: unknown, min: number, max: number, fallback: numb
     : fallback;
 
 const isMapId = (value: unknown): value is MapId => typeof value === 'string' && value in MAPS;
+
+const townMapsFor = (mapId: MapId): MapId[] => {
+  const town = CENTER_TOWN_MAP[mapId];
+  return town ? [mapId, town] : [mapId];
+};
+
+function normalizeVisitedMaps(value: unknown, currentMap: MapId): MapId[] {
+  const visited = new Set<MapId>();
+  if (Array.isArray(value)) {
+    value.forEach((mapId) => {
+      if (isMapId(mapId)) visited.add(mapId);
+    });
+  }
+  townMapsFor(currentMap).forEach((mapId) => visited.add(mapId));
+  return [...visited];
+}
 
 function normalizeMove(value: unknown): MoveDefinition | null {
   if (!isRecord(value) || typeof value.id !== 'string') return null;
@@ -230,6 +258,7 @@ function normalizeState(record: SaveRecord): GameState | null {
       if (typeof value === 'boolean') flags[flag] = value;
     }
   }
+  const visitedMaps = normalizeVisitedMaps(record.visitedMaps, currentMap);
 
   return {
     ...clone(DEFAULT_STATE),
@@ -240,6 +269,7 @@ function normalizeState(record: SaveRecord): GameState | null {
     playerCharacter,
     starterId: typeof record.starterId === 'string' && SPECIES[record.starterId] ? record.starterId : null,
     currentMap,
+    visitedMaps,
     playerX: integerInRange(record.playerX, 1, Math.max(1, MAPS[currentMap].width - 2), DEFAULT_STATE.playerX),
     playerY: integerInRange(record.playerY, 1, Math.max(1, MAPS[currentMap].height - 2), DEFAULT_STATE.playerY),
     facing: FACINGS.includes(record.facing as GameState['facing']) ? record.facing as GameState['facing'] : 'down',
@@ -336,6 +366,14 @@ export function hasFlag(flag: string): boolean {
   return Boolean(state.flags[flag]);
 }
 
+export function markMapVisited(mapId: MapId): void {
+  if (!isMapId(mapId)) return;
+  if (!Array.isArray(state.visitedMaps)) state.visitedMaps = [];
+  townMapsFor(mapId).forEach((visitedMap) => {
+    if (!state.visitedMaps.includes(visitedMap)) state.visitedMaps.push(visitedMap);
+  });
+}
+
 export function makePokemon(speciesId: string, level: number): PokemonInstance {
   const species = SPECIES[speciesId];
   if (!species) throw new Error(`Unknown species: ${speciesId}`);
@@ -363,6 +401,67 @@ export function healParty(): void {
     pokemon.hp = pokemon.maxHp;
   });
   saveNow();
+}
+
+export interface CenterTrainingSuccess {
+  ok: true;
+  pokemonIndex: number;
+  cost: number;
+  coinsBefore: number;
+  coinsAfter: number;
+  growth: GrowthResult;
+  previousLevel: number;
+  speciesBefore: string;
+  speciesAfter: string;
+}
+
+export interface CenterTrainingFailure {
+  ok: false;
+  reason: 'invalid-member' | 'max-level' | 'insufficient-coins';
+  pokemonIndex: number;
+  cost: number;
+  coins: number;
+  coinsNeeded: number;
+}
+
+export type CenterTrainingResult = CenterTrainingSuccess | CenterTrainingFailure;
+
+export function upgradePokemonAtCenter(index: number): CenterTrainingResult {
+  const pokemon = state.party[index];
+  if (!pokemon) {
+    return { ok: false, reason: 'invalid-member', pokemonIndex: index, cost: 0, coins: state.coins, coinsNeeded: 0 };
+  }
+  if (pokemon.level >= 100) {
+    return { ok: false, reason: 'max-level', pokemonIndex: index, cost: 0, coins: state.coins, coinsNeeded: 0 };
+  }
+  const cost = trainingCostForPokemon(pokemon);
+  if (state.coins < cost) {
+    return {
+      ok: false,
+      reason: 'insufficient-coins',
+      pokemonIndex: index,
+      cost,
+      coins: state.coins,
+      coinsNeeded: cost - state.coins
+    };
+  }
+  const coinsBefore = state.coins;
+  const previousLevel = pokemon.level;
+  const speciesBefore = pokemon.speciesId;
+  state.coins -= cost;
+  const growth = grantExperience(pokemon, cost * TRAINING_XP_PER_COIN);
+  saveNow();
+  return {
+    ok: true,
+    pokemonIndex: index,
+    cost,
+    coinsBefore,
+    coinsAfter: state.coins,
+    growth,
+    previousLevel,
+    speciesBefore,
+    speciesAfter: pokemon.speciesId
+  };
 }
 
 export function addToParty(pokemon: PokemonInstance): 'party' | 'pc' {
@@ -429,6 +528,7 @@ export function goToCenter(): void {
   state.currentMap = center.map;
   state.playerX = center.x;
   state.playerY = center.y;
+  markMapVisited(center.map);
   healParty();
   saveNow();
 }

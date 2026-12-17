@@ -4,18 +4,28 @@ export type Term = '上' | '下';
 export type ModuleNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 export type ElementType =
   | 'normal'
-  | 'grass'
   | 'fire'
   | 'water'
   | 'electric'
-  | 'bug'
-  | 'flying'
+  | 'grass'
+  | 'ice'
+  | 'fighting'
   | 'poison'
+  | 'ground'
+  | 'flying'
+  | 'psychic'
+  | 'bug'
   | 'rock'
-  | 'ground';
+  | 'ghost'
+  | 'dragon'
+  | 'dark'
+  | 'steel'
+  | 'fairy';
 
 export type MapId =
   | 'pallet'
+  | 'centerPallet'
+  | 'martPallet'
   | 'lab'
   | 'route1'
   | 'route1-meadow'
@@ -24,6 +34,7 @@ export type MapId =
   | 'route1-north'
   | 'viridian'
   | 'centerViridian'
+  | 'martViridian'
   | 'route2'
   | 'route2-grove'
   | 'forest'
@@ -32,7 +43,15 @@ export type MapId =
   | 'cave'
   | 'pewter'
   | 'centerPewter'
-  | 'gym';
+  | 'martPewter'
+  | 'gym'
+  | 'world-cerulean'
+  | 'world-vermilion'
+  | 'world-celadon'
+  | 'world-fuchsia'
+  | 'world-cinnabar'
+  | 'world-indigo'
+  | 'world-champion';
 
 export type BattleMode = 'wild' | 'trainer' | 'rocket' | 'gym';
 
@@ -68,6 +87,16 @@ export type MoveEffect =
   | 'aqua-jet'
   | 'thunderbolt'
   | 'hyper-fang';
+
+export type HabitatMethod =
+  | 'overworld'
+  | 'water'
+  | 'special'
+  | 'static'
+  | 'gift'
+  | 'pokeflute'
+  | 'evolution'
+  | 'special-obtain';
 
 export type PlayerCharacter = 'red' | 'misty' | 'may' | 'brendan';
 
@@ -125,15 +154,28 @@ export interface MoveDefinition {
   description: string;
 }
 
+export interface HabitatEntry {
+  location: string;
+  area?: string;
+  methods: HabitatMethod[];
+  minLevel?: number;
+  maxLevel?: number;
+  note?: string;
+}
+
 export interface SpeciesDefinition {
   id: string;
   name: string;
   enName: string;
-  type: ElementType;
+  nationalDex: number;
+  types: ElementType[];
   baseHp: number;
   attack: number;
   description: string;
   moves: MoveDefinition[];
+  habitats: HabitatEntry[];
+  habitatNote?: string;
+  evolutionText?: string;
   rarity?: 'common' | 'rare' | 'boss';
 }
 
@@ -202,6 +244,7 @@ export interface GameState {
   playerCharacter: PlayerCharacter;
   starterId: string | null;
   currentMap: MapId;
+  visitedMaps: MapId[];
   playerX: number;
   playerY: number;
   facing: 'up' | 'down' | 'left' | 'right';
@@ -258,7 +301,7 @@ export interface NpcDefinition {
 export interface PropDefinition {
   x: number;
   y: number;
-  kind: 'sign' | 'flower' | 'rock' | 'lamp' | 'cave';
+  kind: 'sign' | 'flower' | 'rock' | 'lamp' | 'cave' | 'waygate';
   text?: string;
   requireFlag?: string;
   requireFlags?: string[];
@@ -303,6 +346,19 @@ export interface WorldMapDefinition {
   wordPool: string[];
   encounterChance: number;
   isIndoor?: boolean;
+}
+
+export interface WorldDefinition {
+  id: string;
+  chapterId: string;
+  name: string;
+  subtitle: string;
+  bookLabel: string;
+  entryMap: MapId;
+  entryX: number;
+  entryY: number;
+  mapIds: MapId[];
+  status: 'playable' | 'planned';
 }
 
 export interface QuizQuestion {

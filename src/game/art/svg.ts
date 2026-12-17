@@ -221,15 +221,23 @@ export function trainerSvg(sprite: string): string {
 export function elementIcon(type: ElementType): string {
   const icons: Record<ElementType, string> = {
     normal: '●',
-    grass: '❧',
     fire: '▲',
     water: '◆',
     electric: 'ϟ',
-    bug: '✣',
-    flying: '⌁',
+    grass: '❧',
+    ice: '❄',
+    fighting: '✕',
     poison: '☣',
+    ground: '▰',
+    flying: '⌁',
+    psychic: '◎',
+    bug: '✣',
     rock: '⬟',
-    ground: '▰'
+    ghost: '☾',
+    dragon: '♢',
+    dark: '◐',
+    steel: '⬢',
+    fairy: '✦'
   };
   return icons[type];
 }

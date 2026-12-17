@@ -120,7 +120,7 @@ const TOWN_TRACK: TrackDefinition = {
     pad: [
       'C4+E4+G4+B4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'F3+A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'F3+A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'G3+B3+D4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'E3+G3+B3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
@@ -179,13 +179,13 @@ const ROUTE_TRACK: TrackDefinition = {
     ],
     pad: [
       'G3+B3+D4+F#4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'F#3+A3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'F#3+A3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'E3+G3+B3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+B3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'G3+B3+D4+F#4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'D3+F#3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'D3+F#3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+B3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'D3+F#3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~'
+      'D3+F#3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~'
     ],
     bass: [
       'G2 ~ G2 ~ G2 ~ G3 ~ G2 ~ G2 ~ D3 ~ E3 ~',
@@ -238,13 +238,13 @@ const FOREST_TRACK: TrackDefinition = {
       'E5 ~ D5 - B4 ~ G4 A4 B4 - D5 ~ E5 - - -'
     ],
     pad: [
-      'A3+C4+E4+G4+B4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'A3+C4+E4+G4+B4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+B3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'G3+B3+D4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'E3+G3+B3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~'
     ],
     bass: [
@@ -292,17 +292,17 @@ const CAVE_TRACK: TrackDefinition = {
       'D5 ~ ~ F5 ~ ~ A5 ~ ~ C6 ~ A5 ~ F5 ~ -',
       'Bb5 ~ ~ A5 ~ ~ G5 ~ ~ F5 ~ D5 ~ F5 ~ -',
       'A5 ~ ~ G5 ~ ~ E5 ~ ~ D5 ~ ~ E5 ~ - -',
-      'D5 ~ ~ F5 ~ ~ A5 ~ ~ C6 ~ D6 ~ C6 ~ A5 ~',
+      'D5 ~ ~ F5 ~ ~ A5 ~ ~ C6 ~ D6 ~ C6 ~ A5',
       'Bb5 ~ ~ A5 ~ ~ F5 ~ ~ D5 ~ F5 ~ A5 ~ -',
       'G5 ~ ~ Bb5 ~ ~ A5 ~ ~ G5 ~ F5 ~ D5 ~ -',
       'E5 ~ ~ C#5 ~ ~ A4 ~ ~ C#5 ~ E5 ~ G5 ~ -'
     ],
     pad: [
-      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'Bb2+D3+F3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'G2+Bb2+D3+F3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A2+C#3+E3+G3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'Bb2+D3+F3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'G2+Bb2+D3+F3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A2+C#3+E3+G3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~'
@@ -358,11 +358,11 @@ const INDOOR_TRACK: TrackDefinition = {
       'G5 ~ E5 - D5 ~ C5 D5 E5 - G5 ~ C5 - - -'
     ],
     pad: [
-      'F3+A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'F3+A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'D3+F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'Bb2+D3+F3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'F3+A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'F3+A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A2+C3+E3+G3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'Bb2+D3+F3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+Bb3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~'
@@ -421,7 +421,7 @@ const GYM_TRACK: TrackDefinition = {
       'E3+G3+B3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+B3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'G3+B3+D4+F#4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'D3+F#3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'D3+F#3+A3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'E3+G3+B3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+B3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A2+C3+E3+G3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
@@ -481,7 +481,7 @@ const BATTLE_TRACK: TrackDefinition = {
       'A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'C3+E3+G3+B3 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
-      'G3+B3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
+      'G3+B3+D4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'A3+C4+E4+G4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'F3+A3+C4+E4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
       'D3+F3+A3+C4 ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~',
@@ -523,6 +523,8 @@ export const TRACKS: Record<MusicTrackId, TrackDefinition> = {
 
 const MAP_MUSIC: Record<MapId, MusicTrackId> = {
   pallet: 'town',
+  centerPallet: 'indoor',
+  martPallet: 'indoor',
   lab: 'indoor',
   route1: 'route',
   'route1-meadow': 'route',
@@ -531,6 +533,7 @@ const MAP_MUSIC: Record<MapId, MusicTrackId> = {
   'route1-north': 'route',
   viridian: 'town',
   centerViridian: 'indoor',
+  martViridian: 'indoor',
   route2: 'route',
   'route2-grove': 'route',
   forest: 'forest',
@@ -539,7 +542,15 @@ const MAP_MUSIC: Record<MapId, MusicTrackId> = {
   cave: 'cave',
   pewter: 'town',
   centerPewter: 'indoor',
-  gym: 'gym'
+  martPewter: 'indoor',
+  gym: 'gym',
+  'world-cerulean': 'route',
+  'world-vermilion': 'route',
+  'world-celadon': 'route',
+  'world-fuchsia': 'route',
+  'world-cinnabar': 'route',
+  'world-indigo': 'route',
+  'world-champion': 'route'
 };
 
 export function musicTrackForMap(mapId: MapId): MusicTrackId {

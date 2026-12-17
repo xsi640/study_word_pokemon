@@ -31,14 +31,72 @@ export const LEARNSETS: Partial<Record<string, LearnsetEntry[]>> = {
 // and its battle sprite exist, so a planned evolution can never break a save.
 export const EVOLUTIONS: Partial<Record<string, EvolutionEntry>> = {
   bulbasaur: { level: 16, speciesId: 'ivysaur' },
+  ivysaur: { level: 32, speciesId: 'venusaur' },
   charmander: { level: 16, speciesId: 'charmeleon' },
+  charmeleon: { level: 36, speciesId: 'charizard' },
   squirtle: { level: 16, speciesId: 'wartortle' },
-  caterpie: { level: 10, speciesId: 'metapod' },
+  wartortle: { level: 36, speciesId: 'blastoise' },
+  caterpie: { level: 7, speciesId: 'metapod' },
+  metapod: { level: 10, speciesId: 'butterfree' },
+  weedle: { level: 7, speciesId: 'kakuna' },
+  kakuna: { level: 10, speciesId: 'beedrill' },
   pidgey: { level: 18, speciesId: 'pidgeotto' },
-  rattata: { level: 20, speciesId: 'raticate' }
+  pidgeotto: { level: 36, speciesId: 'pidgeot' },
+  rattata: { level: 20, speciesId: 'raticate' },
+  spearow: { level: 20, speciesId: 'fearow' },
+  ekans: { level: 22, speciesId: 'arbok' },
+  sandshrew: { level: 22, speciesId: 'sandslash' },
+  'nidoran-f': { level: 16, speciesId: 'nidorina' },
+  'nidoran-m': { level: 16, speciesId: 'nidorino' },
+  zubat: { level: 22, speciesId: 'golbat' },
+  oddish: { level: 21, speciesId: 'gloom' },
+  paras: { level: 24, speciesId: 'parasect' },
+  venonat: { level: 31, speciesId: 'venomoth' },
+  diglett: { level: 26, speciesId: 'dugtrio' },
+  meowth: { level: 28, speciesId: 'persian' },
+  psyduck: { level: 33, speciesId: 'golduck' },
+  mankey: { level: 28, speciesId: 'primeape' },
+  poliwag: { level: 25, speciesId: 'poliwhirl' },
+  abra: { level: 16, speciesId: 'kadabra' },
+  machop: { level: 28, speciesId: 'machoke' },
+  bellsprout: { level: 21, speciesId: 'weepinbell' },
+  tentacool: { level: 30, speciesId: 'tentacruel' },
+  geodude: { level: 25, speciesId: 'graveler' },
+  ponyta: { level: 40, speciesId: 'rapidash' },
+  slowpoke: { level: 37, speciesId: 'slowbro' },
+  magnemite: { level: 30, speciesId: 'magneton' },
+  doduo: { level: 31, speciesId: 'dodrio' },
+  seel: { level: 34, speciesId: 'dewgong' },
+  grimer: { level: 38, speciesId: 'muk' },
+  gastly: { level: 25, speciesId: 'haunter' },
+  drowzee: { level: 26, speciesId: 'hypno' },
+  krabby: { level: 28, speciesId: 'kingler' },
+  voltorb: { level: 30, speciesId: 'electrode' },
+  cubone: { level: 28, speciesId: 'marowak' },
+  koffing: { level: 35, speciesId: 'weezing' },
+  rhyhorn: { level: 42, speciesId: 'rhydon' },
+  horsea: { level: 32, speciesId: 'seadra' },
+  goldeen: { level: 33, speciesId: 'seaking' },
+  magikarp: { level: 20, speciesId: 'gyarados' },
+  omanyte: { level: 40, speciesId: 'omastar' },
+  kabuto: { level: 40, speciesId: 'kabutops' },
+  dratini: { level: 30, speciesId: 'dragonair' },
+  dragonair: { level: 55, speciesId: 'dragonite' }
 };
 
 export const xpToNextLevel = (level: number): number => Math.max(40, Math.round(28 + level * 14));
+
+export const TRAINING_XP_PER_COIN = 2;
+
+export function xpNeededForNextLevel(pokemon: Pick<PokemonInstance, 'level' | 'xp'>): number {
+  if (pokemon.level >= 100) return 0;
+  return Math.max(0, xpToNextLevel(pokemon.level) - Math.max(0, pokemon.xp ?? 0));
+}
+
+export function trainingCostForPokemon(pokemon: Pick<PokemonInstance, 'level' | 'xp'>): number {
+  if (pokemon.level >= 100) return 0;
+  return Math.ceil(xpNeededForNextLevel(pokemon) / TRAINING_XP_PER_COIN);
+}
 
 export const maxHpForLevel = (speciesId: string, level: number): number => {
   const species = SPECIES[speciesId];

@@ -198,9 +198,20 @@ const expectedMapMusic = {
   'forest-north': 'forest',
   cave: 'cave',
   lab: 'indoor',
+  centerPallet: 'indoor',
+  martPallet: 'indoor',
   centerViridian: 'indoor',
+  martViridian: 'indoor',
   centerPewter: 'indoor',
-  gym: 'gym'
+  martPewter: 'indoor',
+  gym: 'gym',
+  'world-cerulean': 'route',
+  'world-vermilion': 'route',
+  'world-celadon': 'route',
+  'world-fuchsia': 'route',
+  'world-cinnabar': 'route',
+  'world-indigo': 'route',
+  'world-champion': 'route'
 };
 const mapMusicMismatch = Object.entries(expectedMapMusic).filter(([mapId, track]) => mapMusicTracks[mapId] !== track);
 if (mapMusicMismatch.length > 0 || Object.keys(mapMusicTracks).length !== Object.keys(expectedMapMusic).length) {
@@ -247,6 +258,8 @@ const curriculum = await page.evaluate(async () => {
   const engine = await import('/src/game/core/quiz-engine.ts');
   const definitions = await import('/src/game/data/definitions.ts');
   const species = await import('/src/game/data/species.ts');
+  const progression = await import('/src/game/core/progression.ts');
+  const battleEngine = await import('/src/game/core/battle-engine.ts');
   const battleEffects = await import('/src/game/scenes/battle-effects/core.ts');
   const { MAPS, MAP_ORDER } = await import('/src/game/data/maps.ts');
   const books = new Set(vocab.CURRICULUM_MODULES.map((module) => `${module.grade}${module.term}`));
@@ -297,14 +310,59 @@ const curriculum = await page.evaluate(async () => {
   const gymTrainerFlags = MAPS.gym.npcs
     .filter((npc) => npc.setFlag?.startsWith('gymTrainer'))
     .map((npc) => npc.setFlag);
+  const canStand = (map, x, y) => {
+    const tile = map.terrain[y]?.[x];
+    if (!tile || ['T', 'w', 'B', 'W', 'R', '#', 'S', 'D'].includes(tile)) return false;
+    if (map.npcs.some((npc) => npc.x === x && npc.y === y)) return false;
+    if (map.props.some((prop) => prop.x === x && prop.y === y && ['sign', 'rock', 'cave', 'waygate'].includes(prop.kind))) return false;
+    if (map.portals.some((portal) => portal.x === x && portal.y === y)) return false;
+    return true;
+  };
+  const cityFacilitySpecs = [
+    { town: 'pallet', center: 'centerPallet', mart: 'martPallet' },
+    { town: 'viridian', center: 'centerViridian', mart: 'martViridian' },
+    { town: 'pewter', center: 'centerPewter', mart: 'martPewter' }
+  ];
+  const cityFacilities = cityFacilitySpecs.map(({ town, center, mart }) => {
+    const townMap = MAPS[town];
+    const centerMap = MAPS[center];
+    const martMap = MAPS[mart];
+    const centerBuilding = townMap.buildings.find((building) => building.style === 'center');
+    const martBuilding = townMap.buildings.find((building) => building.style === 'mart');
+    const centerPortal = townMap.portals.find((portal) => portal.targetMap === center);
+    const martPortal = townMap.portals.find((portal) => portal.targetMap === mart);
+    return {
+      town,
+      centerBuilding: Boolean(centerBuilding),
+      martBuilding: Boolean(martBuilding),
+      centerDoor: Boolean(centerBuilding && centerPortal && centerPortal.x === centerBuilding.doorX && centerPortal.y === centerBuilding.doorY),
+      martDoor: Boolean(martBuilding && martPortal && martPortal.x === martBuilding.doorX && martPortal.y === martBuilding.doorY),
+      centerIndoor: centerMap?.isIndoor === true,
+      martIndoor: martMap?.isIndoor === true,
+      centerNurse: Boolean(centerMap?.npcs.some((npc) => npc.action === 'nurse')),
+      martShop: Boolean(martMap?.npcs.some((npc) => npc.action === 'shop')),
+      centerEntrySafe: Boolean(centerPortal && canStand(townMap, centerPortal.targetX, centerPortal.targetY)),
+      martEntrySafe: Boolean(martPortal && canStand(townMap, martPortal.targetX, martPortal.targetY)),
+      centerReturn: Boolean(centerMap?.portals.some((portal) => portal.targetMap === town && canStand(townMap, portal.targetX, portal.targetY))),
+      martReturn: Boolean(martMap?.portals.some((portal) => portal.targetMap === town && canStand(townMap, portal.targetX, portal.targetY)))
+    };
+  });
+  const viridianStreetShopNpcs = MAPS.viridian.npcs.filter((npc) => npc.action === 'shop').length;
+  const cityFacilitiesOk = cityFacilities.every((facility) =>
+    Object.entries(facility)
+      .filter(([key]) => key !== 'town')
+      .every(([, value]) => value === true)
+  ) && viridianStreetShopNpcs === 0;
   const expectedMapOrder = [
-    'pallet', 'lab',
+    'pallet', 'centerPallet', 'martPallet', 'lab',
     'route1', 'route1-meadow', 'route1-grove', 'route1-hill', 'route1-north',
-    'viridian', 'centerViridian',
+    'viridian', 'centerViridian', 'martViridian',
     'route2', 'route2-grove',
     'forest', 'forest-deep', 'forest-north',
     'cave',
-    'pewter', 'centerPewter', 'gym'
+    'pewter', 'centerPewter', 'martPewter', 'gym',
+    'world-cerulean', 'world-vermilion', 'world-celadon', 'world-fuchsia',
+    'world-cinnabar', 'world-indigo', 'world-champion'
   ];
   const route1Chain = ['route1', 'route1-meadow', 'route1-grove', 'route1-hill', 'route1-north', 'viridian'];
   const route2Chain = ['route2', 'route2-grove', 'forest', 'forest-deep', 'forest-north', 'pewter'];
@@ -319,6 +377,359 @@ const curriculum = await page.evaluate(async () => {
   const speciesMoves = Object.values(species.SPECIES).flatMap((entry) => entry.moves);
   const movesHaveEffects = speciesMoves.every((move) => Boolean(move.effect));
   const moveEffectCount = new Set(speciesMoves.map((move) => move.effect)).size;
+  const expectedSpeciesTypes = {
+    bulbasaur: ['grass', 'poison'],
+    ivysaur: ['grass', 'poison'],
+    venusaur: ['grass', 'poison'],
+    charmander: ['fire'],
+    charmeleon: ['fire'],
+    charizard: ['fire', 'flying'],
+    squirtle: ['water'],
+    wartortle: ['water'],
+    blastoise: ['water'],
+    caterpie: ['bug'],
+    metapod: ['bug'],
+    butterfree: ['bug', 'flying'],
+    weedle: ['bug', 'poison'],
+    kakuna: ['bug', 'poison'],
+    beedrill: ['bug', 'poison'],
+    pidgey: ['normal', 'flying'],
+    pidgeotto: ['normal', 'flying'],
+    pidgeot: ['normal', 'flying'],
+    rattata: ['normal'],
+    raticate: ['normal'],
+    spearow: ['normal', 'flying'],
+    fearow: ['normal', 'flying'],
+    ekans: ['poison'],
+    arbok: ['poison'],
+    pikachu: ['electric'],
+    raichu: ['electric'],
+    sandshrew: ['ground'],
+    sandslash: ['ground'],
+    'nidoran-f': ['poison'],
+    nidorina: ['poison'],
+    nidoqueen: ['poison', 'ground'],
+    'nidoran-m': ['poison'],
+    nidorino: ['poison'],
+    nidoking: ['poison', 'ground'],
+    clefairy: ['fairy'],
+    clefable: ['fairy'],
+    vulpix: ['fire'],
+    ninetales: ['fire'],
+    jigglypuff: ['normal', 'fairy'],
+    wigglytuff: ['normal', 'fairy'],
+    zubat: ['poison', 'flying'],
+    golbat: ['poison', 'flying'],
+    oddish: ['grass', 'poison'],
+    gloom: ['grass', 'poison'],
+    vileplume: ['grass', 'poison'],
+    paras: ['bug', 'grass'],
+    parasect: ['bug', 'grass'],
+    venonat: ['bug', 'poison'],
+    venomoth: ['bug', 'poison'],
+    diglett: ['ground'],
+    dugtrio: ['ground'],
+    meowth: ['normal'],
+    persian: ['normal'],
+    psyduck: ['water'],
+    golduck: ['water'],
+    mankey: ['fighting'],
+    primeape: ['fighting'],
+    growlithe: ['fire'],
+    arcanine: ['fire'],
+    poliwag: ['water'],
+    poliwhirl: ['water'],
+    poliwrath: ['water', 'fighting'],
+    abra: ['psychic'],
+    kadabra: ['psychic'],
+    alakazam: ['psychic'],
+    machop: ['fighting'],
+    machoke: ['fighting'],
+    machamp: ['fighting'],
+    bellsprout: ['grass', 'poison'],
+    weepinbell: ['grass', 'poison'],
+    victreebel: ['grass', 'poison'],
+    tentacool: ['water', 'poison'],
+    tentacruel: ['water', 'poison'],
+    geodude: ['rock', 'ground'],
+    graveler: ['rock', 'ground'],
+    golem: ['rock', 'ground'],
+    ponyta: ['fire'],
+    rapidash: ['fire'],
+    slowpoke: ['water', 'psychic'],
+    slowbro: ['water', 'psychic'],
+    magnemite: ['electric', 'steel'],
+    magneton: ['electric', 'steel'],
+    farfetchd: ['normal', 'flying'],
+    doduo: ['normal', 'flying'],
+    dodrio: ['normal', 'flying'],
+    seel: ['water'],
+    dewgong: ['water', 'ice'],
+    grimer: ['poison'],
+    muk: ['poison'],
+    shellder: ['water'],
+    cloyster: ['water', 'ice'],
+    gastly: ['ghost', 'poison'],
+    haunter: ['ghost', 'poison'],
+    gengar: ['ghost', 'poison'],
+    onix: ['rock', 'ground'],
+    drowzee: ['psychic'],
+    hypno: ['psychic'],
+    krabby: ['water'],
+    kingler: ['water'],
+    voltorb: ['electric'],
+    electrode: ['electric'],
+    exeggcute: ['grass', 'psychic'],
+    exeggutor: ['grass', 'psychic'],
+    cubone: ['ground'],
+    marowak: ['ground'],
+    hitmonlee: ['fighting'],
+    hitmonchan: ['fighting'],
+    lickitung: ['normal'],
+    koffing: ['poison'],
+    weezing: ['poison'],
+    rhyhorn: ['ground', 'rock'],
+    rhydon: ['ground', 'rock'],
+    chansey: ['normal'],
+    tangela: ['grass'],
+    kangaskhan: ['normal'],
+    horsea: ['water'],
+    seadra: ['water'],
+    goldeen: ['water'],
+    seaking: ['water'],
+    staryu: ['water'],
+    starmie: ['water', 'psychic'],
+    'mr-mime': ['psychic', 'fairy'],
+    scyther: ['bug', 'flying'],
+    jynx: ['ice', 'psychic'],
+    electabuzz: ['electric'],
+    magmar: ['fire'],
+    pinsir: ['bug'],
+    tauros: ['normal'],
+    magikarp: ['water'],
+    gyarados: ['water', 'flying'],
+    lapras: ['water', 'ice'],
+    ditto: ['normal'],
+    eevee: ['normal'],
+    vaporeon: ['water'],
+    jolteon: ['electric'],
+    flareon: ['fire'],
+    porygon: ['normal'],
+    omanyte: ['rock', 'water'],
+    omastar: ['rock', 'water'],
+    kabuto: ['rock', 'water'],
+    kabutops: ['rock', 'water'],
+    aerodactyl: ['rock', 'flying'],
+    snorlax: ['normal'],
+    articuno: ['ice', 'flying'],
+    zapdos: ['electric', 'flying'],
+    moltres: ['fire', 'flying'],
+    dratini: ['dragon'],
+    dragonair: ['dragon'],
+    dragonite: ['dragon', 'flying'],
+    mewtwo: ['psychic'],
+    mew: ['psychic'],
+    meltan: ['steel'],
+    melmetal: ['steel']
+  };
+  const speciesTypesMatch =
+    Object.keys(species.SPECIES).length === Object.keys(expectedSpeciesTypes).length &&
+    Object.entries(expectedSpeciesTypes).every(([id, expected]) =>
+      Boolean(species.SPECIES[id]) && JSON.stringify(species.SPECIES[id].types) === JSON.stringify(expected)
+    );
+  const catalogEntries = Object.values(species.SPECIES);
+  const expectedNationalDex = [...Array.from({ length: 151 }, (_, index) => index + 1), 808, 809];
+  const actualNationalDex = catalogEntries.map((entry) => entry.nationalDex).sort((a, b) => a - b);
+  const pokemonCatalogComplete =
+    catalogEntries.length === 153 &&
+    new Set(catalogEntries.map((entry) => entry.id)).size === 153 &&
+    JSON.stringify(actualNationalDex) === JSON.stringify(expectedNationalDex);
+  const pokemonCoreDataValid = catalogEntries.every((entry) =>
+    Boolean(entry.name?.trim()) &&
+    Boolean(entry.enName?.trim()) &&
+    Boolean(entry.description?.trim()) &&
+    entry.types.length >= 1 &&
+    entry.types.length <= 2 &&
+    new Set(entry.types).size === entry.types.length &&
+    entry.types.every((type) => species.ELEMENT_TYPES.includes(type))
+  );
+  const officialPokemonSamples = {
+    charizard: species.SPECIES.charizard?.types,
+    gengar: species.SPECIES.gengar?.types,
+    jigglypuff: species.SPECIES.jigglypuff?.types,
+    magnemite: species.SPECIES.magnemite?.types,
+    mrMime: species.SPECIES['mr-mime']?.types,
+    meltan: species.SPECIES.meltan?.types,
+    melmetal: species.SPECIES.melmetal?.types
+  };
+  const officialPokemonSamplesOk =
+    JSON.stringify(officialPokemonSamples.charizard) === JSON.stringify(['fire', 'flying']) &&
+    JSON.stringify(officialPokemonSamples.gengar) === JSON.stringify(['ghost', 'poison']) &&
+    JSON.stringify(officialPokemonSamples.jigglypuff) === JSON.stringify(['normal', 'fairy']) &&
+    JSON.stringify(officialPokemonSamples.magnemite) === JSON.stringify(['electric', 'steel']) &&
+    JSON.stringify(officialPokemonSamples.mrMime) === JSON.stringify(['psychic', 'fairy']) &&
+    JSON.stringify(officialPokemonSamples.meltan) === JSON.stringify(['steel']) &&
+    JSON.stringify(officialPokemonSamples.melmetal) === JSON.stringify(['steel']);
+  const pokemonMovesResolve = catalogEntries.every((entry) => {
+    const moveIds = entry.moves.map((move) => move.id);
+    return entry.moves.length >= 4 &&
+      new Set(moveIds).size === moveIds.length &&
+      entry.moves.every((move) => Boolean(move.effect) && battleEffects.resolveMoveEffect(move) === move.effect);
+  });
+  const habitatMethods = ['overworld', 'water', 'special', 'static', 'gift', 'pokeflute', 'evolution', 'special-obtain'];
+  const validHabitatLevel = (level) => level === undefined || (Number.isInteger(level) && level >= 1 && level <= 100);
+  const habitatDataValid = catalogEntries.every((entry) =>
+    entry.habitats.length > 0 &&
+    entry.habitats.every((habitat) =>
+      Boolean(habitat.location?.trim()) &&
+      habitat.methods.length > 0 &&
+      habitat.methods.every((method) => habitatMethods.includes(method)) &&
+      validHabitatLevel(habitat.minLevel) &&
+      validHabitatLevel(habitat.maxLevel) &&
+      (habitat.minLevel === undefined || habitat.maxLevel === undefined || habitat.minLevel <= habitat.maxLevel)
+    )
+  );
+  const hasHabitat = (speciesId, predicate) => species.SPECIES[speciesId]?.habitats.some(predicate) ?? false;
+  const onlyHabitatMethod = (speciesId, method) => species.SPECIES[speciesId]?.habitats.every((habitat) => habitat.methods.includes(method)) ?? false;
+  const wildHabitatMethods = ['overworld', 'water', 'static', 'gift', 'pokeflute'];
+  const noWildHabitat = (speciesId) => !hasHabitat(speciesId, (habitat) => habitat.methods.some((method) => wildHabitatMethods.includes(method)));
+  const habitatSamples = {
+    pikachuGift: hasHabitat('pikachu', (habitat) => habitat.location === '真新镇' && habitat.methods.includes('gift') && habitat.minLevel === 5 && habitat.maxLevel === 5),
+    pikachuForest: hasHabitat('pikachu', (habitat) => habitat.location === '常磐森林' && habitat.methods.includes('overworld')),
+    zubatMtMoon: hasHabitat('zubat', (habitat) => habitat.location === '月见山' && habitat.methods.includes('overworld')),
+    mewtwoCeruleanCave: hasHabitat('mewtwo', (habitat) => habitat.location === '华蓝洞窟' && habitat.area === 'B1F' && habitat.methods.includes('static') && habitat.minLevel === 70 && habitat.maxLevel === 70),
+    legendaryBirds: ['articuno', 'zapdos', 'moltres'].every((id) => hasHabitat(id, (habitat) => habitat.methods.includes('static') && habitat.minLevel === 50 && habitat.maxLevel === 50)),
+    snorlaxPokeflute: hasHabitat('snorlax', (habitat) => habitat.methods.includes('pokeflute') && habitat.minLevel === 34 && habitat.maxLevel === 34),
+    mewSpecialObtain: onlyHabitatMethod('mew', 'special-obtain') && noWildHabitat('mew'),
+    meltanSpecialObtain: onlyHabitatMethod('meltan', 'special-obtain') && noWildHabitat('meltan'),
+    melmetalCandy: onlyHabitatMethod('melmetal', 'evolution') && noWildHabitat('melmetal') && species.SPECIES.melmetal.habitatNote?.includes('400') === true && species.SPECIES.melmetal.evolutionText?.includes('400') === true,
+    versionExclusiveNotWild: onlyHabitatMethod('pinsir', 'special-obtain') && noWildHabitat('pinsir')
+  };
+  const habitatSamplesOk = Object.values(habitatSamples).every(Boolean);
+  const evolutionSamples = {
+    bulbasaur: progression.EVOLUTIONS.bulbasaur,
+    caterpie: progression.EVOLUTIONS.caterpie,
+    weedle: progression.EVOLUTIONS.weedle,
+    magikarp: progression.EVOLUTIONS.magikarp,
+    dratini: progression.EVOLUTIONS.dratini,
+    onix: progression.EVOLUTIONS.onix
+  };
+  const evolutionSamplesOk =
+    evolutionSamples.bulbasaur?.level === 16 && evolutionSamples.bulbasaur?.speciesId === 'ivysaur' &&
+    evolutionSamples.caterpie?.level === 7 && evolutionSamples.caterpie?.speciesId === 'metapod' &&
+    evolutionSamples.weedle?.level === 7 && evolutionSamples.weedle?.speciesId === 'kakuna' &&
+    evolutionSamples.magikarp?.level === 20 && evolutionSamples.magikarp?.speciesId === 'gyarados' &&
+    evolutionSamples.dratini?.level === 30 && evolutionSamples.dratini?.speciesId === 'dragonair' &&
+    evolutionSamples.onix === undefined;
+  const evolutionTableValid =
+    Object.keys(progression.EVOLUTIONS).length === 52 &&
+    Object.entries(progression.EVOLUTIONS).every(([fromId, evolution]) =>
+      Boolean(species.SPECIES[fromId]) &&
+      Boolean(species.SPECIES[evolution.speciesId]) &&
+      Number.isInteger(evolution.level) &&
+      evolution.level > 0 &&
+      evolution.level <= 100
+    ) &&
+    ['golbat', 'chansey', 'mr-mime', 'snorlax', 'onix', 'scyther', 'pinsir', 'kangaskhan', 'mewtwo', 'mew', 'meltan']
+      .every((id) => !progression.EVOLUTIONS[id]);
+  const encounterMaps = Object.entries(MAPS).filter(([, map]) => Array.isArray(map.encounters) && map.encounters.length > 0);
+  const encounterTableValid = encounterMaps.every(([, map]) =>
+    map.encounters.reduce((sum, entry) => sum + entry.weight, 0) === 100 &&
+    map.encounters.every((entry) =>
+      Boolean(species.SPECIES[entry.speciesId]) &&
+      entry.weight > 0 &&
+      Number.isInteger(entry.minLevel) &&
+      Number.isInteger(entry.maxLevel) &&
+      entry.minLevel >= 1 &&
+      entry.maxLevel <= 100 &&
+      entry.minLevel <= entry.maxLevel
+    )
+  );
+  const encounterSamplesOk =
+    !MAPS.route1.encounters.some((entry) => entry.speciesId === 'pikachu') &&
+    !MAPS['forest-deep'].encounters.some((entry) => entry.speciesId === 'zubat') &&
+    ['forest', 'forest-deep', 'forest-north'].every((mapId) =>
+      MAPS[mapId].encounters.find((entry) => entry.speciesId === 'pikachu')?.requireFlag === 'forestRocketDefeated'
+    );
+  const typeMetadataComplete =
+    species.ELEMENT_TYPES.length === 18 &&
+    new Set(species.ELEMENT_TYPES).size === 18 &&
+    species.ELEMENT_TYPES.every((type) =>
+      Boolean(species.TYPE_LABELS[type]) &&
+      Boolean(species.TYPE_COLORS[type]) &&
+      battleEffects.TYPE_COLORS[type] !== undefined
+    );
+  const expectedTypeChart = {
+    normal: [[], ['rock', 'steel'], ['ghost']],
+    fire: [['grass', 'ice', 'bug', 'steel'], ['fire', 'water', 'rock', 'dragon'], []],
+    water: [['fire', 'ground', 'rock'], ['water', 'grass', 'dragon'], []],
+    electric: [['water', 'flying'], ['electric', 'grass', 'dragon'], ['ground']],
+    grass: [['water', 'ground', 'rock'], ['fire', 'grass', 'poison', 'flying', 'bug', 'dragon', 'steel'], []],
+    ice: [['grass', 'ground', 'flying', 'dragon'], ['fire', 'water', 'ice', 'steel'], []],
+    fighting: [['normal', 'ice', 'rock', 'dark', 'steel'], ['poison', 'flying', 'psychic', 'bug', 'fairy'], ['ghost']],
+    poison: [['grass', 'fairy'], ['poison', 'ground', 'rock', 'ghost'], ['steel']],
+    ground: [['fire', 'electric', 'poison', 'rock', 'steel'], ['grass', 'bug'], ['flying']],
+    flying: [['grass', 'fighting', 'bug'], ['electric', 'rock', 'steel'], []],
+    psychic: [['fighting', 'poison'], ['psychic', 'steel'], ['dark']],
+    bug: [['grass', 'psychic', 'dark'], ['fire', 'fighting', 'poison', 'flying', 'ghost', 'steel', 'fairy'], []],
+    rock: [['fire', 'ice', 'flying', 'bug'], ['fighting', 'ground', 'steel'], []],
+    ghost: [['psychic', 'ghost'], ['dark'], ['normal']],
+    dragon: [['dragon'], ['steel'], ['fairy']],
+    dark: [['psychic', 'ghost'], ['fighting', 'dark', 'fairy'], []],
+    steel: [['ice', 'rock', 'fairy'], ['fire', 'water', 'electric', 'steel'], []],
+    fairy: [['fighting', 'dragon', 'dark'], ['fire', 'poison', 'steel'], []]
+  };
+  const officialTypeChartMatch =
+    Object.keys(species.TYPE_CHART).length === 18 &&
+    species.ELEMENT_TYPES.every((type) => {
+      const actual = species.TYPE_CHART[type];
+      const expected = expectedTypeChart[type];
+      if (!actual || !expected) return false;
+      return [actual.superEffective, actual.notVeryEffective, actual.noEffect].every((list, index) => {
+        if (!Array.isArray(list) || new Set(list).size !== list.length) return false;
+        return [...list].sort().join(',') === [...expected[index]].sort().join(',');
+      });
+    });
+  const dualTypeMultipliers = {
+    waterVsGeodude: species.typeMultiplier('water', species.SPECIES.geodude.types),
+    grassVsZubat: species.typeMultiplier('grass', species.SPECIES.zubat.types),
+    groundVsZubat: species.typeMultiplier('ground', species.SPECIES.zubat.types),
+    fireVsBulbasaur: species.typeMultiplier('fire', species.SPECIES.bulbasaur.types),
+    normalVsOnix: species.typeMultiplier('normal', species.SPECIES.onix.types)
+  };
+  const dualTypeMultipliersOk =
+    dualTypeMultipliers.waterVsGeodude === 4 &&
+    dualTypeMultipliers.grassVsZubat === 0.25 &&
+    dualTypeMultipliers.groundVsZubat === 0 &&
+    dualTypeMultipliers.fireVsBulbasaur === 2 &&
+    dualTypeMultipliers.normalVsOnix === 0.5;
+  const pokemonStub = (speciesId) => ({
+    uid: `type-test-${speciesId}`,
+    speciesId,
+    level: 10,
+    xp: 0,
+    xpToNext: 1,
+    hp: 10,
+    maxHp: 10,
+    moves: []
+  });
+  const playerImmuneOutcome = battleEngine.resolvePlayerDamage(
+    pokemonStub('pikachu'),
+    pokemonStub('geodude'),
+    species.MOVES.thunderShock,
+    () => 0,
+    1
+  );
+  const enemyImmuneOutcome = battleEngine.resolveEnemyDamage(
+    pokemonStub('geodude'),
+    pokemonStub('pidgey'),
+    { id: 'type-test-ground', name: '测试地面招式', type: 'ground', quiz: 'meaning', power: 40, description: '', effect: 'rock' },
+    () => 0,
+    1
+  );
+  const immuneDamageZero = [playerImmuneOutcome, enemyImmuneOutcome].every((outcome) =>
+    outcome.damage === 0 && outcome.multiplier === 0 && outcome.crit === false
+  );
   const quizHints = ['listen', 'meaning', 'spelling', 'context'].map((kind) => {
     const question = engine.makeQuestion(['g3a-m3-naughty'], kind);
     return {
@@ -391,6 +802,9 @@ const curriculum = await page.evaluate(async () => {
     signatureEffectsUsed,
     signatureEffectsResolve,
     emptyPoolError,
+    cityFacilities,
+    viridianStreetShopNpcs,
+    cityFacilitiesOk,
     mapOrderMatches: JSON.stringify(MAP_ORDER) === JSON.stringify(expectedMapOrder),
     routeChains: {
       route1: route1Chain.length >= 5 && chainConnected(route1Chain),
@@ -400,6 +814,23 @@ const curriculum = await page.evaluate(async () => {
     definitionCount,
     movesHaveEffects,
     moveEffectCount,
+    speciesTypesMatch,
+    pokemonCatalogComplete,
+    pokemonCoreDataValid,
+    officialPokemonSamplesOk,
+    pokemonMovesResolve,
+    habitatDataValid,
+    habitatSamples,
+    habitatSamplesOk,
+    evolutionSamplesOk,
+    evolutionTableValid,
+    encounterTableValid,
+    encounterSamplesOk,
+    typeMetadataComplete,
+    officialTypeChartMatch,
+    dualTypeMultipliers,
+    dualTypeMultipliersOk,
+    immuneDamageZero,
     quizHints,
     spellingCoverage,
     spellingMaskCount: spellingMasks.length
@@ -419,6 +850,12 @@ if (Object.values(curriculum.mainlineLatches).some((passed) => !passed)) {
   throw new Error(`Extended mainline gate chain is incomplete: ${JSON.stringify(curriculum.mainlineLatches)}`);
 }
 if (!curriculum.mapOrderMatches) throw new Error('Map order must include every expanded scene');
+if (!curriculum.cityFacilitiesOk) {
+  throw new Error(`Every city needs enterable center and mart facilities: ${JSON.stringify({
+    facilities: curriculum.cityFacilities,
+    viridianStreetShopNpcs: curriculum.viridianStreetShopNpcs
+  })}`);
+}
 if (Object.values(curriculum.routeChains).some((passed) => !passed)) {
   throw new Error(`Both town routes must contain at least 5 connected scenes: ${JSON.stringify(curriculum.routeChains)}`);
 }
@@ -428,6 +865,23 @@ if (!curriculum.definitionsComplete || curriculum.definitionCount !== 677) {
 if (!curriculum.movesHaveEffects || curriculum.moveEffectCount < 20) {
   throw new Error(`Pokemon moves need distinct effects: ${curriculum.moveEffectCount}`);
 }
+if (!curriculum.speciesTypesMatch) throw new Error('Species must use their official Pokemon type combinations');
+if (!curriculum.pokemonCatalogComplete) throw new Error('The Pokedex must contain all 153 Let\'s Go species with unique national Dex numbers');
+if (!curriculum.pokemonCoreDataValid) throw new Error('Every species needs Chinese/English names, a description, and 1-2 valid official types');
+if (!curriculum.officialPokemonSamplesOk) throw new Error('Official species type samples do not match the Games Press / Pokemon Company data');
+if (!curriculum.pokemonMovesResolve) throw new Error('Every species needs at least four unique resolvable word moves');
+if (!curriculum.habitatDataValid) throw new Error('Every species needs valid Let\'s Go Pikachu habitat entries and methods');
+if (!curriculum.habitatSamplesOk) throw new Error(`Let's Go Pikachu habitat samples failed: ${JSON.stringify(curriculum.habitatSamples)}`);
+if (!curriculum.evolutionSamplesOk) throw new Error('Let\'s Go level-up evolution samples failed');
+if (!curriculum.evolutionTableValid) throw new Error('The level-up evolution table must contain only valid Let\'s Go evolutions');
+if (!curriculum.encounterTableValid) throw new Error('Map encounter tables must sum to 100 and reference valid species and levels');
+if (!curriculum.encounterSamplesOk) throw new Error('Map encounter tables must remove impossible Pikachu/Zubat spawns and gate forest Pikachu');
+if (!curriculum.typeMetadataComplete) throw new Error('All 18 official element types need labels, colors, and battle colors');
+if (!curriculum.officialTypeChartMatch) throw new Error('The official complete 18-type effectiveness chart is incomplete or inaccurate');
+if (!curriculum.dualTypeMultipliersOk) {
+  throw new Error(`Dual-type multipliers must multiply exactly: ${JSON.stringify(curriculum.dualTypeMultipliers)}`);
+}
+if (!curriculum.immuneDamageZero) throw new Error('Immune moves must deal zero damage and never crit');
 if (curriculum.quizHints.some((entry) => !entry.hint || !entry.hintEn || !entry.definition || /[\u3400-\u9fff]/.test(entry.hintEn))) {
   throw new Error(`Every quiz needs Chinese guidance and an English definition: ${JSON.stringify(curriculum.quizHints)}`);
 }
@@ -477,13 +931,15 @@ if ((await page.locator('#hud .hud-map').textContent()) !== '真新镇') {
 }
 const iconControls = await page.evaluate(() => ({
   menuButtons: [...document.querySelectorAll('#hud [data-menu]')].map((button) => ({
+    menu: button.getAttribute('data-menu'),
     text: button.textContent?.trim() ?? '',
     icon: Boolean(button.querySelector('svg.ui-icon'))
   })),
   interactIcon: Boolean(document.querySelector('#interact-button .interact-icon svg.ui-icon'))
 }));
 if (
-  iconControls.menuButtons.length < 5 ||
+  iconControls.menuButtons.length < 6 ||
+  !iconControls.menuButtons.some((button) => button.menu === 'pokedex') ||
   iconControls.menuButtons.some((button) => button.text || !button.icon) ||
   !iconControls.interactIcon
 ) {
@@ -657,8 +1113,32 @@ for (let i = 0; i < 10; i += 1) {
 }
 await wait(300);
 await page.waitForSelector('.starter-card', { timeout: 5000 }).catch(() => {});
-if ((await page.locator('.starter-card').count()) !== 3) throw new Error('Starter chooser missing');
-await page.click('[data-species="bulbasaur"]');
+const starterSpecies = await page.locator('.pick-starter').evaluateAll((buttons) =>
+  buttons.map((button) => button.getAttribute('data-species'))
+);
+if (starterSpecies.join(',') !== 'pikachu,bulbasaur,charmander,squirtle') {
+  throw new Error(`Starter chooser order is wrong: ${JSON.stringify(starterSpecies)}`);
+}
+const starterTypePills = await page.locator('.pick-starter').evaluateAll((buttons) =>
+  buttons.map((button) => ({
+    id: button.getAttribute('data-species'),
+    types: [...(button.closest('.starter-card')?.querySelectorAll('.type-pill') ?? [])]
+      .map((pill) => pill.textContent?.trim() ?? '')
+  }))
+);
+if (
+  JSON.stringify(starterTypePills) !== JSON.stringify([
+    { id: 'pikachu', types: ['电'] },
+    { id: 'bulbasaur', types: ['草', '毒'] },
+    { id: 'charmander', types: ['火'] },
+    { id: 'squirtle', types: ['水'] }
+  ])
+) {
+  throw new Error(`Starter cards must render every official type: ${JSON.stringify(starterTypePills)}`);
+}
+const starterSubtitle = (await page.locator('.modal-subtitle').textContent()) ?? '';
+if (!starterSubtitle.includes('四只')) throw new Error('Starter chooser subtitle was not updated');
+await page.click('[data-species="pikachu"]');
 await wait(600);
 for (let i = 0; i < 10; i += 1) {
   if (!(await page.locator('#dialogue-layer:not(.hidden)').count())) break;
@@ -666,7 +1146,11 @@ for (let i = 0; i < 10; i += 1) {
   await wait(180);
 }
 const starterState = await page.evaluate(() => window.__wordPokemon?.state);
-if (starterState?.starterId !== 'bulbasaur' || starterState?.party.length !== 1) {
+if (
+  starterState?.starterId !== 'pikachu' ||
+  starterState?.party.length !== 1 ||
+  starterState?.party[0]?.speciesId !== 'pikachu'
+) {
   throw new Error('Starter was not added to party');
 }
 
@@ -1313,6 +1797,31 @@ await overlayWait(900);
 await overlayPage.click('[data-character="red"]');
 await overlayWait(1000);
 
+await overlayPage.click('[data-menu="pokedex"]');
+await overlayWait(250);
+const pokedexInitial = await overlayPage.evaluate(() => ({
+  title: document.querySelector('.comic-modal .modal-title')?.textContent ?? '',
+  count: document.querySelectorAll('.pokemon-dex-item').length,
+  progress: document.querySelector('[data-pokedex-progress]')?.textContent ?? ''
+}));
+if (!pokedexInitial.title.includes('宝可梦图鉴') || pokedexInitial.count !== 153 || !pokedexInitial.progress.includes('/153')) {
+  throw new Error(`Pokemon Pokedex did not render all 153 species: ${JSON.stringify(pokedexInitial)}`);
+}
+await overlayPage.locator('[data-pokedex-search]').fill('皮卡丘');
+await overlayWait(200);
+const pokedexSearch = await overlayPage.evaluate(() => ({
+  visible: [...document.querySelectorAll('.pokemon-dex-item')].filter((item) => !item.classList.contains('is-hidden')).length,
+  detail: document.querySelector('.pokemon-dex-detail')?.textContent ?? ''
+}));
+if (pokedexSearch.visible !== 1 || !pokedexSearch.detail.includes('皮卡丘') || !pokedexSearch.detail.includes('常磐森林')) {
+  throw new Error(`Pokemon Pokedex search or habitat detail failed: ${JSON.stringify(pokedexSearch)}`);
+}
+await overlayPage.keyboard.press('Escape');
+await overlayWait(200);
+if ((await overlayPage.locator('.comic-modal').count()) !== 0) {
+  throw new Error('Escape did not close the Pokemon Pokedex modal');
+}
+
 await overlayPage.click('[data-menu="settings"]');
 await overlayWait(250);
 const audioSettingDefaults = await overlayPage.evaluate(() => ({
@@ -1660,6 +2169,9 @@ const migration = await savePage.evaluate(async () => {
     xp: state.party[0]?.xp,
     xpToNext: state.party[0]?.xpToNext,
     settings: state.settings,
+    visitedMaps: state.visitedMaps,
+    currentMap: state.currentMap,
+    lastCenter: state.lastCenter,
     source: saveLoadInfo.source,
     reason: saveLoadInfo.reason
   };
@@ -1679,6 +2191,16 @@ if (
   Math.abs(migration.settings.sfxVolume - 0.55) > 0.001
 ) {
   throw new Error(`Migrated save is missing settings defaults: ${JSON.stringify(migration)}`);
+}
+if (
+  !Array.isArray(migration.visitedMaps) ||
+  migration.currentMap !== 'route1' ||
+  !migration.visitedMaps.includes('route1') ||
+  migration.visitedMaps.includes('centerViridian') ||
+  migration.visitedMaps.includes('viridian') ||
+  migration.lastCenter?.map !== 'centerViridian'
+) {
+  throw new Error(`Old save must seed visitedMaps from currentMap without unlocking lastCenter: ${JSON.stringify(migration)}`);
 }
 
 await saveContext.close();
@@ -1820,6 +2342,842 @@ if (
 }
 await challengeContext.close();
 
+const mapTravelContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await mapTravelContext.addInitScript((save) => {
+  localStorage.clear();
+  localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
+}, {
+  version: 3,
+  started: true,
+  playerName: '地图测试',
+  playerCharacter: 'red',
+  starterId: 'bulbasaur',
+  currentMap: 'pallet',
+  visitedMaps: ['pallet', 'viridian', 'centerViridian'],
+  playerX: 13,
+  playerY: 12,
+  facing: 'down',
+  party: [{
+    uid: 'map-starter',
+    speciesId: 'bulbasaur',
+    level: 8,
+    hp: 30,
+    maxHp: 30,
+    moves: [],
+    xp: 0,
+    xpToNext: 30
+  }],
+  pc: [],
+  inventory: { pokeballs: 3, potions: 2 },
+  coins: 200,
+  badges: [],
+  seenSpecies: ['bulbasaur'],
+  caughtSpecies: ['bulbasaur'],
+  wordProgress: {},
+  flags: { hasStarter: true },
+  settings: { reducedEffects: true },
+  totalSteps: 0,
+  trailProgress: 0,
+  lastCenter: { map: 'centerViridian', x: 13, y: 13 },
+  activeBattle: null,
+  pendingToast: null,
+  savedAt: 1
+});
+const mapTravelPage = await mapTravelContext.newPage();
+mapTravelPage.on('pageerror', (error) => errors.push(`map travel pageerror: ${error.message}`));
+await mapTravelPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await mapTravelPage.waitForSelector('#title-continue', { timeout: 6000 });
+await mapTravelPage.click('#title-continue');
+await mapTravelPage.waitForFunction(
+  () => window.__wordPokemon?.game.scene.isActive('WorldScene') && Boolean(document.querySelector('[data-menu="map"]')),
+  null,
+  { timeout: 7000 }
+);
+await mapTravelPage.locator('[data-menu="map"]').click();
+await mapTravelPage.waitForSelector('.map-current', { timeout: 4000 });
+const initialMapUi = await mapTravelPage.evaluate(() => {
+  const travelButton = (id) => document.querySelector(`[data-travel-map="${id}"]`);
+  const travelCard = (id) => document.querySelector(`[data-travel-card="${id}"]`);
+  return {
+    currentText: document.querySelector('.map-current')?.textContent ?? '',
+    currentDisabled: travelButton('pallet')?.disabled ?? null,
+    viridianDisabled: travelButton('viridian')?.disabled ?? null,
+    centerViridianDisabled: travelButton('centerViridian')?.disabled ?? null,
+    pewterDisabled: travelButton('pewter')?.disabled ?? null,
+    lockedCardText: travelCard('pewter')?.textContent ?? '',
+    cardCount: document.querySelectorAll('.map-travel-card').length
+  };
+});
+if (
+  initialMapUi.cardCount !== 6 ||
+  !initialMapUi.currentText.includes('真新镇') ||
+  initialMapUi.currentDisabled !== true ||
+  initialMapUi.viridianDisabled !== false ||
+  initialMapUi.centerViridianDisabled !== false ||
+  initialMapUi.pewterDisabled !== true ||
+  !initialMapUi.lockedCardText.includes('尚未到访/抵达后解锁')
+) {
+  throw new Error(`World map travel cards are not gated correctly: ${JSON.stringify(initialMapUi)}`);
+}
+await mapTravelPage.evaluate(() => {
+  document.querySelector('[data-travel-map="pewter"]')?.click();
+  window.__wordPokemon.game.scene.getScene('WorldScene').travelTo('pewter');
+});
+await mapTravelPage.waitForTimeout(350);
+const lockedTravelAttempt = await mapTravelPage.evaluate(() => ({
+  currentMap: window.__wordPokemon.state.currentMap,
+  visitedMaps: [...window.__wordPokemon.state.visitedMaps],
+  modalOpen: Boolean(document.querySelector('.comic-modal'))
+}));
+if (
+  lockedTravelAttempt.currentMap !== 'pallet' ||
+  lockedTravelAttempt.visitedMaps.includes('pewter') ||
+  !lockedTravelAttempt.modalOpen
+) {
+  throw new Error(`Unvisited map travel must stay locked: ${JSON.stringify(lockedTravelAttempt)}`);
+}
+await mapTravelPage.locator('[data-travel-map="viridian"]').click();
+await mapTravelPage.waitForFunction(
+  () => {
+    const state = window.__wordPokemon?.state;
+    const hud = document.querySelector('.hud-map')?.textContent ?? '';
+    return state?.currentMap === 'viridian' &&
+      window.__wordPokemon.game.scene.isActive('WorldScene') &&
+      hud.includes('常磐市');
+  },
+  null,
+  { timeout: 7000 }
+);
+const visitedTownTravel = await mapTravelPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { state, audio } = window.__wordPokemon;
+  return {
+    currentMap: state.currentMap,
+    playerX: state.playerX,
+    playerY: state.playerY,
+    hudMap: document.querySelector('.hud-map')?.textContent ?? '',
+    savedMap: save.currentMap,
+    savedVisited: save.visitedMaps,
+    track: audio.getDebugState().track,
+    modalOpen: Boolean(document.querySelector('.comic-modal'))
+  };
+});
+if (
+  visitedTownTravel.currentMap !== 'viridian' ||
+  visitedTownTravel.playerX !== 13 ||
+  visitedTownTravel.playerY !== 10 ||
+  !visitedTownTravel.hudMap.includes('常磐市') ||
+  visitedTownTravel.savedMap !== 'viridian' ||
+  !visitedTownTravel.savedVisited?.includes('viridian') ||
+  !visitedTownTravel.savedVisited?.includes('centerViridian') ||
+  visitedTownTravel.track !== 'town' ||
+  visitedTownTravel.modalOpen
+) {
+  throw new Error(`Travel to a visited town did not persist with town music: ${JSON.stringify(visitedTownTravel)}`);
+}
+await mapTravelPage.locator('[data-menu="map"]').click();
+await mapTravelPage.waitForSelector('[data-travel-map="centerViridian"]', { timeout: 4000 });
+await mapTravelPage.locator('[data-travel-map="centerViridian"]').click();
+await mapTravelPage.waitForFunction(
+  () => {
+    const state = window.__wordPokemon?.state;
+    const hud = document.querySelector('.hud-map')?.textContent ?? '';
+    return state?.currentMap === 'centerViridian' &&
+      window.__wordPokemon.game.scene.isActive('WorldScene') &&
+      hud.includes('常磐宝可梦中心');
+  },
+  null,
+  { timeout: 7000 }
+);
+const visitedCenterTravel = await mapTravelPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { state, audio } = window.__wordPokemon;
+  return {
+    currentMap: state.currentMap,
+    playerX: state.playerX,
+    playerY: state.playerY,
+    lastCenterMap: state.lastCenter?.map,
+    savedMap: save.currentMap,
+    savedVisited: save.visitedMaps,
+    savedLastCenterMap: save.lastCenter?.map,
+    track: audio.getDebugState().track,
+    modalOpen: Boolean(document.querySelector('.comic-modal'))
+  };
+});
+if (
+  visitedCenterTravel.currentMap !== 'centerViridian' ||
+  visitedCenterTravel.playerX !== 13 ||
+  visitedCenterTravel.playerY !== 13 ||
+  visitedCenterTravel.lastCenterMap !== 'centerViridian' ||
+  visitedCenterTravel.savedMap !== 'centerViridian' ||
+  visitedCenterTravel.savedLastCenterMap !== 'centerViridian' ||
+  !visitedCenterTravel.savedVisited?.includes('centerViridian') ||
+  !visitedCenterTravel.savedVisited?.includes('viridian') ||
+  visitedCenterTravel.track !== 'indoor' ||
+  visitedCenterTravel.modalOpen
+) {
+  throw new Error(`Travel to a visited Pokemon Center did not persist with indoor music: ${JSON.stringify(visitedCenterTravel)}`);
+}
+await mapTravelContext.close();
+
+const worldTravelContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await worldTravelContext.addInitScript((save) => {
+  if (sessionStorage.getItem('__smoke_seeded')) return;
+  localStorage.clear();
+  localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
+  sessionStorage.setItem('__smoke_seeded', '1');
+}, {
+  version: 3,
+  started: true,
+  playerName: '星界测试',
+  playerCharacter: 'red',
+  starterId: 'bulbasaur',
+  currentMap: 'pallet',
+  visitedMaps: ['pallet'],
+  playerX: 15,
+  playerY: 12,
+  facing: 'right',
+  party: [{
+    uid: 'world-starter',
+    speciesId: 'bulbasaur',
+    level: 8,
+    hp: 30,
+    maxHp: 30,
+    moves: [],
+    xp: 0,
+    xpToNext: 30
+  }],
+  pc: [],
+  inventory: { pokeballs: 3, potions: 2 },
+  coins: 200,
+  badges: [],
+  seenSpecies: ['bulbasaur'],
+  caughtSpecies: ['bulbasaur'],
+  wordProgress: {},
+  flags: { hasStarter: true },
+  settings: { reducedEffects: true },
+  totalSteps: 0,
+  trailProgress: 0,
+  lastCenter: { map: 'centerPallet', x: 13, y: 13 },
+  activeBattle: null,
+  pendingToast: null,
+  savedAt: 1
+});
+const worldTravelPage = await worldTravelContext.newPage();
+worldTravelPage.on('pageerror', (error) => errors.push(`world travel pageerror: ${error.message}`));
+await worldTravelPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await worldTravelPage.waitForSelector('#title-continue', { timeout: 12000 });
+await worldTravelPage.click('#title-continue');
+await worldTravelPage.waitForFunction(
+  () => window.__wordPokemon?.game.scene.isActive('WorldScene') && Boolean(document.querySelector('[data-menu="map"]')),
+  null,
+  { timeout: 7000 }
+);
+await worldTravelPage.locator('[data-menu="map"]').click();
+await worldTravelPage.waitForSelector('.world-travel-card', { timeout: 4000 });
+const lockedWorldUi = await worldTravelPage.evaluate(() => {
+  const cards = [...document.querySelectorAll('.world-travel-card')];
+  return {
+    worldCardCount: cards.length,
+    quickCardCount: document.querySelectorAll('.map-travel-card').length,
+    lockedCardCount: cards.filter((card) => card.classList.contains('locked')).length,
+    disabledButtons: cards.filter((card) => card.querySelector('[data-world-travel]')?.disabled).length,
+    plannedCopy: cards
+      .filter((card) => card.classList.contains('planned'))
+      .every((card) => (card.textContent ?? '').includes('入口可探索，完整主线剧情待制作')),
+    note: document.querySelector('.world-travel-note')?.textContent ?? ''
+  };
+});
+if (
+  lockedWorldUi.worldCardCount !== 8 ||
+  lockedWorldUi.quickCardCount !== 6 ||
+  lockedWorldUi.lockedCardCount !== 8 ||
+  lockedWorldUi.disabledButtons !== 8 ||
+  !lockedWorldUi.plannedCopy ||
+  !lockedWorldUi.note.includes('世界传送尚未解锁')
+) {
+  throw new Error(`World teleport cards must be locked before activation: ${JSON.stringify(lockedWorldUi)}`);
+}
+await worldTravelPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  window.__worldTravelBefore = {
+    savedFlags: JSON.stringify(save.flags ?? {})
+  };
+  window.__wordPokemon.game.scene.getScene('WorldScene').travelToWorld('world-cerulean');
+});
+await worldTravelPage.waitForTimeout(350);
+const lockedWorldAttempt = await worldTravelPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { state } = window.__wordPokemon;
+  return {
+    before: window.__worldTravelBefore,
+    currentMap: state.currentMap,
+    visitedMaps: [...state.visitedMaps],
+    unlocked: Boolean(state.flags.worldTeleportUnlocked),
+    savedMap: save.currentMap,
+    savedVisited: save.visitedMaps,
+    savedFlags: JSON.stringify(save.flags ?? {}),
+    modalOpen: Boolean(document.querySelector('.comic-modal'))
+  };
+});
+if (
+  lockedWorldAttempt.currentMap !== 'pallet' ||
+  lockedWorldAttempt.visitedMaps.includes('world-cerulean') ||
+  lockedWorldAttempt.unlocked ||
+  lockedWorldAttempt.savedMap !== 'pallet' ||
+  lockedWorldAttempt.savedVisited.includes('world-cerulean') ||
+  lockedWorldAttempt.savedFlags !== lockedWorldAttempt.before.savedFlags ||
+  !lockedWorldAttempt.modalOpen
+) {
+  throw new Error(`Locked world teleport must not change state or save: ${JSON.stringify(lockedWorldAttempt)}`);
+}
+await worldTravelPage.locator('.modal-close').click();
+await worldTravelPage.waitForFunction(() => !document.querySelector('.comic-modal'), null, { timeout: 3000 });
+await worldTravelPage.locator('#interact-button').click();
+await worldTravelPage.waitForFunction(
+  () => window.__wordPokemon?.state.flags.worldTeleportUnlocked === true,
+  null,
+  { timeout: 4000 }
+);
+const activatedWaygate = await worldTravelPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  return {
+    unlocked: window.__wordPokemon.state.flags.worldTeleportUnlocked === true,
+    savedUnlocked: save.flags?.worldTeleportUnlocked === true,
+    toast: document.querySelector('#toast-layer')?.textContent ?? ''
+  };
+});
+if (
+  !activatedWaygate.unlocked ||
+  !activatedWaygate.savedUnlocked ||
+  !activatedWaygate.toast.includes('星界装置已启动')
+) {
+  throw new Error(`Interacting with the waygate must unlock world teleport: ${JSON.stringify(activatedWaygate)}`);
+}
+await worldTravelPage.locator('[data-menu="map"]').click();
+await worldTravelPage.waitForSelector('[data-world-travel="world-cerulean"]', { timeout: 4000 });
+const unlockedWorldUi = await worldTravelPage.evaluate(() => {
+  const button = (id) => document.querySelector(`[data-world-travel="${id}"]`);
+  return {
+    worldCardCount: document.querySelectorAll('.world-travel-card').length,
+    quickCardCount: document.querySelectorAll('.map-travel-card').length,
+    lockedCardCount: document.querySelectorAll('.world-travel-card.locked').length,
+    pewterDisabled: button('world-pewter')?.disabled ?? null,
+    ceruleanDisabled: button('world-cerulean')?.disabled ?? null,
+    plannedCopy: [...document.querySelectorAll('.world-travel-card.planned')]
+      .every((card) => (card.textContent ?? '').includes('入口可探索，完整主线剧情待制作')),
+    note: document.querySelector('.world-travel-note')?.textContent ?? ''
+  };
+});
+if (
+  unlockedWorldUi.worldCardCount !== 8 ||
+  unlockedWorldUi.quickCardCount !== 6 ||
+  unlockedWorldUi.lockedCardCount !== 0 ||
+  unlockedWorldUi.pewterDisabled !== true ||
+  unlockedWorldUi.ceruleanDisabled !== false ||
+  !unlockedWorldUi.plannedCopy ||
+  !unlockedWorldUi.note.includes('星界装置已启动')
+) {
+  throw new Error(`Unlocked world teleport cards are not gated correctly: ${JSON.stringify(unlockedWorldUi)}`);
+}
+await worldTravelPage.locator('[data-world-travel="world-cerulean"]').click();
+await worldTravelPage.waitForFunction(
+  () => {
+    const state = window.__wordPokemon?.state;
+    const hud = document.querySelector('.hud-map')?.textContent ?? '';
+    return state?.currentMap === 'world-cerulean' &&
+      window.__wordPokemon.game.scene.isActive('WorldScene') &&
+      hud.includes('华蓝世界入口');
+  },
+  null,
+  { timeout: 7000 }
+);
+const worldTravel = await worldTravelPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const saveRaw = localStorage.getItem(SAVE_KEY) ?? '';
+  const save = JSON.parse(saveRaw || '{}');
+  const { state, audio } = window.__wordPokemon;
+  return {
+    saveRaw,
+    currentMap: state.currentMap,
+    playerX: state.playerX,
+    playerY: state.playerY,
+    hudMap: document.querySelector('.hud-map')?.textContent ?? '',
+    visitedMaps: [...state.visitedMaps],
+    track: audio.getDebugState().track,
+    modalOpen: Boolean(document.querySelector('.comic-modal')),
+    savedMap: save.currentMap,
+    savedVisited: save.visitedMaps,
+    savedUnlocked: save.flags?.worldTeleportUnlocked === true
+  };
+});
+const worldTravelState = { ...worldTravel };
+delete worldTravelState.saveRaw;
+if (
+  worldTravelState.currentMap !== 'world-cerulean' ||
+  worldTravelState.playerX !== 13 ||
+  worldTravelState.playerY !== 12 ||
+  !worldTravelState.hudMap.includes('华蓝世界入口') ||
+  !worldTravelState.visitedMaps.includes('world-cerulean') ||
+  worldTravelState.track !== 'route' ||
+  worldTravelState.modalOpen ||
+  worldTravelState.savedMap !== 'world-cerulean' ||
+  !worldTravelState.savedVisited?.includes('world-cerulean') ||
+  !worldTravelState.savedUnlocked
+) {
+  throw new Error(`World teleport did not reach and persist the new world: ${JSON.stringify(worldTravelState)}`);
+}
+await worldTravelPage.reload({ waitUntil: 'domcontentloaded' });
+await worldTravelPage.waitForSelector('#title-continue', { timeout: 12000 });
+await worldTravelPage.click('#title-continue');
+await worldTravelPage.waitForFunction(
+  () => window.__wordPokemon?.game.scene.isActive('WorldScene') && Boolean(document.querySelector('.hud-map')),
+  null,
+  { timeout: 7000 }
+);
+const reloadedWorld = await worldTravelPage.evaluate(() => {
+  const { state, audio } = window.__wordPokemon;
+  return {
+    currentMap: state.currentMap,
+    unlocked: state.flags.worldTeleportUnlocked === true,
+    hudMap: document.querySelector('.hud-map')?.textContent ?? '',
+    track: audio.getDebugState().track
+  };
+});
+if (
+  reloadedWorld.currentMap !== 'world-cerulean' ||
+  !reloadedWorld.unlocked ||
+  !reloadedWorld.hudMap.includes('华蓝世界入口') ||
+  reloadedWorld.track !== 'route'
+) {
+  throw new Error(`Saved world teleport unlock and current world must survive reload: ${JSON.stringify(reloadedWorld)}`);
+}
+await worldTravelContext.close();
+
+const openCenterTraining = async (targetPage) => {
+  await targetPage.locator('#interact-button').click();
+  await targetPage.waitForSelector('.dialogue-box', { timeout: 5000 });
+  for (let step = 0; step < 16; step += 1) {
+    if (await targetPage.locator('[data-training-panel]').count()) return;
+    if (await targetPage.locator('.dialogue-next').count()) {
+      await targetPage.locator('.dialogue-next').click();
+    }
+    await targetPage.waitForTimeout(160);
+  }
+  await targetPage.waitForSelector('[data-training-panel]', { timeout: 5000 });
+};
+
+const centerTrainingSave = {
+  version: 3,
+  started: true,
+  playerName: '特训测试',
+  playerCharacter: 'red',
+  starterId: 'bulbasaur',
+  currentMap: 'centerViridian',
+  visitedMaps: ['pallet', 'viridian', 'centerViridian'],
+  playerX: 13,
+  playerY: 5,
+  facing: 'up',
+  party: [
+    { uid: 'training-bulbasaur', speciesId: 'bulbasaur', level: 1, xp: 0, moves: [] },
+    { uid: 'training-charmander', speciesId: 'charmander', level: 1, xp: 5, moves: [] },
+    { uid: 'training-squirtle', speciesId: 'squirtle', level: 1, xp: 0, moves: [] },
+    { uid: 'training-pikachu', speciesId: 'pikachu', level: 1, xp: 0, moves: [] },
+    { uid: 'training-rattata', speciesId: 'rattata', level: 1, xp: 0, moves: [] }
+  ],
+  pc: [],
+  inventory: { pokeballs: 8, potions: 3 },
+  coins: 200,
+  badges: [],
+  seenSpecies: ['bulbasaur', 'charmander', 'squirtle', 'pikachu', 'rattata'],
+  caughtSpecies: ['bulbasaur', 'charmander', 'squirtle', 'pikachu', 'rattata'],
+  wordProgress: {},
+  flags: { hasStarter: true },
+  settings: { reducedEffects: true },
+  totalSteps: 0,
+  trailProgress: 0,
+  lastCenter: { map: 'centerViridian', x: 13, y: 13 },
+  activeBattle: null,
+  pendingToast: null,
+  savedAt: 1
+};
+const centerTrainingContext = await browser.newContext({
+  viewport: { width: 1280, height: 720 },
+  storageState: {
+    cookies: [],
+    origins: [{
+      origin: new URL(BASE_URL).origin,
+      localStorage: [{ name: 'word-pokemon-save-v1', value: JSON.stringify(centerTrainingSave) }]
+    }]
+  }
+});
+const centerTrainingPage = await centerTrainingContext.newPage();
+centerTrainingPage.on('pageerror', (error) => errors.push(`center training pageerror: ${error.message}`));
+await centerTrainingPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await centerTrainingPage.waitForSelector('#title-continue', { timeout: 6000 });
+await centerTrainingPage.click('#title-continue');
+await centerTrainingPage.waitForFunction(
+  () => window.__wordPokemon?.game.scene.isActive('WorldScene') &&
+    document.querySelector('#interact-button')?.dataset.mode === 'talk',
+  null,
+  { timeout: 9000 }
+);
+await openCenterTraining(centerTrainingPage);
+
+const initialTrainingUi = await centerTrainingPage.evaluate(() => {
+  const cards = [...document.querySelectorAll('[data-training-pokemon]')].map((card) => {
+    const button = card.querySelector('[data-training-upgrade]');
+    return {
+      index: Number(card.getAttribute('data-training-pokemon')),
+      name: card.querySelector('[data-training-name]')?.textContent?.trim() ?? '',
+      level: Number(card.getAttribute('data-level')),
+      xp: Number(card.getAttribute('data-xp')),
+      xpToNext: Number(card.getAttribute('data-xp-to-next')),
+      hp: Number(card.getAttribute('data-hp')),
+      maxHp: Number(card.getAttribute('data-max-hp')),
+      cost: Number(card.getAttribute('data-cost')),
+      levelText: card.querySelector('[data-training-level]')?.textContent?.trim() ?? '',
+      hpText: card.querySelector('[data-training-hp]')?.textContent?.trim() ?? '',
+      xpText: card.querySelector('[data-training-xp]')?.textContent?.trim() ?? '',
+      xpNeededText: card.querySelector('[data-training-xp-needed]')?.textContent?.trim() ?? '',
+      costText: card.querySelector('[data-training-cost]')?.textContent?.trim() ?? '',
+      statusText: card.querySelector('[data-training-status]')?.textContent?.trim() ?? '',
+      buttonText: button?.textContent?.trim() ?? '',
+      buttonDisabled: Boolean(button?.disabled),
+      buttonAria: button?.getAttribute('aria-label') ?? '',
+      cardAria: card.getAttribute('aria-label') ?? ''
+    };
+  });
+  return {
+    cardCount: cards.length,
+    cards,
+    conversion: document.querySelector('[data-training-conversion]')?.textContent?.trim() ?? '',
+    coins: Number(document.querySelector('[data-training-coins]')?.textContent),
+    healButtonText: document.querySelector('#heal-confirm')?.textContent?.trim() ?? ''
+  };
+});
+const expectedTrainingNames = ['妙蛙种子', '小火龙', '杰尼龟', '皮卡丘', '小拉达'];
+if (
+  initialTrainingUi.cardCount !== 5 ||
+  !initialTrainingUi.conversion.includes('1 金币 = 2 经验') ||
+  initialTrainingUi.coins !== 200 ||
+  !initialTrainingUi.healButtonText.includes('治疗')
+) {
+  throw new Error(`Pokemon Center training UI did not open with all required controls: ${JSON.stringify(initialTrainingUi)}`);
+}
+for (const [index, card] of initialTrainingUi.cards.entries()) {
+  const expectedXp = index === 1 ? 5 : 0;
+  const expectedCurve = Math.max(40, Math.round(28 + card.level * 14));
+  const expectedCost = Math.ceil((expectedCurve - expectedXp) / 2);
+  const expectedMissingXp = expectedCurve - expectedXp;
+  if (
+    card.index !== index ||
+    card.name !== expectedTrainingNames[index] ||
+    card.level !== 1 ||
+    card.xp !== expectedXp ||
+    card.xpToNext !== expectedCurve ||
+    card.xpToNext !== 42 ||
+    card.cost !== expectedCost ||
+    card.costText !== `${expectedCost} 金币` ||
+    card.levelText !== 'Lv.1' ||
+    !card.hpText.startsWith('HP ') ||
+    card.xpText !== `EXP ${expectedXp}/42` ||
+    !card.xpNeededText.includes(`${expectedMissingXp} 经验`) ||
+    !card.statusText.includes('可升级至 Lv.2') ||
+    card.buttonDisabled ||
+    !card.buttonAria.includes(`${expectedCost} 金币`) ||
+    !card.cardAria.includes('Lv.1')
+  ) {
+    throw new Error(`Party member ${index} has incorrect training details: ${JSON.stringify(card)}`);
+  }
+}
+if (
+  initialTrainingUi.cards[0].cost !== 21 ||
+  initialTrainingUi.cards[1].cost !== 19
+) {
+  throw new Error(`Training costs must use the XP curve and 1 coin = 2 XP conversion: ${JSON.stringify(initialTrainingUi.cards)}`);
+}
+
+const initialTrainingCard = initialTrainingUi.cards[0];
+await centerTrainingPage.locator('[data-training-upgrade="0"]').click();
+await centerTrainingPage.waitForFunction(
+  () => {
+    const card = document.querySelector('[data-training-pokemon="0"]');
+    return window.__wordPokemon?.state.coins === 179 &&
+      card?.getAttribute('data-level') === '2' &&
+      card?.getAttribute('data-xp') === '0' &&
+      card?.getAttribute('data-xp-to-next') === '56';
+  },
+  null,
+  { timeout: 5000 }
+);
+const upgradedTraining = await centerTrainingPage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { state, audio } = window.__wordPokemon;
+  const card = document.querySelector('[data-training-pokemon="0"]');
+  const button = card?.querySelector('[data-training-upgrade]');
+  return {
+    statePokemon: state.party[0],
+    savedVersion: saved.version,
+    savedCoins: saved.coins,
+    savedPokemon: saved.party?.[0],
+    otherStateLevels: state.party.slice(1).map((pokemon) => pokemon.level),
+    otherCardLevels: [...document.querySelectorAll('[data-training-pokemon]')]
+      .slice(1)
+      .map((node) => Number(node.getAttribute('data-level'))),
+    hudCoins: Number(document.querySelector('[data-hud-stat="coins"]')?.textContent),
+    trainingCoins: Number(document.querySelector('[data-training-coins]')?.textContent),
+    resultText: document.querySelector('[data-training-result]')?.textContent?.trim() ?? '',
+    resultHidden: document.querySelector('[data-training-result]')?.hasAttribute('hidden'),
+    level: Number(card?.getAttribute('data-level')),
+    xp: Number(card?.getAttribute('data-xp')),
+    xpToNext: Number(card?.getAttribute('data-xp-to-next')),
+    hp: Number(card?.getAttribute('data-hp')),
+    maxHp: Number(card?.getAttribute('data-max-hp')),
+    cost: Number(card?.getAttribute('data-cost')),
+    levelText: card?.querySelector('[data-training-level]')?.textContent?.trim() ?? '',
+    hpText: card?.querySelector('[data-training-hp]')?.textContent?.trim() ?? '',
+    xpText: card?.querySelector('[data-training-xp]')?.textContent?.trim() ?? '',
+    xpNeededText: card?.querySelector('[data-training-xp-needed]')?.textContent?.trim() ?? '',
+    costText: card?.querySelector('[data-training-cost]')?.textContent?.trim() ?? '',
+    statusText: card?.querySelector('[data-training-status]')?.textContent?.trim() ?? '',
+    buttonText: button?.textContent?.trim() ?? '',
+    buttonDisabled: Boolean(button?.disabled),
+    recentSfx: audio.getDebugState().recentSfx
+  };
+});
+if (
+  upgradedTraining.statePokemon.level !== 2 ||
+  upgradedTraining.statePokemon.xp !== 0 ||
+  upgradedTraining.statePokemon.xpToNext !== 56 ||
+  upgradedTraining.statePokemon.maxHp !== initialTrainingCard.maxHp + 3 ||
+  upgradedTraining.level !== 2 ||
+  upgradedTraining.xp !== 0 ||
+  upgradedTraining.xpToNext !== 56 ||
+  upgradedTraining.hp !== initialTrainingCard.hp + 3 ||
+  upgradedTraining.maxHp !== initialTrainingCard.maxHp + 3 ||
+  upgradedTraining.cost !== 28 ||
+  upgradedTraining.levelText !== 'Lv.2' ||
+  upgradedTraining.hpText !== `HP ${initialTrainingCard.hp + 3}/${initialTrainingCard.maxHp + 3}` ||
+  upgradedTraining.xpText !== 'EXP 0/56' ||
+  !upgradedTraining.xpNeededText.includes('56 经验') ||
+  upgradedTraining.costText !== '28 金币' ||
+  !upgradedTraining.statusText.includes('可升级至 Lv.3') ||
+  upgradedTraining.buttonText !== '升级到 Lv.3（28 金币）' ||
+  upgradedTraining.buttonDisabled ||
+  upgradedTraining.resultHidden ||
+  !upgradedTraining.resultText.includes('Lv.2') ||
+  !upgradedTraining.resultText.includes('21 金币') ||
+  upgradedTraining.hudCoins !== 179 ||
+  upgradedTraining.trainingCoins !== 179 ||
+  upgradedTraining.savedVersion !== 3 ||
+  upgradedTraining.savedCoins !== 179 ||
+  upgradedTraining.savedPokemon?.level !== 2 ||
+  upgradedTraining.savedPokemon?.xp !== 0 ||
+  upgradedTraining.savedPokemon?.xpToNext !== 56 ||
+  upgradedTraining.savedPokemon?.maxHp !== initialTrainingCard.maxHp + 3 ||
+  upgradedTraining.otherStateLevels.some((level) => level !== 1) ||
+  upgradedTraining.otherCardLevels.some((level) => level !== 1) ||
+  !upgradedTraining.recentSfx.includes('purchase') ||
+  !upgradedTraining.recentSfx.includes('levelUp')
+) {
+  throw new Error(`Center training upgrade did not update UI, HUD, state, save, and SFX correctly: ${JSON.stringify(upgradedTraining)}`);
+}
+
+await centerTrainingPage.reload({ waitUntil: 'domcontentloaded' });
+await centerTrainingPage.waitForSelector('#title-continue', { timeout: 6000 });
+await centerTrainingPage.click('#title-continue');
+await centerTrainingPage.waitForFunction(
+  () => window.__wordPokemon?.game.scene.isActive('WorldScene') &&
+    document.querySelector('#interact-button')?.dataset.mode === 'talk',
+  null,
+  { timeout: 9000 }
+);
+await openCenterTraining(centerTrainingPage);
+const persistedTraining = await centerTrainingPage.evaluate(() => {
+  const card = document.querySelector('[data-training-pokemon="0"]');
+  return {
+    coins: window.__wordPokemon.state.coins,
+    level: Number(card?.getAttribute('data-level')),
+    xp: Number(card?.getAttribute('data-xp')),
+    xpToNext: Number(card?.getAttribute('data-xp-to-next')),
+    hp: Number(card?.getAttribute('data-hp')),
+    maxHp: Number(card?.getAttribute('data-max-hp')),
+    cost: Number(card?.getAttribute('data-cost'))
+  };
+});
+if (
+  persistedTraining.coins !== 179 ||
+  persistedTraining.level !== 2 ||
+  persistedTraining.xp !== 0 ||
+  persistedTraining.xpToNext !== 56 ||
+  persistedTraining.hp !== initialTrainingCard.hp + 3 ||
+  persistedTraining.maxHp !== initialTrainingCard.maxHp + 3 ||
+  persistedTraining.cost !== 28
+) {
+  throw new Error(`Center training upgrade did not persist after reload: ${JSON.stringify(persistedTraining)}`);
+}
+
+await centerTrainingPage.setViewportSize({ width: 390, height: 844 });
+await centerTrainingPage.waitForTimeout(180);
+const narrowTraining = await centerTrainingPage.evaluate(() => {
+  const modal = document.querySelector('.comic-modal');
+  const content = document.querySelector('.modal-content');
+  const cards = [...document.querySelectorAll('[data-training-pokemon]')];
+  const modalRect = modal?.getBoundingClientRect();
+  return {
+    viewportWidth: window.innerWidth,
+    documentScrollWidth: document.documentElement.scrollWidth,
+    modalLeft: Math.round(modalRect?.left ?? -1),
+    modalRight: Math.round(modalRect?.right ?? -1),
+    contentOverflow: content ? content.scrollWidth - content.clientWidth : 999,
+    cardRects: cards.map((card) => {
+      const rect = card.getBoundingClientRect();
+      return { left: Math.round(rect.left), right: Math.round(rect.right) };
+    }),
+    firstButtonVisible: (cards[0]?.querySelector('[data-training-upgrade]')?.getBoundingClientRect().height ?? 0) > 0
+  };
+});
+if (
+  narrowTraining.documentScrollWidth > narrowTraining.viewportWidth ||
+  narrowTraining.modalLeft < 0 ||
+  narrowTraining.modalRight > narrowTraining.viewportWidth ||
+  narrowTraining.contentOverflow > 1 ||
+  narrowTraining.cardRects.some((rect) => rect.left < 0 || rect.right > narrowTraining.viewportWidth) ||
+  !narrowTraining.firstButtonVisible
+) {
+  throw new Error(`Center training UI overflows a narrow screen: ${JSON.stringify(narrowTraining)}`);
+}
+await centerTrainingContext.close();
+
+const centerEdgeContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await centerEdgeContext.addInitScript((save) => {
+  localStorage.clear();
+  localStorage.setItem('word-pokemon-save-v1', JSON.stringify(save));
+}, {
+  version: 3,
+  started: true,
+  playerName: '特训限制测试',
+  playerCharacter: 'misty',
+  starterId: 'squirtle',
+  currentMap: 'centerViridian',
+  visitedMaps: ['pallet', 'viridian', 'centerViridian'],
+  playerX: 13,
+  playerY: 5,
+  facing: 'up',
+  party: [
+    { uid: 'edge-max-level', speciesId: 'rattata', level: 100, xp: 0, hp: 12, maxHp: 338, moves: [] },
+    { uid: 'edge-low-coins', speciesId: 'squirtle', level: 1, xp: 0, hp: 20, maxHp: 69, moves: [] }
+  ],
+  pc: [],
+  inventory: { pokeballs: 4, potions: 1 },
+  coins: 10,
+  badges: [],
+  seenSpecies: ['rattata', 'squirtle'],
+  caughtSpecies: ['rattata', 'squirtle'],
+  wordProgress: {},
+  flags: { hasStarter: true },
+  settings: { reducedEffects: true },
+  totalSteps: 0,
+  trailProgress: 0,
+  lastCenter: { map: 'centerViridian', x: 13, y: 13 },
+  activeBattle: null,
+  pendingToast: null,
+  savedAt: 1
+});
+const centerEdgePage = await centerEdgeContext.newPage();
+centerEdgePage.on('pageerror', (error) => errors.push(`center edge pageerror: ${error.message}`));
+await centerEdgePage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await centerEdgePage.waitForSelector('#title-continue', { timeout: 6000 });
+await centerEdgePage.click('#title-continue');
+await centerEdgePage.waitForFunction(
+  () => window.__wordPokemon?.game.scene.isActive('WorldScene') &&
+    document.querySelector('#interact-button')?.dataset.mode === 'talk',
+  null,
+  { timeout: 9000 }
+);
+await openCenterTraining(centerEdgePage);
+const centerGating = await centerEdgePage.evaluate(() => ({
+  coins: Number(document.querySelector('[data-training-coins]')?.textContent),
+  cards: [...document.querySelectorAll('[data-training-pokemon]')].map((card) => {
+    const button = card.querySelector('[data-training-upgrade]');
+    return {
+      level: Number(card.getAttribute('data-level')),
+      cost: Number(card.getAttribute('data-cost')),
+      xpText: card.querySelector('[data-training-xp]')?.textContent?.trim() ?? '',
+      xpNeededText: card.querySelector('[data-training-xp-needed]')?.textContent?.trim() ?? '',
+      statusText: card.querySelector('[data-training-status]')?.textContent?.trim() ?? '',
+      buttonText: button?.textContent?.trim() ?? '',
+      buttonAria: button?.getAttribute('aria-label') ?? '',
+      buttonDisabled: Boolean(button?.disabled)
+    };
+  })
+}));
+if (
+  centerGating.coins !== 10 ||
+  centerGating.cards.length !== 2 ||
+  centerGating.cards[0].level !== 100 ||
+  centerGating.cards[0].cost !== 0 ||
+  !centerGating.cards[0].buttonDisabled ||
+  !centerGating.cards[0].statusText.includes('已达最高等级 Lv.100') ||
+  centerGating.cards[0].buttonText !== '已满级' ||
+  centerGating.cards[0].xpText !== 'EXP 0/MAX' ||
+  !centerGating.cards[0].xpNeededText.includes('0 经验') ||
+  centerGating.cards[1].level !== 1 ||
+  centerGating.cards[1].cost !== 21 ||
+  !centerGating.cards[1].buttonDisabled ||
+  !centerGating.cards[1].statusText.includes('还差 11 金币') ||
+  !centerGating.cards[1].buttonText.includes('还差 11 金币') ||
+  !centerGating.cards[1].buttonAria.includes('还需要 11 金币') ||
+  centerGating.cards[1].xpText !== 'EXP 0/42'
+) {
+  throw new Error(`Lv.100 and insufficient-coin training states are incorrect: ${JSON.stringify(centerGating)}`);
+}
+
+await centerEdgePage.locator('#heal-confirm').click();
+await centerEdgePage.waitForFunction(
+  () => !document.querySelector('.comic-modal') &&
+    window.__wordPokemon.state.party[0].hp === 338 &&
+    window.__wordPokemon.state.party[1].hp === 69,
+  null,
+  { timeout: 4000 }
+);
+const freeHealing = await centerEdgePage.evaluate(async () => {
+  const { SAVE_KEY } = await import('/src/game/core/save-system.ts');
+  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
+  const { state } = window.__wordPokemon;
+  return {
+    coins: state.coins,
+    levels: state.party.map((pokemon) => pokemon.level),
+    hp: state.party.map((pokemon) => pokemon.hp),
+    savedCoins: saved.coins,
+    savedHp: saved.party?.map((pokemon) => pokemon.hp),
+    modalOpen: Boolean(document.querySelector('.comic-modal')),
+    toastText: document.querySelector('#toast-layer')?.textContent ?? ''
+  };
+});
+if (
+  freeHealing.coins !== 10 ||
+  freeHealing.levels[0] !== 100 ||
+  freeHealing.levels[1] !== 1 ||
+  freeHealing.hp[0] !== 338 ||
+  freeHealing.hp[1] !== 69 ||
+  freeHealing.savedCoins !== 10 ||
+  freeHealing.savedHp?.[0] !== 338 ||
+  freeHealing.savedHp?.[1] !== 69 ||
+  freeHealing.modalOpen ||
+  !freeHealing.toastText.includes('恢复满 HP')
+) {
+  throw new Error(`Free Pokemon Center healing regressed: ${JSON.stringify(freeHealing)}`);
+}
+await centerEdgeContext.close();
+
 if (errors.length > 0) throw new Error(errors.join('\n'));
-console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery');
+console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, save migration/backup recovery');
 await browser.close();

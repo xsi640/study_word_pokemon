@@ -1,4 +1,4 @@
-import type { CurriculumModule, CurriculumStage, Grade, MapId, ModuleNumber, Term } from '../types';
+import type { CurriculumModule, CurriculumStage, Grade, MapId, ModuleNumber, Term, WorldDefinition } from '../types';
 import { CURRICULUM_STAGES, idsForModules, modulesForBook } from './vocabulary';
 
 export const CHAPTER_ONE_ID = 'chapter-1-pewter';
@@ -23,6 +23,140 @@ export const CHAPTER_ONE_MAP_MODULES: Partial<Record<MapId, ModuleNumber[]>> = {
   gym: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 };
 
+const WORLD_ENTRY_MAP_MODULES: Record<string, Partial<Record<MapId, ModuleNumber[]>>> = {
+  'chapter-2-cerulean': { 'world-cerulean': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  'chapter-3-vermilion': { 'world-vermilion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  'chapter-4-celadon': { 'world-celadon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  'chapter-5-fuchsia': { 'world-fuchsia': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  'chapter-6-cinnabar': { 'world-cinnabar': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  'chapter-7-indigo': { 'world-indigo': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  'chapter-8-champion': { 'world-champion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }
+};
+
+export const CHAPTER_ONE_MAP_IDS: MapId[] = [
+  'pallet',
+  'centerPallet',
+  'martPallet',
+  'lab',
+  'route1',
+  'route1-meadow',
+  'route1-grove',
+  'route1-hill',
+  'route1-north',
+  'viridian',
+  'centerViridian',
+  'martViridian',
+  'route2',
+  'route2-grove',
+  'forest',
+  'forest-deep',
+  'forest-north',
+  'cave',
+  'pewter',
+  'centerPewter',
+  'martPewter',
+  'gym'
+];
+
+export const WORLDS: WorldDefinition[] = [
+  {
+    id: 'world-pewter',
+    chapterId: 'chapter-1-pewter',
+    name: '尼比世界',
+    subtitle: '当前可玩 · 真新镇至尼比道馆',
+    bookLabel: '三年级上册',
+    entryMap: 'pallet',
+    entryX: 13,
+    entryY: 12,
+    mapIds: CHAPTER_ONE_MAP_IDS,
+    status: 'playable'
+  },
+  {
+    id: 'world-cerulean',
+    chapterId: 'chapter-2-cerulean',
+    name: '华蓝世界',
+    subtitle: '世界入口可探索，完整主线剧情待制作',
+    bookLabel: '三年级下册',
+    entryMap: 'world-cerulean',
+    entryX: 13,
+    entryY: 12,
+    mapIds: ['world-cerulean'],
+    status: 'planned'
+  },
+  {
+    id: 'world-vermilion',
+    chapterId: 'chapter-3-vermilion',
+    name: '枯叶世界',
+    subtitle: '世界入口可探索，完整主线剧情待制作',
+    bookLabel: '四年级上册',
+    entryMap: 'world-vermilion',
+    entryX: 13,
+    entryY: 12,
+    mapIds: ['world-vermilion'],
+    status: 'planned'
+  },
+  {
+    id: 'world-celadon',
+    chapterId: 'chapter-4-celadon',
+    name: '玉虹世界',
+    subtitle: '世界入口可探索，完整主线剧情待制作',
+    bookLabel: '四年级下册',
+    entryMap: 'world-celadon',
+    entryX: 13,
+    entryY: 12,
+    mapIds: ['world-celadon'],
+    status: 'planned'
+  },
+  {
+    id: 'world-fuchsia',
+    chapterId: 'chapter-5-fuchsia',
+    name: '浅红世界',
+    subtitle: '世界入口可探索，完整主线剧情待制作',
+    bookLabel: '五年级上册',
+    entryMap: 'world-fuchsia',
+    entryX: 13,
+    entryY: 12,
+    mapIds: ['world-fuchsia'],
+    status: 'planned'
+  },
+  {
+    id: 'world-cinnabar',
+    chapterId: 'chapter-6-cinnabar',
+    name: '红莲世界',
+    subtitle: '世界入口可探索，完整主线剧情待制作',
+    bookLabel: '五年级下册',
+    entryMap: 'world-cinnabar',
+    entryX: 13,
+    entryY: 12,
+    mapIds: ['world-cinnabar'],
+    status: 'planned'
+  },
+  {
+    id: 'world-indigo',
+    chapterId: 'chapter-7-indigo',
+    name: '石英世界',
+    subtitle: '世界入口可探索，完整主线剧情待制作',
+    bookLabel: '六年级上册',
+    entryMap: 'world-indigo',
+    entryX: 13,
+    entryY: 12,
+    mapIds: ['world-indigo'],
+    status: 'planned'
+  },
+  {
+    id: 'world-champion',
+    chapterId: 'chapter-8-champion',
+    name: '冠军世界',
+    subtitle: '世界入口可探索，完整主线剧情待制作',
+    bookLabel: '六年级下册',
+    entryMap: 'world-champion',
+    entryX: 13,
+    entryY: 12,
+    mapIds: ['world-champion'],
+    status: 'planned'
+  }
+];
+
 export interface ChapterDefinition extends CurriculumStage {
   modules: CurriculumModule[];
   mapModules: Partial<Record<MapId, ModuleNumber[]>>;
@@ -32,7 +166,9 @@ export const CHAPTERS: ChapterDefinition[] = CURRICULUM_STAGES
   .map((stage) => ({
     ...stage,
     modules: modulesForBook(stage.grade, stage.term),
-    mapModules: stage.id === CHAPTER_ONE_ID ? CHAPTER_ONE_MAP_MODULES : {}
+    mapModules: stage.id === CHAPTER_ONE_ID
+      ? CHAPTER_ONE_MAP_MODULES
+      : WORLD_ENTRY_MAP_MODULES[stage.id] ?? {}
   }))
   .sort((left, right) => left.order - right.order);
 
@@ -46,6 +182,9 @@ export const chapterForBook = (grade: number, term: string): ChapterDefinition |
 
 export const chapterForModule = (module: CurriculumModule): ChapterDefinition | undefined =>
   chapterById(module.chapterId);
+
+export const worldForMap = (mapId: MapId): WorldDefinition | undefined =>
+  WORLDS.find((world) => world.mapIds.includes(mapId));
 
 export const modulesForMap = (mapId: MapId): ModuleNumber[] => {
   const chapter = CHAPTERS.find((entry) => entry.mapModules[mapId]?.length);

@@ -2,6 +2,12 @@ import Phaser from 'phaser';
 import { state } from './game-state';
 
 export const effectsReduced = (): boolean => state.settings.reducedEffects === true;
+
+export const reducedMotion = (): boolean =>
+  effectsReduced() ||
+  (typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true);
+
 const cameraZoomTweens = new WeakMap<Phaser.Scene, Phaser.Tweens.Tween>();
 
 export function flashCamera(scene: Phaser.Scene, duration: number, red: number, green: number, blue: number): void {

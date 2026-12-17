@@ -7,6 +7,7 @@ export type InputAction =
   | 'move_right'
   | 'interact'
   | 'dex'
+  | 'pokedex'
   | 'party'
   | 'bag'
   | 'map'
@@ -28,6 +29,7 @@ const KEYBOARD_BINDINGS: KeyboardBinding[] = [
   { action: 'move_right', keys: ['RIGHT', 'D'] },
   { action: 'interact', keys: ['E', 'SPACE'], preventDefault: true },
   { action: 'dex', keys: ['TAB'], preventDefault: true },
+  { action: 'pokedex', keys: ['Q'] },
   { action: 'party', keys: ['P'] },
   { action: 'bag', keys: ['B'] },
   { action: 'map', keys: ['M'] },

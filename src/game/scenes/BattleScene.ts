@@ -216,6 +216,7 @@ export class BattleScene extends Phaser.Scene {
     }
     this.enemy = this.snapshot.enemyTeam[this.snapshot.enemyIndex];
     audio.syncFromSettings();
+    audio.setAmbience(null);
     audio.play('battle');
 
     this.drawArena();
@@ -830,7 +831,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private createAura(x: number, y: number, speciesId: string): Phaser.GameObjects.Ellipse {
-    const color = TYPE_COLORS[SPECIES[speciesId].type];
+    const color = TYPE_COLORS[SPECIES[speciesId].types[0]];
     return this.add.ellipse(x, y, 206, 64, color, 0.2).setStrokeStyle(4, color, 0.48).setDepth(5);
   }
 
@@ -882,8 +883,8 @@ export class BattleScene extends Phaser.Scene {
     const dust = THEME_DUST[theme];
     const enemyX = this.enemySprite.x;
     const playerX = this.playerSprite.x;
-    const enemyColor = TYPE_COLORS[SPECIES[this.enemy.speciesId].type];
-    const playerColor = TYPE_COLORS[SPECIES[this.player.speciesId].type];
+    const enemyColor = TYPE_COLORS[SPECIES[this.enemy.speciesId].types[0]];
+    const playerColor = TYPE_COLORS[SPECIES[this.player.speciesId].types[0]];
     this.enemySprite.setX(enemyX + 340).setAlpha(0);
     this.playerSprite.setX(playerX - 380).setAlpha(0);
     this.enemyShadow.setAlpha(0);
@@ -1016,6 +1017,13 @@ export class BattleScene extends Phaser.Scene {
     const impactX = this.enemySprite.x;
     const impactY = this.enemySprite.y;
     const outcome = resolvePlayerDamage(this.player, this.enemy, move, Math.random, PLAYER_DAMAGE_SCALE);
+    if (outcome.multiplier === 0) {
+      this.floatText(impactX + 40, impactY - 145, '没有效果', '#c9d6e2');
+      ui.updateBattleHP(this.player, this.enemy);
+      requestSave();
+      await delay(700);
+      return;
+    }
 
     audio.playSfx('hit');
     shakeCamera(this, outcome.crit ? 190 : 150, outcome.crit ? 0.012 : 0.008);
@@ -1051,11 +1059,11 @@ export class BattleScene extends Phaser.Scene {
     if (outcome.crit) {
       this.floatText(impactX + 44, impactY - 190, '会心一击!', '#ffd84a');
     }
-    if (outcome.multiplier > 1.2) {
+    if (outcome.multiplier > 1) {
       this.floatText(impactX + 40, impactY - 145, '效果拔群!', '#f4c84a');
       audio.playSfx('superEffective');
-    } else if (outcome.multiplier < 0.9) {
-      this.floatText(impactX + 40, impactY - 145, '效果一般…', '#c9d6e2');
+    } else if (outcome.multiplier < 1) {
+      this.floatText(impactX + 40, impactY - 145, '效果不佳…', '#c9d6e2');
     }
     ui.updateBattleHP(this.player, this.enemy);
     requestSave();
@@ -1081,6 +1089,13 @@ export class BattleScene extends Phaser.Scene {
     const impactX = this.playerSprite.x;
     const impactY = this.playerSprite.y;
     const outcome = resolveEnemyDamage(this.enemy, this.player, move, Math.random, ENEMY_DAMAGE_SCALE);
+    if (outcome.multiplier === 0) {
+      this.floatText(impactX + 20, impactY - 170, '没有效果', '#c9d6e2');
+      ui.updateBattleHP(this.player, this.enemy);
+      requestSave();
+      await delay(700);
+      return true;
+    }
 
     audio.playSfx('hit');
     shakeCamera(this, 140, 0.008);
@@ -1100,11 +1115,11 @@ export class BattleScene extends Phaser.Scene {
 
     this.player.hp = Math.max(0, this.player.hp - outcome.damage);
     this.floatText(impactX + 30, impactY - 120, `-${outcome.damage}`, '#ef4b4b');
-    if (outcome.multiplier > 1.2) {
+    if (outcome.multiplier > 1) {
       this.floatText(impactX + 20, impactY - 170, '效果拔群!', '#f4c84a');
       audio.playSfx('superEffective');
-    } else if (outcome.multiplier < 0.9) {
-      this.floatText(impactX + 20, impactY - 170, '效果一般…', '#c9d6e2');
+    } else if (outcome.multiplier < 1) {
+      this.floatText(impactX + 20, impactY - 170, '效果不佳…', '#c9d6e2');
     }
     ui.updateBattleHP(this.player, this.enemy);
     requestSave();
@@ -1140,7 +1155,7 @@ export class BattleScene extends Phaser.Scene {
       this.snapshot.enemyIndex += 1;
       this.enemy = this.snapshot.enemyTeam[this.snapshot.enemyIndex];
       const nextSpecies = SPECIES[this.enemy.speciesId];
-      const nextColor = TYPE_COLORS[nextSpecies.type];
+      const nextColor = TYPE_COLORS[nextSpecies.types[0]];
       this.enemySprite.destroy();
       this.enemyShadow.destroy();
       this.enemyAura.destroy();
@@ -1215,7 +1230,7 @@ export class BattleScene extends Phaser.Scene {
     this.snapshot.playerIndex = next;
     this.player = state.party[next];
     const nextSpecies = SPECIES[this.player.speciesId];
-    const nextColor = TYPE_COLORS[nextSpecies.type];
+    const nextColor = TYPE_COLORS[nextSpecies.types[0]];
     this.playerSprite.destroy();
     this.playerShadow.destroy();
     this.playerAura.destroy();
@@ -1370,7 +1385,7 @@ export class BattleScene extends Phaser.Scene {
       ease: 'Back.out',
       onComplete: () => {
         if (this.ended) return;
-        ring(this, 944, 340, TYPE_COLORS[SPECIES[this.enemy.speciesId].type], 34, 380, 2.4);
+        ring(this, 944, 340, TYPE_COLORS[SPECIES[this.enemy.speciesId].types[0]], 34, 380, 2.4);
         this.setIdlePaused(false);
       }
     });

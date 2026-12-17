@@ -1,5 +1,6 @@
 import type {
   BuildingDefinition,
+  EncounterTableEntry,
   MapId,
   NpcDefinition,
   PortalDefinition,
@@ -99,7 +100,9 @@ function palletTown(): WorldMapDefinition {
 
   const buildings = [
     building(terrain, 2, 2, 7, 4, '大木博士研究所', 'lab', 5, 5),
-    building(terrain, 18, 2, 6, 4, '主角的家', 'house', 20, 5)
+    building(terrain, 18, 2, 6, 4, '主角的家', 'house', 20, 5),
+    building(terrain, 2, 8, 5, 4, '宝可梦中心', 'center', 4, 11),
+    building(terrain, 19, 8, 5, 4, '友好商店', 'mart', 21, 11)
   ];
 
   return {
@@ -112,8 +115,9 @@ function palletTown(): WorldMapDefinition {
     buildings,
     props: [
       { x: 10, y: 12, kind: 'sign', text: '向北走，就是 1 号道路。' },
-      { x: 3, y: 10, kind: 'flower' },
-      { x: 22, y: 10, kind: 'flower' }
+      { x: 3, y: 13, kind: 'flower' },
+      { x: 22, y: 13, kind: 'flower' },
+      { x: 16, y: 12, kind: 'waygate' }
     ],
     npcs: [
       npc('mom', '妈妈', 'mom', 20, 7, [
@@ -129,7 +133,9 @@ function palletTown(): WorldMapDefinition {
     portals: [
       portal(12, 0, 'route1', 12, 14, 'hasStarter', '大木博士还在等你选伙伴呢。'),
       portal(13, 0, 'route1', 13, 14, 'hasStarter', '大木博士还在等你选伙伴呢。'),
-      portal(5, 5, 'lab', 13, 14)
+      portal(5, 5, 'lab', 13, 14),
+      portal(4, 11, 'centerPallet', 13, 14),
+      portal(21, 11, 'martPallet', 13, 14)
     ],
     encounters: [],
     wordPool: [],
@@ -218,8 +224,9 @@ function route1(): WorldMapDefinition {
       portal(13, 0, 'route1-meadow', 13, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！')
     ],
     encounters: [
-      { speciesId: 'rattata', minLevel: 3, maxLevel: 5, weight: 55 },
-      { speciesId: 'pidgey', minLevel: 3, maxLevel: 5, weight: 45 }
+      { speciesId: 'rattata', minLevel: 3, maxLevel: 5, weight: 40 },
+      { speciesId: 'pidgey', minLevel: 3, maxLevel: 5, weight: 40 },
+      { speciesId: 'oddish', minLevel: 3, maxLevel: 5, weight: 20 }
     ],
     wordPool: wordPoolForMap('route1'),
     encounterChance: 0.2
@@ -265,9 +272,9 @@ function route1Meadow(): WorldMapDefinition {
       portal(13, 0, 'route1-grove', 13, 14)
     ],
     encounters: [
-      { speciesId: 'rattata', minLevel: 4, maxLevel: 6, weight: 45 },
+      { speciesId: 'rattata', minLevel: 4, maxLevel: 6, weight: 35 },
       { speciesId: 'pidgey', minLevel: 4, maxLevel: 6, weight: 35 },
-      { speciesId: 'caterpie', minLevel: 4, maxLevel: 6, weight: 20 }
+      { speciesId: 'oddish', minLevel: 4, maxLevel: 6, weight: 30 }
     ],
     wordPool: wordPoolForMap('route1-meadow'),
     encounterChance: 0.2
@@ -312,9 +319,9 @@ function route1Grove(): WorldMapDefinition {
       portal(13, 0, 'route1-hill', 13, 14)
     ],
     encounters: [
-      { speciesId: 'pidgey', minLevel: 4, maxLevel: 7, weight: 40 },
+      { speciesId: 'pidgey', minLevel: 4, maxLevel: 7, weight: 35 },
       { speciesId: 'rattata', minLevel: 4, maxLevel: 7, weight: 35 },
-      { speciesId: 'caterpie', minLevel: 5, maxLevel: 7, weight: 25 }
+      { speciesId: 'oddish', minLevel: 4, maxLevel: 7, weight: 30 }
     ],
     wordPool: wordPoolForMap('route1-grove'),
     encounterChance: 0.2
@@ -362,7 +369,7 @@ function route1Hill(): WorldMapDefinition {
     encounters: [
       { speciesId: 'rattata', minLevel: 5, maxLevel: 8, weight: 35 },
       { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 35 },
-      { speciesId: 'pikachu', minLevel: 6, maxLevel: 8, weight: 30 }
+      { speciesId: 'oddish', minLevel: 5, maxLevel: 8, weight: 30 }
     ],
     wordPool: wordPoolForMap('route1-hill'),
     encounterChance: 0.2
@@ -408,9 +415,9 @@ function route1North(): WorldMapDefinition {
       portal(13, 0, 'viridian', 13, 14, 'rivalDefeated', '小茂还站在路中央，先和他完成单词对战！')
     ],
     encounters: [
-      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 45 },
-      { speciesId: 'rattata', minLevel: 5, maxLevel: 8, weight: 40 },
-      { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 15 }
+      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 40 },
+      { speciesId: 'rattata', minLevel: 5, maxLevel: 8, weight: 35 },
+      { speciesId: 'oddish', minLevel: 5, maxLevel: 8, weight: 25 }
     ],
     wordPool: wordPoolForMap('route1-north'),
     encounterChance: 0.2
@@ -452,10 +459,10 @@ function viridianCity(): WorldMapDefinition {
         '乔伊：欢迎来到宝可梦中心。',
         '乔伊：你的宝可梦看起来需要休息。'
       ], { action: 'nurse' }),
-      npc('viridian-shop', '店员', 'shopkeeper', 20, 7, [
-        '店员：欢迎光临友好商店！',
-        '店员：精灵球 100 金币，伤药 40 金币。'
-      ], { action: 'shop' }),
+      npc('viridian-mart-guide', '商店向导', 'shopkeeper', 22, 7, [
+        '商店向导：友好商店就在上面，推门进去就能购买精灵球和伤药。',
+        '商店向导：精灵球 100 金币，伤药 40 金币。'
+      ], { action: 'hint' }),
       npc('viridian-rocket', '火箭队小兵', 'rocket', 7, 10, [
         '火箭队小兵：嘿嘿，这张单词图鉴页归我们火箭队了！',
         '火箭队小兵：想拿回去？先赢过我的阿柏蛇！'
@@ -480,7 +487,8 @@ function viridianCity(): WorldMapDefinition {
       portal(13, 15, 'route1-north', 13, 1),
       portal(12, 0, 'route2', 12, 14, 'rocketViridianDefeated', '火箭队小兵堵住了北边的路！'),
       portal(13, 0, 'route2', 13, 14, 'rocketViridianDefeated', '火箭队小兵堵住了北边的路！'),
-      portal(4, 6, 'centerViridian', 13, 14)
+      portal(4, 6, 'centerViridian', 13, 14),
+      portal(20, 6, 'martViridian', 13, 14)
     ],
     encounters: [],
     wordPool: wordPoolForMap('viridian'),
@@ -541,9 +549,11 @@ function route2(): WorldMapDefinition {
       portal(21, 7, 'cave', 13, 14)
     ],
     encounters: [
-      { speciesId: 'rattata', minLevel: 4, maxLevel: 7, weight: 35 },
-      { speciesId: 'pidgey', minLevel: 4, maxLevel: 7, weight: 35 },
-      { speciesId: 'caterpie', minLevel: 4, maxLevel: 6, weight: 30 }
+      { speciesId: 'caterpie', minLevel: 3, maxLevel: 8, weight: 20 },
+      { speciesId: 'weedle', minLevel: 3, maxLevel: 8, weight: 20 },
+      { speciesId: 'pidgey', minLevel: 3, maxLevel: 8, weight: 20 },
+      { speciesId: 'rattata', minLevel: 3, maxLevel: 8, weight: 20 },
+      { speciesId: 'oddish', minLevel: 3, maxLevel: 8, weight: 20 }
     ],
     wordPool: wordPoolForMap('route2'),
     encounterChance: 0.2
@@ -587,9 +597,11 @@ function route2Grove(): WorldMapDefinition {
       portal(13, 0, 'forest', 13, 14)
     ],
     encounters: [
-      { speciesId: 'caterpie', minLevel: 5, maxLevel: 8, weight: 45 },
-      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 30 },
-      { speciesId: 'rattata', minLevel: 5, maxLevel: 8, weight: 25 }
+      { speciesId: 'caterpie', minLevel: 4, maxLevel: 8, weight: 20 },
+      { speciesId: 'weedle', minLevel: 4, maxLevel: 8, weight: 20 },
+      { speciesId: 'pidgey', minLevel: 4, maxLevel: 8, weight: 20 },
+      { speciesId: 'rattata', minLevel: 4, maxLevel: 8, weight: 20 },
+      { speciesId: 'oddish', minLevel: 4, maxLevel: 8, weight: 20 }
     ],
     wordPool: wordPoolForMap('route2-grove'),
     encounterChance: 0.22
@@ -672,9 +684,14 @@ function viridianForest(): WorldMapDefinition {
       portal(13, 0, 'forest-deep', 13, 14, 'forestRocketDefeated', '火箭队小兵还守在森林深处，先完成对战。')
     ],
     encounters: [
-      { speciesId: 'caterpie', minLevel: 5, maxLevel: 8, weight: 40 },
-      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 35 },
-      { speciesId: 'pikachu', minLevel: 7, maxLevel: 9, weight: 25, requireFlag: 'forestRocketDefeated' }
+      { speciesId: 'caterpie', minLevel: 3, maxLevel: 6, weight: 20 },
+      { speciesId: 'metapod', minLevel: 4, maxLevel: 6, weight: 10 },
+      { speciesId: 'butterfree', minLevel: 5, maxLevel: 6, weight: 5 },
+      { speciesId: 'weedle', minLevel: 3, maxLevel: 6, weight: 20 },
+      { speciesId: 'kakuna', minLevel: 4, maxLevel: 6, weight: 10 },
+      { speciesId: 'pidgey', minLevel: 3, maxLevel: 6, weight: 15 },
+      { speciesId: 'pikachu', minLevel: 3, maxLevel: 6, weight: 10, requireFlag: 'forestRocketDefeated' },
+      { speciesId: 'oddish', minLevel: 3, maxLevel: 6, weight: 10 }
     ],
     wordPool: wordPoolForMap('forest'),
     encounterChance: 0.24
@@ -717,10 +734,14 @@ function forestDeep(): WorldMapDefinition {
       portal(13, 0, 'forest-north', 13, 14)
     ],
     encounters: [
-      { speciesId: 'caterpie', minLevel: 6, maxLevel: 9, weight: 35 },
-      { speciesId: 'zubat', minLevel: 6, maxLevel: 9, weight: 25 },
-      { speciesId: 'pikachu', minLevel: 7, maxLevel: 10, weight: 20, requireFlag: 'forestRocketDefeated' },
-      { speciesId: 'pidgey', minLevel: 6, maxLevel: 9, weight: 20 }
+      { speciesId: 'caterpie', minLevel: 4, maxLevel: 7, weight: 18 },
+      { speciesId: 'metapod', minLevel: 4, maxLevel: 7, weight: 12 },
+      { speciesId: 'butterfree', minLevel: 5, maxLevel: 7, weight: 6 },
+      { speciesId: 'weedle', minLevel: 4, maxLevel: 7, weight: 18 },
+      { speciesId: 'kakuna', minLevel: 4, maxLevel: 7, weight: 12 },
+      { speciesId: 'pidgey', minLevel: 4, maxLevel: 7, weight: 14 },
+      { speciesId: 'pikachu', minLevel: 4, maxLevel: 7, weight: 10, requireFlag: 'forestRocketDefeated' },
+      { speciesId: 'oddish', minLevel: 4, maxLevel: 7, weight: 10 }
     ],
     wordPool: wordPoolForMap('forest-deep'),
     encounterChance: 0.26
@@ -772,9 +793,14 @@ function forestNorth(): WorldMapDefinition {
       )
     ],
     encounters: [
-      { speciesId: 'pidgey', minLevel: 6, maxLevel: 9, weight: 40 },
-      { speciesId: 'caterpie', minLevel: 6, maxLevel: 9, weight: 30 },
-      { speciesId: 'pikachu', minLevel: 8, maxLevel: 10, weight: 30, requireFlag: 'forestRocketDefeated' }
+      { speciesId: 'caterpie', minLevel: 5, maxLevel: 8, weight: 18 },
+      { speciesId: 'metapod', minLevel: 5, maxLevel: 8, weight: 12 },
+      { speciesId: 'butterfree', minLevel: 6, maxLevel: 8, weight: 6 },
+      { speciesId: 'weedle', minLevel: 5, maxLevel: 8, weight: 18 },
+      { speciesId: 'kakuna', minLevel: 5, maxLevel: 8, weight: 12 },
+      { speciesId: 'pidgey', minLevel: 5, maxLevel: 8, weight: 14 },
+      { speciesId: 'pikachu', minLevel: 5, maxLevel: 8, weight: 10, requireFlag: 'forestRocketDefeated' },
+      { speciesId: 'oddish', minLevel: 5, maxLevel: 8, weight: 10 }
     ],
     wordPool: wordPoolForMap('forest-north'),
     encounterChance: 0.24
@@ -843,8 +869,13 @@ function cave(): WorldMapDefinition {
     ],
     portals: [portal(13, 15, 'route2', 21, 8)],
     encounters: [
-      { speciesId: 'zubat', minLevel: 6, maxLevel: 9, weight: 60 },
-      { speciesId: 'geodude', minLevel: 6, maxLevel: 9, weight: 40 }
+      { speciesId: 'clefairy', minLevel: 5, maxLevel: 10, weight: 30 },
+      { speciesId: 'clefable', minLevel: 5, maxLevel: 10, weight: 5 },
+      { speciesId: 'zubat', minLevel: 5, maxLevel: 10, weight: 25 },
+      { speciesId: 'paras', minLevel: 5, maxLevel: 10, weight: 15 },
+      { speciesId: 'geodude', minLevel: 5, maxLevel: 10, weight: 15 },
+      { speciesId: 'onix', minLevel: 5, maxLevel: 10, weight: 5 },
+      { speciesId: 'chansey', minLevel: 5, maxLevel: 10, weight: 5 }
     ],
     wordPool: wordPoolForMap('cave'),
     encounterChance: 0.26
@@ -862,7 +893,8 @@ function pewterCity(): WorldMapDefinition {
   const buildings = [
     building(terrain, 2, 2, 7, 4, '尼比道馆', 'gym', 5, 5),
     building(terrain, 17, 2, 7, 4, '宝可梦中心', 'center', 20, 5),
-    building(terrain, 9, 10, 8, 4, '尼比博物馆', 'museum', 13, 13)
+    building(terrain, 9, 10, 8, 4, '尼比博物馆', 'museum', 13, 13),
+    building(terrain, 18, 7, 5, 4, '友好商店', 'mart', 20, 10)
   ];
   fillRect(terrain, 12, 14, 2, 2, 'p');
 
@@ -897,7 +929,8 @@ function pewterCity(): WorldMapDefinition {
       portal(12, 15, 'forest-north', 12, 1),
       portal(13, 15, 'forest-north', 13, 1),
       portal(5, 5, 'gym', 13, 14, 'caveTabletRead', '道馆守卫：先去月见山洞窟调查单词石板，再来挑战小刚。'),
-      portal(20, 5, 'centerPewter', 13, 14)
+      portal(20, 5, 'centerPewter', 13, 14),
+      portal(20, 10, 'martPewter', 13, 14)
     ],
     encounters: [],
     wordPool: wordPoolForMap('pewter'),
@@ -1006,12 +1039,211 @@ function pokemonCenter(id: MapId, name: string, returnMap: MapId, returnX: numbe
   };
 }
 
+function mart(id: MapId, name: string, returnMap: MapId, returnX: number, returnY: number): WorldMapDefinition {
+  const terrain = indoorBase('i');
+  fillRect(terrain, 8, 2, 10, 3, 'i');
+  fillRect(terrain, 11, 14, 4, 2, 'i');
+  terrain[15][13] = 'D';
+
+  return {
+    id,
+    name,
+    subtitle: '精灵球与冒险补给',
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 12, y: 2, kind: 'sign', text: '友好商店 · 精灵球 100 · 伤药 40' },
+      { x: 6, y: 8, kind: 'flower' },
+      { x: 19, y: 8, kind: 'flower' }
+    ],
+    npcs: [
+      npc(`${id}-clerk`, '店员', 'shopkeeper', 13, 4, [
+        '店员：欢迎光临友好商店！',
+        '店员：精灵球 100 金币，伤药 40 金币。'
+      ], { action: 'shop' })
+    ],
+    portals: [portal(13, 15, returnMap, returnX, returnY)],
+    encounters: [],
+    wordPool: wordPoolForMap(id),
+    encounterChance: 0,
+    isIndoor: true
+  };
+}
+
 function labBase(): WorldMapDefinition {
   return lab();
 }
 
+type WorldEntryMapId =
+  | 'world-cerulean'
+  | 'world-vermilion'
+  | 'world-celadon'
+  | 'world-fuchsia'
+  | 'world-cinnabar'
+  | 'world-indigo'
+  | 'world-champion';
+
+interface WorldEntrySpec {
+  name: string;
+  subtitle: string;
+  signText: string;
+  guideLine: string;
+  encounters: EncounterTableEntry[];
+  encounterChance: number;
+}
+
+function worldEntryMap(id: WorldEntryMapId, spec: WorldEntrySpec): WorldMapDefinition {
+  const terrain = baseTown();
+  fillRect(terrain, 12, 1, 2, 14, 'p');
+  fillRect(terrain, 3, 11, 20, 2, 'p');
+  fillRect(terrain, 2, 2, 8, 6, 'G');
+  fillRect(terrain, 16, 2, 8, 6, 'G');
+  fillRect(terrain, 3, 13, 7, 2, 'G');
+  fillRect(terrain, 16, 13, 7, 2, 'G');
+  fillRect(terrain, 4, 8, 2, 2, 'f');
+  fillRect(terrain, 20, 8, 2, 2, 'f');
+
+  return {
+    id,
+    name: spec.name,
+    subtitle: spec.subtitle,
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 10, y: 10, kind: 'sign', text: spec.signText },
+      { x: 4, y: 9, kind: 'flower' },
+      { x: 21, y: 9, kind: 'flower' },
+      { x: 6, y: 9, kind: 'rock' }
+    ],
+    npcs: [
+      npc(`${id}-guide`, '星界向导', 'girl', 17, 10, [
+        `星界向导：欢迎来到${spec.name}。`,
+        spec.guideLine,
+        '星界向导：按 M 打开地图，可以传送到其他已开放世界。'
+      ], { action: 'hint' })
+    ],
+    portals: [],
+    encounters: spec.encounters,
+    wordPool: wordPoolForMap(id),
+    encounterChance: spec.encounterChance
+  };
+}
+
+const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
+  'world-cerulean': {
+    name: '华蓝世界入口',
+    subtitle: '三年级下册 · 世界入口可探索，完整主线剧情待制作',
+    signText: '华蓝世界 · 星界入口可探索',
+    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    encounters: [
+      { speciesId: 'squirtle', minLevel: 10, maxLevel: 12, weight: 20 },
+      { speciesId: 'pidgey', minLevel: 10, maxLevel: 12, weight: 25 },
+      { speciesId: 'rattata', minLevel: 10, maxLevel: 12, weight: 25 },
+      { speciesId: 'caterpie', minLevel: 10, maxLevel: 12, weight: 15 },
+      { speciesId: 'pikachu', minLevel: 11, maxLevel: 13, weight: 15 }
+    ],
+    encounterChance: 0.2
+  },
+  'world-vermilion': {
+    name: '枯叶世界入口',
+    subtitle: '四年级上册 · 世界入口可探索，完整主线剧情待制作',
+    signText: '枯叶世界 · 星界入口可探索',
+    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    encounters: [
+      { speciesId: 'pikachu', minLevel: 13, maxLevel: 15, weight: 30 },
+      { speciesId: 'ekans', minLevel: 13, maxLevel: 15, weight: 20 },
+      { speciesId: 'rattata', minLevel: 13, maxLevel: 15, weight: 25 },
+      { speciesId: 'pidgey', minLevel: 13, maxLevel: 15, weight: 25 }
+    ],
+    encounterChance: 0.21
+  },
+  'world-celadon': {
+    name: '玉虹世界入口',
+    subtitle: '四年级下册 · 世界入口可探索，完整主线剧情待制作',
+    signText: '玉虹世界 · 星界入口可探索',
+    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    encounters: [
+      { speciesId: 'bulbasaur', minLevel: 17, maxLevel: 19, weight: 20 },
+      { speciesId: 'caterpie', minLevel: 17, maxLevel: 19, weight: 30 },
+      { speciesId: 'pidgey', minLevel: 17, maxLevel: 19, weight: 30 },
+      { speciesId: 'rattata', minLevel: 17, maxLevel: 19, weight: 20 }
+    ],
+    encounterChance: 0.22
+  },
+  'world-fuchsia': {
+    name: '浅红世界入口',
+    subtitle: '五年级上册 · 世界入口可探索，完整主线剧情待制作',
+    signText: '浅红世界 · 星界入口可探索',
+    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    encounters: [
+      { speciesId: 'ekans', minLevel: 20, maxLevel: 22, weight: 25 },
+      { speciesId: 'zubat', minLevel: 20, maxLevel: 22, weight: 25 },
+      { speciesId: 'koffing', minLevel: 20, maxLevel: 22, weight: 20 },
+      { speciesId: 'geodude', minLevel: 20, maxLevel: 22, weight: 20 },
+      { speciesId: 'onix', minLevel: 21, maxLevel: 23, weight: 10 }
+    ],
+    encounterChance: 0.22
+  },
+  'world-cinnabar': {
+    name: '红莲世界入口',
+    subtitle: '五年级下册 · 世界入口可探索，完整主线剧情待制作',
+    signText: '红莲世界 · 星界入口可探索',
+    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    encounters: [
+      { speciesId: 'charmander', minLevel: 23, maxLevel: 25, weight: 25 },
+      { speciesId: 'geodude', minLevel: 23, maxLevel: 25, weight: 25 },
+      { speciesId: 'onix', minLevel: 23, maxLevel: 25, weight: 20 },
+      { speciesId: 'zubat', minLevel: 23, maxLevel: 25, weight: 30 }
+    ],
+    encounterChance: 0.23
+  },
+  'world-indigo': {
+    name: '石英世界入口',
+    subtitle: '六年级上册 · 世界入口可探索，完整主线剧情待制作',
+    signText: '石英世界 · 星界入口可探索',
+    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    encounters: [
+      { speciesId: 'onix', minLevel: 27, maxLevel: 30, weight: 25 },
+      { speciesId: 'geodude', minLevel: 27, maxLevel: 30, weight: 25 },
+      { speciesId: 'zubat', minLevel: 27, maxLevel: 30, weight: 25 },
+      { speciesId: 'pikachu', minLevel: 27, maxLevel: 30, weight: 25 }
+    ],
+    encounterChance: 0.23
+  },
+  'world-champion': {
+    name: '冠军世界入口',
+    subtitle: '六年级下册 · 世界入口可探索，完整主线剧情待制作',
+    signText: '冠军世界 · 星界入口可探索',
+    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    encounters: [
+      { speciesId: 'bulbasaur', minLevel: 32, maxLevel: 35, weight: 20 },
+      { speciesId: 'charmander', minLevel: 32, maxLevel: 35, weight: 20 },
+      { speciesId: 'squirtle', minLevel: 32, maxLevel: 35, weight: 20 },
+      { speciesId: 'koffing', minLevel: 32, maxLevel: 35, weight: 20 },
+      { speciesId: 'zubat', minLevel: 32, maxLevel: 35, weight: 20 }
+    ],
+    encounterChance: 0.24
+  }
+};
+
+const WORLD_ENTRY_MAPS: Record<WorldEntryMapId, WorldMapDefinition> = {
+  'world-cerulean': worldEntryMap('world-cerulean', WORLD_ENTRY_SPECS['world-cerulean']),
+  'world-vermilion': worldEntryMap('world-vermilion', WORLD_ENTRY_SPECS['world-vermilion']),
+  'world-celadon': worldEntryMap('world-celadon', WORLD_ENTRY_SPECS['world-celadon']),
+  'world-fuchsia': worldEntryMap('world-fuchsia', WORLD_ENTRY_SPECS['world-fuchsia']),
+  'world-cinnabar': worldEntryMap('world-cinnabar', WORLD_ENTRY_SPECS['world-cinnabar']),
+  'world-indigo': worldEntryMap('world-indigo', WORLD_ENTRY_SPECS['world-indigo']),
+  'world-champion': worldEntryMap('world-champion', WORLD_ENTRY_SPECS['world-champion'])
+};
+
 export const MAPS: Record<MapId, WorldMapDefinition> = {
   pallet: palletTown(),
+  centerPallet: pokemonCenter('centerPallet', '真新宝可梦中心', 'pallet', 4, 12),
+  martPallet: mart('martPallet', '真新友好商店', 'pallet', 21, 12),
   lab: labBase(),
   route1: route1(),
   'route1-meadow': route1Meadow(),
@@ -1020,6 +1252,7 @@ export const MAPS: Record<MapId, WorldMapDefinition> = {
   'route1-north': route1North(),
   viridian: viridianCity(),
   centerViridian: pokemonCenter('centerViridian', '常磐宝可梦中心', 'viridian', 4, 7),
+  martViridian: mart('martViridian', '常磐友好商店', 'viridian', 20, 7),
   route2: route2(),
   'route2-grove': route2Grove(),
   forest: viridianForest(),
@@ -1028,11 +1261,15 @@ export const MAPS: Record<MapId, WorldMapDefinition> = {
   cave: cave(),
   pewter: pewterCity(),
   centerPewter: pokemonCenter('centerPewter', '尼比宝可梦中心', 'pewter', 20, 6),
-  gym: gym()
+  martPewter: mart('martPewter', '尼比友好商店', 'pewter', 20, 11),
+  gym: gym(),
+  ...WORLD_ENTRY_MAPS
 };
 
 export const MAP_ORDER: MapId[] = [
   'pallet',
+  'centerPallet',
+  'martPallet',
   'lab',
   'route1',
   'route1-meadow',
@@ -1041,6 +1278,7 @@ export const MAP_ORDER: MapId[] = [
   'route1-north',
   'viridian',
   'centerViridian',
+  'martViridian',
   'route2',
   'route2-grove',
   'forest',
@@ -1049,5 +1287,13 @@ export const MAP_ORDER: MapId[] = [
   'cave',
   'pewter',
   'centerPewter',
-  'gym'
+  'martPewter',
+  'gym',
+  'world-cerulean',
+  'world-vermilion',
+  'world-celadon',
+  'world-fuchsia',
+  'world-cinnabar',
+  'world-indigo',
+  'world-champion'
 ];

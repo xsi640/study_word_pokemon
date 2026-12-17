@@ -6,15 +6,23 @@ export type Sprite = Phaser.GameObjects.Sprite;
 
 export const TYPE_COLORS: Record<ElementType, number> = {
   normal: 0xf2e8c9,
-  grass: 0x6fd36e,
   fire: 0xf0753e,
   water: 0x68b8ef,
   electric: 0xf7d84a,
-  bug: 0x9ed34d,
-  flying: 0xcfe4ff,
+  grass: 0x6fd36e,
+  ice: 0x7bd4e4,
+  fighting: 0xd36a50,
   poison: 0xb975d1,
+  ground: 0xd7ae68,
+  flying: 0xcfe4ff,
+  psychic: 0xf0759d,
+  bug: 0x9ed34d,
   rock: 0xcbb17e,
-  ground: 0xd7ae68
+  ghost: 0x8579c6,
+  dragon: 0x7667df,
+  dark: 0x77675c,
+  steel: 0xa6b8cb,
+  fairy: 0xef9dd5
 };
 
 const FALLBACK_BY_ID: Record<string, MoveEffect> = {
@@ -52,15 +60,23 @@ const FALLBACK_BY_ID: Record<string, MoveEffect> = {
 
 const FALLBACK_BY_TYPE: Record<ElementType, MoveEffect> = {
   normal: 'tackle',
-  grass: 'vine',
   fire: 'ember',
   water: 'water-gun',
   electric: 'thunder',
-  bug: 'bug-bite',
-  flying: 'gust',
+  grass: 'vine',
+  ice: 'bubble',
+  fighting: 'punch',
   poison: 'poison',
+  ground: 'rock',
+  flying: 'gust',
+  psychic: 'thunder-wave',
+  bug: 'bug-bite',
   rock: 'rock',
-  ground: 'rock'
+  ghost: 'smog',
+  dragon: 'ember',
+  dark: 'bite',
+  steel: 'harden',
+  fairy: 'petal-dance'
 };
 
 export function resolveMoveEffect(move: MoveDefinition): MoveEffect {

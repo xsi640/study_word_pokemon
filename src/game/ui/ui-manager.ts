@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { SPECIES, TYPE_COLORS, TYPE_LABELS } from '../data/species';
+import { SPECIES, STARTERS, TYPE_COLORS, TYPE_LABELS } from '../data/species';
+import { MAPS } from '../data/maps';
 import {
   CURRICULUM_MODULES,
   CURRICULUM_STAGES,
@@ -9,18 +10,45 @@ import {
   WORD_MAP
 } from '../data/vocabulary';
 import { PRONUNCIATION_FILES } from '../data/pronunciations';
-import { state, saveNow, healParty } from '../core/game-state';
+import { state, saveNow, healParty, upgradePokemonAtCenter, type CenterTrainingSuccess } from '../core/game-state';
+import {
+  TRAINING_XP_PER_COIN,
+  trainingCostForPokemon,
+  xpNeededForNextLevel,
+  xpToNextLevel
+} from '../core/progression';
 import { audio } from '../core/audio-manager';
 import type { InputAction } from '../core/input-actions';
 import type {
+  ElementType,
+  HabitatMethod,
   Inventory,
+  MapId,
   MoveDefinition,
   PlayerCharacter,
   PokemonInstance,
   QuizQuestion,
+  SpeciesDefinition,
   WordEntry
 } from '../types';
 import { answersMatch, maskSpelling, QUIZ_ICONS, QUIZ_LABELS } from '../core/quiz-engine';
+
+export interface MapTravelDestination {
+  id: MapId;
+  label: string;
+  kind: 'town' | 'center';
+  unlocked: boolean;
+  current: boolean;
+}
+
+export interface WorldTravelDestination {
+  id: string;
+  name: string;
+  subtitle: string;
+  bookLabel: string;
+  current: boolean;
+  status: 'playable' | 'planned';
+}
 
 interface WorldControlHandlers {
   onAction: (action: InputAction) => void;
@@ -56,6 +84,11 @@ interface BattleView {
 }
 
 const speciesOf = (pokemon: PokemonInstance) => SPECIES[pokemon.speciesId];
+const typePills = (types: ElementType[]) => `
+  <div class="type-pills">
+    ${types.map((type) => `<span class="type-pill" style="--type-color:${TYPE_COLORS[type]}">${TYPE_LABELS[type]}</span>`).join('')}
+  </div>
+`;
 const hpPercent = (pokemon: PokemonInstance) => Math.max(0, Math.min(100, (pokemon.hp / pokemon.maxHp) * 100));
 const hpState = (pokemon: PokemonInstance): 'healthy' | 'low' | 'critical' => {
   const percent = hpPercent(pokemon);
@@ -90,6 +123,7 @@ const escapeHtml = (text: string) =>
 
 type UiIconName =
   | 'dex'
+  | 'pokedex'
   | 'party'
   | 'bag'
   | 'map'
@@ -111,6 +145,7 @@ type UiIconName =
 
 const UI_ICON_PATHS: Record<UiIconName, string> = {
   dex: '<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v17H7.5A2.5 2.5 0 0 0 5 21.5V4.5Z"/><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H20"/><path d="M9 7h7M9 10h5"/>',
+  pokedex: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="12" cy="10" r="3.5"/><path d="M4 10h4.5M15.5 10H20M8 17h8"/>',
   party: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h5.2M15.3 12h5.2"/><circle cx="12" cy="12" r="2.4"/>',
   bag: '<path d="M5.5 8.5h13l-1 11.5h-11l-1-11.5Z"/><path d="M9 8.5V6a3 3 0 0 1 6 0v2.5"/><path d="M9 13h6"/>',
   map: '<path d="m3.5 6 5.5-2 6 2 5.5-2v14l-5.5 2-6-2-5.5 2V6Z"/><path d="M9 4v14M15 6v14"/>',
@@ -134,6 +169,17 @@ const UI_ICON_PATHS: Record<UiIconName, string> = {
 const uiIcon = (name: UiIconName, className = ''): string =>
   `<svg class="ui-icon${className ? ` ${className}` : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI_ICON_PATHS[name]}</svg>`;
 
+const HABITAT_METHOD_LABELS: Record<HabitatMethod, string> = {
+  overworld: '陆地',
+  water: '水面',
+  special: '特殊出现',
+  static: '定点',
+  gift: '礼物',
+  pokeflute: '宝可梦笛子',
+  evolution: '进化',
+  'special-obtain': '特殊获得'
+};
+
 export class UIManager {
   private game: Phaser.Game | null = null;
   private hud: HTMLElement;
@@ -144,8 +190,16 @@ export class UIManager {
   private toastLayer: HTMLElement;
   private titleScreen: HTMLElement;
   private questionLayer: HTMLElement;
+  private areaBanner: HTMLElement;
   private modalClose: (() => void) | null = null;
   private worldInteractMode: 'talk' | 'interact' | 'inspect' | null = null;
+  private hudBound = false;
+  private hudHandlers: WorldControlHandlers | null = null;
+  private worldBound = false;
+  private worldHandlers: WorldControlHandlers | null = null;
+  private toastTimers = new Set<number>();
+  private areaBannerTimer: number | null = null;
+  private areaBannerMap: MapId | null = null;
   private overlays: OverlayEntry[] = [];
   private overlaySequence = 0;
   private speechToken = 0;
@@ -182,11 +236,29 @@ export class UIManager {
     this.questionLayer = document.createElement('div');
     this.questionLayer.id = 'question-layer';
     this.questionLayer.className = 'hidden';
-    document.getElementById('game-shell')!.appendChild(this.questionLayer);
+    this.areaBanner = document.createElement('div');
+    this.areaBanner.id = 'area-banner';
+    this.areaBanner.className = 'area-banner';
+    this.areaBanner.setAttribute('aria-live', 'polite');
+    this.areaBanner.innerHTML = `
+      <span class="area-banner-kicker">关都 · 第一章</span>
+      <strong class="area-banner-title"></strong>
+      <span class="area-banner-sub"></span>
+    `;
+    const shell = document.getElementById('game-shell')!;
+    shell.appendChild(this.questionLayer);
+    shell.appendChild(this.areaBanner);
+    this.syncReducedEffects();
   }
 
   setGame(game: Phaser.Game): void {
     this.game = game;
+  }
+
+  private syncReducedEffects(): void {
+    const reduced = state.settings.reducedEffects === true;
+    document.documentElement.dataset.reducedEffects = reduced ? 'true' : 'false';
+    this.battleUi.dataset.reducedEffects = reduced ? 'true' : 'false';
   }
 
   getGame(): Phaser.Game | null {
@@ -249,10 +321,26 @@ export class UIManager {
   }
 
   showTitle(hasSaveGame: boolean, onNew: (character: PlayerCharacter) => void, onContinue: () => void): void {
+    this.syncReducedEffects();
     this.titleScreen.classList.remove('hidden');
     this.titleScreen.classList.add('show');
     this.titleScreen.innerHTML = `
       <div class="title-halftone"></div>
+      <div class="title-scene" aria-hidden="true">
+        <span class="title-sun-glow"></span>
+        <span class="title-sun-rays"></span>
+        <span class="title-cloud title-cloud-a"></span>
+        <span class="title-cloud title-cloud-b"></span>
+        <span class="title-cloud title-cloud-c"></span>
+        <span class="title-ridge title-ridge-far"></span>
+        <span class="title-townline"><i></i><i></i><i></i><i></i></span>
+        <span class="title-ridge title-ridge-near"></span>
+        <span class="title-shore"><i></i><i></i><i></i><i></i></span>
+        <span class="title-grass title-grass-a"></span>
+        <span class="title-grass title-grass-b"></span>
+        <span class="title-wind title-wind-a"></span>
+        <span class="title-wind title-wind-b"></span>
+      </div>
       <div class="title-speed title-speed-a"></div>
       <div class="title-speed title-speed-b"></div>
       <div class="title-panel title-panel-a">
@@ -366,6 +454,12 @@ export class UIManager {
   hideTitle(): void {
     this.titleScreen.classList.add('hidden');
     this.titleScreen.classList.remove('show');
+    this.areaBanner.classList.remove('show');
+    this.areaBannerMap = null;
+    if (this.areaBannerTimer !== null) {
+      window.clearTimeout(this.areaBannerTimer);
+      this.areaBannerTimer = null;
+    }
   }
 
   showHUD(): void {
@@ -379,58 +473,79 @@ export class UIManager {
   updateHUD(mapName: string, mapSubtitle: string): void {
     const learned = Object.values(state.wordProgress).filter((progress) => progress.mastery > 0).length;
     this.hud.classList.remove('hidden');
-    this.hud.innerHTML = `
-      <div class="hud-location">
-        <span class="hud-map">${escapeHtml(mapName)}</span>
-        <span class="hud-sub">${escapeHtml(mapSubtitle)}</span>
-      </div>
-      <div class="hud-stats">
-        <span title="探索步数" aria-label="探索步数">${uiIcon('steps')}<b>${state.totalSteps}</b></span>
-        <span title="金币" aria-label="金币">${uiIcon('coin')}<b>${state.coins}</b></span>
-        <span title="单词掌握" aria-label="单词掌握">${uiIcon('dex')}<b>${learned}/${WORDS.length}</b></span>
-        <span title="徽章" aria-label="徽章">${uiIcon('badge')}<b>${state.badges.length}</b></span>
-        <span class="hud-save" title="每次移动、答题和战斗都会自动保存" aria-label="自动保存">${uiIcon('save')}<b>✓</b></span>
-      </div>
-      <div class="hud-menu">
-        <button class="hud-button" data-menu="dex" title="单词图鉴" aria-label="单词图鉴">${uiIcon('dex')}</button>
-        <button class="hud-button" data-menu="party" title="队伍" aria-label="队伍">${uiIcon('party')}</button>
-        <button class="hud-button" data-menu="bag" title="背包" aria-label="背包">${uiIcon('bag')}</button>
-        <button class="hud-button" data-menu="map" title="冒险地图" aria-label="冒险地图">${uiIcon('map')}</button>
-        <button class="hud-button" data-menu="settings" title="设置" aria-label="设置">${uiIcon('settings')}</button>
-      </div>
-    `;
+    if (!this.hud.querySelector('.hud-location')) {
+      this.hud.innerHTML = `
+        <div class="hud-location">
+          <span class="hud-map"></span>
+          <span class="hud-sub"></span>
+        </div>
+        <div class="hud-stats">
+          <span title="探索步数" aria-label="探索步数">${uiIcon('steps')}<b data-hud-stat="steps"></b></span>
+          <span title="金币" aria-label="金币">${uiIcon('coin')}<b data-hud-stat="coins"></b></span>
+          <span title="单词掌握" aria-label="单词掌握">${uiIcon('dex')}<b data-hud-stat="learned"></b></span>
+          <span title="徽章" aria-label="徽章">${uiIcon('badge')}<b data-hud-stat="badges"></b></span>
+          <span class="hud-save" title="每次移动、答题和战斗都会自动保存" aria-label="自动保存">${uiIcon('save')}<b>✓</b></span>
+        </div>
+        <div class="hud-menu">
+          <button class="hud-button" data-menu="pokedex" title="宝可梦图鉴" aria-label="宝可梦图鉴">${uiIcon('pokedex')}</button>
+          <button class="hud-button" data-menu="dex" title="单词图鉴" aria-label="单词图鉴">${uiIcon('dex')}</button>
+          <button class="hud-button" data-menu="party" title="队伍" aria-label="队伍">${uiIcon('party')}</button>
+          <button class="hud-button" data-menu="bag" title="背包" aria-label="背包">${uiIcon('bag')}</button>
+          <button class="hud-button" data-menu="map" title="冒险地图" aria-label="冒险地图">${uiIcon('map')}</button>
+          <button class="hud-button" data-menu="settings" title="设置" aria-label="设置">${uiIcon('settings')}</button>
+        </div>
+      `;
+    }
+    const setText = (selector: string, value: string): void => {
+      const element = this.hud.querySelector<HTMLElement>(selector);
+      if (element) element.textContent = value;
+    };
+    setText('.hud-map', mapName);
+    setText('.hud-sub', mapSubtitle);
+    setText('[data-hud-stat="steps"]', String(state.totalSteps));
+    setText('[data-hud-stat="coins"]', String(state.coins));
+    setText('[data-hud-stat="learned"]', `${learned}/${WORDS.length}`);
+    setText('[data-hud-stat="badges"]', String(state.badges.length));
   }
 
   bindHUD(handlers: WorldControlHandlers): void {
-    this.hud.querySelectorAll<HTMLButtonElement>('[data-menu]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const action = button.dataset.menu as InputAction | undefined;
-        if (action) handlers.onAction(action);
-      });
+    this.hudHandlers = handlers;
+    if (this.hudBound) return;
+    this.hudBound = true;
+    this.hud.addEventListener('click', (event) => {
+      const target = event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>('[data-menu]')
+        : null;
+      if (!target || !this.hud.contains(target)) return;
+      const action = target.dataset.menu as InputAction | undefined;
+      if (action) this.hudHandlers?.onAction(action);
     });
   }
 
   showWorldControls(handlers: WorldControlHandlers): void {
+    this.worldHandlers = handlers;
     this.worldUi.classList.remove('hidden');
+    if (this.worldBound && this.worldUi.querySelector('.dpad')) return;
     this.worldUi.innerHTML = `
-      <div class="dpad" aria-label="移动方向">
-        <button class="dpad-button up" data-dir="up" aria-label="向上">▲</button>
-        <button class="dpad-button left" data-dir="left" aria-label="向左">◀</button>
-        <button class="dpad-button center" aria-label="互动">${uiIcon('talk')}<small>E</small></button>
-        <button class="dpad-button right" data-dir="right" aria-label="向右">▶</button>
-        <button class="dpad-button down" data-dir="down" aria-label="向下">▼</button>
-      </div>
-      <div class="world-hint">方向键 / WASD 移动 · E / 空格互动 · Tab 图鉴 · P 队伍 · B 背包 · M 地图</div>
-      <button class="interact-button" id="interact-button" data-mode="inspect" aria-label="调查" title="调查">
-        <span class="interact-icon">${uiIcon('inspect')}</span>
-        <small>E</small>
-      </button>
-    `;
-    this.worldInteractMode = 'inspect';
+        <div class="dpad" aria-label="移动方向">
+          <button class="dpad-button up" data-dir="up" aria-label="向上">▲</button>
+          <button class="dpad-button left" data-dir="left" aria-label="向左">◀</button>
+          <button class="dpad-button center" aria-label="互动">${uiIcon('talk')}<small>E</small></button>
+          <button class="dpad-button right" data-dir="right" aria-label="向右">▶</button>
+          <button class="dpad-button down" data-dir="down" aria-label="向下">▼</button>
+        </div>
+        <div class="world-hint">方向键 / WASD 移动 · E / 空格互动 · Q 宝可梦图鉴 · Tab 单词图鉴 · P 队伍 · B 背包 · M 地图</div>
+        <button class="interact-button" id="interact-button" data-mode="inspect" aria-label="调查" title="调查">
+          <span class="interact-icon">${uiIcon('inspect')}</span>
+          <small>E</small>
+        </button>
+      `;
+    this.worldBound = true;
+    if (this.worldInteractMode === null) this.worldInteractMode = 'inspect';
     this.worldUi.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((button) => {
       const dir = button.dataset.dir!;
       const step = () => {
-        handlers.onAction(`move_${dir}` as InputAction);
+        this.worldHandlers?.onAction(`move_${dir}` as InputAction);
       };
       button.addEventListener('click', step);
       button.addEventListener('touchstart', (event) => {
@@ -438,8 +553,8 @@ export class UIManager {
         step();
       }, { passive: false });
     });
-    this.worldUi.querySelector('.dpad-button.center')?.addEventListener('click', () => handlers.onAction('interact'));
-    document.getElementById('interact-button')?.addEventListener('click', () => handlers.onAction('interact'));
+    this.worldUi.querySelector('.dpad-button.center')?.addEventListener('click', () => this.worldHandlers?.onAction('interact'));
+    document.getElementById('interact-button')?.addEventListener('click', () => this.worldHandlers?.onAction('interact'));
   }
 
   hideWorldControls(): void {
@@ -569,7 +684,7 @@ export class UIManager {
     this.modalLayer.innerHTML = `
       <div class="modal-backdrop"></div>
       <section class="comic-modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true">
-        <button class="modal-close" type="button" aria-label="关闭">×</button>
+        <button class="modal-close" type="button" aria-label="${escapeHtml(options.closeLabel ?? '关闭')}">×</button>
         <div class="modal-content">${content}</div>
       </section>
     `;
@@ -603,14 +718,14 @@ export class UIManager {
   }
 
   showStarterChoice(onPick: (speciesId: string) => void): void {
-    const cards = (['bulbasaur', 'charmander', 'squirtle'] as const)
+    const cards = STARTERS
       .map((id) => {
         const species = SPECIES[id];
         return `
           <article class="starter-card ${id}">
             <div class="starter-art">${pokemonImage(id)}</div>
             <div class="starter-head">
-              <span class="type-pill" style="--type-color:${TYPE_COLORS[species.type]}">${TYPE_LABELS[species.type]}</span>
+              ${typePills(species.types)}
               <h3>${species.name}</h3>
               <p>${species.description}</p>
             </div>
@@ -625,7 +740,7 @@ export class UIManager {
     this.openModal(`
       <div class="modal-kicker">大木博士的研究所</div>
       <h2 class="modal-title">选择你的单词伙伴</h2>
-      <p class="modal-subtitle">三只宝可梦都拥有四种“单词招式”。正确填写单词，招式才会命中。</p>
+      <p class="modal-subtitle">四只宝可梦都拥有四种“单词招式”。正确填写单词，招式才会命中。</p>
       <div class="starter-grid">${cards}</div>
     `, { wide: true });
     this.modalLayer.querySelectorAll<HTMLButtonElement>('.pick-starter').forEach((button) => {
@@ -635,6 +750,198 @@ export class UIManager {
         onPick(speciesId);
       });
     });
+  }
+
+  showPokemonDex(): void {
+    type PokemonDexFilter = 'all' | 'caught' | 'seen' | 'kanto' | 'special';
+    const allSpecies = Object.values(SPECIES).sort((a, b) => a.nationalDex - b.nationalDex);
+    const caughtIds = new Set(state.caughtSpecies);
+    const seenIds = new Set([...state.seenSpecies, ...state.caughtSpecies]);
+    const filters: Array<{ id: PokemonDexFilter; label: string }> = [
+      { id: 'all', label: '全部' },
+      { id: 'caught', label: '已捕获' },
+      { id: 'seen', label: '已发现' },
+      { id: 'kanto', label: '关都 1–151' },
+      { id: 'special', label: '特殊 808–809' }
+    ];
+    const dexNumber = (value: number): string => `#${String(value).padStart(3, '0')}`;
+    const itemsHtml = allSpecies.map((species) => {
+      const caught = caughtIds.has(species.id);
+      const seen = seenIds.has(species.id);
+      const stateClass = caught ? 'is-caught' : seen ? 'is-seen' : '';
+      const stateLabel = caught ? '捕获' : seen ? '发现' : '';
+      const number = dexNumber(species.nationalDex);
+      return `
+        <button type="button" class="pokemon-dex-item ${stateClass}" data-species="${escapeHtml(species.id)}" aria-label="${escapeHtml(`No.${species.nationalDex} ${species.name}`)}">
+          <span class="pokemon-dex-item-number">${number}</span>
+          <span class="pokemon-dex-item-name">${escapeHtml(species.name)}</span>
+          <span class="pokemon-dex-item-en">${escapeHtml(species.enName)}</span>
+          <span class="pokemon-dex-item-state">${stateLabel}</span>
+        </button>
+      `;
+    }).join('');
+    this.openModal(`
+      <div class="modal-kicker">宝可梦图鉴 · ${allSpecies.length} 只</div>
+      <h2 class="modal-title">关都宝可梦图鉴</h2>
+      <p class="modal-subtitle">收录《宝可梦 Let’s Go，皮卡丘！》全部 153 只宝可梦：关都地区 151 只，以及幻之宝可梦美录坦和进化型美录梅塔。属性、招式和出现地均按本作整理。</p>
+      <div class="pokemon-dex-toolbar">
+        <input class="pokemon-dex-search" data-pokedex-search type="search" placeholder="搜索中文名、英文名或全国图鉴号" aria-label="搜索宝可梦" autocomplete="off" />
+        <div class="pokemon-dex-filters" role="group" aria-label="宝可梦图鉴筛选">
+          ${filters.map((filter) => `<button type="button" class="pokemon-dex-filter ${filter.id === 'all' ? 'is-active' : ''}" data-pokedex-filter="${filter.id}" aria-pressed="${filter.id === 'all'}">${filter.label}</button>`).join('')}
+        </div>
+      </div>
+      <div class="pokemon-dex-summary">
+        <span data-pokedex-progress></span>
+        <span data-pokedex-count></span>
+      </div>
+      <div class="pokemon-dex-layout">
+        <div class="pokemon-dex-list" role="list" aria-label="宝可梦列表">${itemsHtml}</div>
+        <section class="pokemon-dex-detail" aria-live="polite"></section>
+      </div>
+    `, { wide: true });
+
+    const searchInput = this.modalLayer.querySelector<HTMLInputElement>('[data-pokedex-search]');
+    const countElement = this.modalLayer.querySelector<HTMLElement>('[data-pokedex-count]');
+    const progressElement = this.modalLayer.querySelector<HTMLElement>('[data-pokedex-progress]');
+    const detailElement = this.modalLayer.querySelector<HTMLElement>('.pokemon-dex-detail');
+    const listItems = [...this.modalLayer.querySelectorAll<HTMLButtonElement>('.pokemon-dex-item')];
+    const filterButtons = [...this.modalLayer.querySelectorAll<HTMLButtonElement>('[data-pokedex-filter]')];
+    if (!searchInput || !countElement || !progressElement || !detailElement) return;
+
+    const caughtCount = allSpecies.filter((species) => caughtIds.has(species.id)).length;
+    const seenCount = allSpecies.filter((species) => seenIds.has(species.id)).length;
+    progressElement.textContent = `已捕获 ${caughtCount}/${allSpecies.length} · 已发现 ${seenCount}/${allSpecies.length}`;
+
+    let currentFilter: PokemonDexFilter = 'all';
+    let selectedSpeciesId: string | null = allSpecies[0]?.id ?? null;
+
+    const renderDetail = (speciesId: string | null): void => {
+      for (const item of listItems) {
+        item.classList.toggle('is-active', item.dataset.species === speciesId);
+      }
+      if (!speciesId) {
+        detailElement.innerHTML = '<div class="pokemon-dex-empty">没有符合条件的宝可梦，试试其他关键词或筛选。</div>';
+        return;
+      }
+      const species: SpeciesDefinition | undefined = SPECIES[speciesId];
+      if (!species) return;
+      const caught = caughtIds.has(species.id);
+      const seen = caught || seenIds.has(species.id);
+      const statusLabel = caught ? '已捕获' : seen ? '已发现' : '未发现';
+      const statusClass = caught ? 'is-caught' : seen ? 'is-seen' : 'is-unknown';
+      const moveItems = species.moves.map((move) => `
+        <span class="pokemon-dex-move">${QUIZ_ICONS[move.quiz]} ${escapeHtml(move.name)}</span>
+      `).join('');
+      const habitats = species.habitats.map((habitat) => {
+        const methods = habitat.methods.map((method) => HABITAT_METHOD_LABELS[method] ?? method).join(' / ');
+        const min = habitat.minLevel;
+        const max = habitat.maxLevel;
+        const levelText = min !== undefined && max !== undefined
+          ? (min === max ? `Lv.${min}` : `Lv.${min}–${max}`)
+          : min !== undefined
+            ? `Lv.${min}+`
+            : max !== undefined
+              ? `最高 Lv.${max}`
+              : '';
+        const where = habitat.area ? `${habitat.location} · ${habitat.area}` : habitat.location;
+        return `
+          <li class="pokemon-dex-habitat">
+            <div class="pokemon-dex-habitat-head">
+              <b>${escapeHtml(where)}</b>
+              <span>${escapeHtml(methods)}${levelText ? ` · ${escapeHtml(levelText)}` : ''}</span>
+            </div>
+            ${habitat.note ? `<small>${escapeHtml(habitat.note)}</small>` : ''}
+          </li>
+        `;
+      }).join('');
+      detailElement.innerHTML = `
+        <div class="pokemon-dex-hero">
+          <div class="pokemon-dex-art-wrap">${pokemonImage(species.id, 'pokemon-dex-art')}</div>
+          <div class="pokemon-dex-heading">
+            <span class="pokemon-dex-number">No.${String(species.nationalDex).padStart(3, '0')}</span>
+            <h3>${escapeHtml(species.name)}</h3>
+            <p class="pokemon-dex-en">${escapeHtml(species.enName)}</p>
+            <div class="pokemon-dex-meta">
+              ${typePills(species.types)}
+              <span class="pokemon-dex-status ${statusClass}">${statusLabel}</span>
+            </div>
+          </div>
+        </div>
+        <p class="pokemon-dex-desc">${escapeHtml(species.description)}</p>
+        <section class="pokemon-dex-section">
+          <h4>单词招式</h4>
+          <div class="pokemon-dex-moves">${moveItems}</div>
+        </section>
+        <section class="pokemon-dex-section">
+          <h4>《Let’s Go，皮卡丘！》出现地</h4>
+          <ul class="pokemon-dex-habitats">${habitats}</ul>
+          ${species.habitatNote ? `<p class="pokemon-dex-note">${escapeHtml(species.habitatNote)}</p>` : ''}
+        </section>
+        ${species.evolutionText ? `
+          <section class="pokemon-dex-section">
+            <h4>进化</h4>
+            <p class="pokemon-dex-evolution">${escapeHtml(species.evolutionText)}</p>
+          </section>
+        ` : ''}
+      `;
+    };
+
+    const applyFilters = (): void => {
+      const query = searchInput.value.trim().toLowerCase();
+      const digits = query.replace(/^#/, '');
+      const visibleIds: string[] = [];
+      for (const item of listItems) {
+        const speciesId = item.dataset.species ?? '';
+        const species = SPECIES[speciesId];
+        if (!species) {
+          item.classList.add('is-hidden');
+          continue;
+        }
+        let matchesFilter = true;
+        if (currentFilter === 'caught') matchesFilter = caughtIds.has(species.id);
+        else if (currentFilter === 'seen') matchesFilter = seenIds.has(species.id);
+        else if (currentFilter === 'kanto') matchesFilter = species.nationalDex >= 1 && species.nationalDex <= 151;
+        else if (currentFilter === 'special') matchesFilter = species.nationalDex >= 808 && species.nationalDex <= 809;
+        const dex = String(species.nationalDex);
+        const paddedDex = dex.padStart(3, '0');
+        const matchesQuery = !query
+          || species.name.toLowerCase().includes(query)
+          || species.enName.toLowerCase().includes(query)
+          || (digits.length > 0 && (dex === digits || paddedDex === digits || dex.includes(digits)));
+        const visible = matchesFilter && matchesQuery;
+        item.classList.toggle('is-hidden', !visible);
+        if (visible) visibleIds.push(species.id);
+      }
+      countElement.textContent = `显示 ${visibleIds.length}/${allSpecies.length} 只`;
+      if (!selectedSpeciesId || !visibleIds.includes(selectedSpeciesId)) {
+        selectedSpeciesId = visibleIds[0] ?? null;
+      }
+      renderDetail(selectedSpeciesId);
+    };
+
+    searchInput.addEventListener('input', applyFilters);
+    for (const button of filterButtons) {
+      button.addEventListener('click', () => {
+        const nextFilter = button.dataset.pokedexFilter as PokemonDexFilter | undefined;
+        if (!nextFilter) return;
+        currentFilter = nextFilter;
+        for (const candidate of filterButtons) {
+          const active = candidate === button;
+          candidate.classList.toggle('is-active', active);
+          candidate.setAttribute('aria-pressed', String(active));
+        }
+        applyFilters();
+      });
+    }
+    for (const item of listItems) {
+      item.addEventListener('click', () => {
+        const speciesId = item.dataset.species;
+        if (!speciesId) return;
+        selectedSpeciesId = speciesId;
+        renderDetail(speciesId);
+      });
+    }
+    applyFilters();
   }
 
   showDex(): void {
@@ -714,7 +1021,7 @@ export class UIManager {
           ${pokemonImage(pokemon.speciesId, 'party-art')}
           <div class="party-info">
             <div class="party-name"><b>${species.name}</b><span>Lv.${pokemon.level}</span></div>
-            <div class="type-pill" style="--type-color:${TYPE_COLORS[species.type]}">${TYPE_LABELS[species.type]}</div>
+            ${typePills(species.types)}
             <div class="mini-hp"><i style="width:${hpPercent(pokemon)}%"></i></div>
             <div class="party-hp">HP ${pokemon.hp}/${pokemon.maxHp}</div>
             <div class="mini-xp"><i style="width:${xpPercent(pokemon)}%"></i></div>
@@ -745,7 +1052,18 @@ export class UIManager {
     `);
   }
 
-  showMap(): void {
+  showMap(options: {
+    destinations?: MapTravelDestination[];
+    onTravel?: (mapId: MapId) => void;
+    worlds?: WorldTravelDestination[];
+    worldTeleportUnlocked?: boolean;
+    onTravelWorld?: (worldId: string) => void;
+  } = {}): void {
+    const destinations = options.destinations ?? [];
+    const worlds = options.worlds ?? [];
+    const worldTeleportUnlocked = options.worldTeleportUnlocked === true;
+    const currentMap = MAPS[state.currentMap] ?? MAPS.pallet;
+    const visitedCount = destinations.filter((destination) => destination.unlocked).length;
     const forestComplete = [
       'forestBugDefeated',
       'forestScoutDefeated',
@@ -766,6 +1084,78 @@ export class UIManager {
     this.openModal(`
       <div class="modal-kicker">冒险进度</div>
       <h2 class="modal-title">关都地图</h2>
+      <div class="map-current">
+        <span class="map-current-pin" aria-hidden="true">◆</span>
+        <div class="map-current-copy">
+          <small>当前位置</small>
+          <b>${escapeHtml(currentMap.name)}</b>
+          <span>${escapeHtml(currentMap.subtitle)}</span>
+        </div>
+        ${destinations.length > 0 ? `<em>已到访 ${visitedCount}/${destinations.length}</em>` : ''}
+      </div>
+      <h3 class="map-section-title">快速传送</h3>
+      <p class="map-travel-note">只能传送到已经到访的城镇和宝可梦中心；未到访地点会在抵达后解锁，剧情与区域门禁仍然生效。</p>
+      ${destinations.length > 0 ? `
+        <div class="map-travel-grid">
+          ${destinations.map((destination) => {
+            const map = MAPS[destination.id];
+            const locked = !destination.unlocked;
+            const disabled = locked || destination.current;
+            const status = destination.current
+              ? '当前位置'
+              : locked
+                ? '尚未到访'
+                : '可以传送';
+            return `
+              <article class="map-travel-card ${destination.current ? 'current' : ''} ${locked ? 'locked' : ''}" data-travel-card="${destination.id}">
+                <div class="map-travel-card-head">
+                  <span class="map-travel-kind">${destination.kind === 'center' ? '宝可梦中心' : '城镇'}</span>
+                  <strong>${escapeHtml(destination.label)}</strong>
+                </div>
+                <small>${locked ? '尚未到访/抵达后解锁' : escapeHtml(map?.subtitle ?? '')}</small>
+                <button class="map-travel-button" type="button" data-travel-map="${destination.id}" ${disabled ? 'disabled' : ''}>
+                  ${destination.current ? '当前位置' : locked ? '尚未到访' : '传送前往'}
+                </button>
+                <span class="map-travel-status">${status}</span>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      ` : '<div class="map-travel-empty">继续探索后，已到访的城镇和宝可梦中心会出现在这里。</div>'}
+      ${worlds.length > 0 ? `
+        <h3 class="map-section-title">星界传送 · 开放世界</h3>
+        <p class="world-travel-note ${worldTeleportUnlocked ? 'unlocked' : 'locked'}">${worldTeleportUnlocked
+          ? '星界装置已启动。可以传送到各世界入口；上方快速传送仍只前往已到访的城镇和宝可梦中心。'
+          : '世界传送尚未解锁。请先到真新镇右侧调查星界装置并启动它。'}</p>
+        <div class="world-travel-grid">
+          ${worlds.map((world) => {
+            const locked = !worldTeleportUnlocked;
+            const disabled = locked || world.current;
+            const planned = world.status === 'planned';
+            const status = locked
+              ? '传送装置尚未启动'
+              : world.current
+                ? '当前世界'
+                : planned
+                  ? '入口可探索，完整主线剧情待制作'
+                  : '可以传送';
+            return `
+              <article class="world-travel-card ${world.current ? 'current' : ''} ${locked ? 'locked' : ''} ${planned ? 'planned' : ''}" data-world-card="${escapeHtml(world.id)}">
+                <div class="world-travel-card-head">
+                  <span class="world-travel-kind">${planned ? '规划世界' : '可玩世界'}</span>
+                  <strong>${escapeHtml(world.name)}</strong>
+                </div>
+                <small>${escapeHtml(world.subtitle)}</small>
+                <span class="world-travel-book">${escapeHtml(world.bookLabel)}</span>
+                <button class="world-travel-button" type="button" data-world-travel="${escapeHtml(world.id)}" ${disabled ? 'disabled' : ''}>
+                  ${locked ? '尚未解锁' : world.current ? '当前世界' : '传送前往'}
+                </button>
+                <span class="world-travel-status">${status}</span>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
       <h3 class="map-section-title">当前可玩 · 第一章 · 尼比篇</h3>
       <div class="route-map">
         ${stages.map((stage, index) => `
@@ -794,6 +1184,28 @@ export class UIManager {
       </div>
       <div class="map-tip">第一章主线：击败小茂与沿路训练家，调查月见山石板，再战胜三名道馆学徒和小刚。课程已覆盖 8 册、${TOTAL_MODULE_COUNT} 个 Module、${TOTAL_WORD_COUNT} 个词条；答错不会卡关，宝可梦倒下后会回到最近的中心。</div>
     `);
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('[data-travel-map]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        const mapId = button.dataset.travelMap as MapId | undefined;
+        if (!mapId || button.disabled) return;
+        const destination = destinations.find((entry) => entry.id === mapId);
+        if (!destination || !destination.unlocked || destination.current) return;
+        this.closeModal();
+        options.onTravel?.(mapId);
+      });
+    });
+    this.modalLayer.querySelectorAll<HTMLButtonElement>('[data-world-travel]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        const worldId = button.dataset.worldTravel;
+        if (!worldId || button.disabled || !worldTeleportUnlocked) return;
+        const world = worlds.find((entry) => entry.id === worldId);
+        if (!world || world.current) return;
+        this.closeModal();
+        options.onTravelWorld?.(worldId);
+      });
+    });
   }
 
   showSettings(): void {
@@ -860,7 +1272,7 @@ export class UIManager {
     const toggle = document.getElementById('setting-reduced-effects') as HTMLInputElement | null;
     toggle?.addEventListener('change', () => {
       state.settings.reducedEffects = toggle.checked;
-      this.battleUi.dataset.reducedEffects = toggle.checked ? 'true' : 'false';
+      this.syncReducedEffects();
       saveNow();
       this.showToast(toggle.checked ? '已减少闪光与镜头震动' : '已恢复完整战斗特效', 'good');
     });
@@ -948,23 +1360,169 @@ export class UIManager {
     });
   }
 
-  showNurse(onHeal: () => void): void {
+  showNurse(onHeal: () => void, onTrainingChanged?: () => void): void {
+    let resultMessage = '';
+    let resultTone: 'good' | 'bad' = 'good';
+
+    const speciesName = (speciesId: string): string => SPECIES[speciesId]?.name ?? speciesId;
+
+    const describeUpgrade = (result: CenterTrainingSuccess): string => {
+      const pokemon = result.growth.pokemon;
+      const levelCopy = result.growth.levelsGained > 1
+        ? `连升 ${result.growth.levelsGained} 级，达到 Lv.${pokemon.level}`
+        : result.growth.levelsGained === 1
+          ? `升到了 Lv.${pokemon.level}`
+          : `获得了 ${result.growth.xpGained} 经验`;
+      const parts = [`${speciesName(result.speciesAfter)} ${levelCopy}！花费 ${result.cost} 金币。`];
+      if (result.growth.learnedMoves.length > 0) {
+        parts.push(`学会了新招式：${result.growth.learnedMoves.map((move) => move.name).join('、')}！`);
+      }
+      if (result.growth.evolution) {
+        parts.push(`${speciesName(result.growth.evolution.from)} 进化成了 ${speciesName(result.growth.evolution.to)}！`);
+      }
+      return parts.join(' ');
+    };
+
+    const renderTrainingCards = (): string => {
+      if (state.party.length === 0) {
+        return '<p class="training-empty">队伍里还没有宝可梦。先去选择或收服伙伴，再来进行经验特训吧。</p>';
+      }
+      return state.party.map((pokemon, index) => {
+        const species = speciesOf(pokemon);
+        const name = species?.name ?? pokemon.speciesId;
+        const maxed = pokemon.level >= 100;
+        const xpToNext = maxed ? 0 : xpToNextLevel(pokemon.level);
+        const xpNeeded = xpNeededForNextLevel(pokemon);
+        const cost = trainingCostForPokemon(pokemon);
+        const coinsNeeded = Math.max(0, cost - state.coins);
+        const insufficient = !maxed && coinsNeeded > 0;
+        const statusClass = maxed ? 'maxed' : insufficient ? 'locked' : 'good';
+        const statusText = maxed
+          ? '已达最高等级 Lv.100'
+          : insufficient
+            ? `金币不足，还差 ${coinsNeeded} 金币`
+            : `可升级至 Lv.${pokemon.level + 1}`;
+        const buttonLabel = maxed
+          ? '已满级'
+          : insufficient
+            ? `金币不足 · 还差 ${coinsNeeded} 金币`
+            : `升级到 Lv.${pokemon.level + 1}（${cost} 金币）`;
+        const buttonAria = maxed
+          ? `${name} 已达最高等级 Lv.100`
+          : insufficient
+            ? `金币不足，升级 ${name} 还需要 ${coinsNeeded} 金币`
+            : `花费 ${cost} 金币将 ${name} 从 Lv.${pokemon.level} 升级到 Lv.${pokemon.level + 1}`;
+        return `
+          <article class="training-card ${maxed ? 'is-maxed' : insufficient ? 'is-locked' : ''}"
+            data-training-pokemon="${index}"
+            data-level="${pokemon.level}"
+            data-xp="${pokemon.xp ?? 0}"
+            data-xp-to-next="${xpToNext}"
+            data-hp="${pokemon.hp}"
+            data-max-hp="${pokemon.maxHp}"
+            data-cost="${cost}"
+            aria-label="${escapeHtml(name)} Lv.${pokemon.level} 经验特训">
+            <div class="training-card-head">
+              ${pokemonImage(pokemon.speciesId, 'training-art')}
+              <div class="training-identity">
+                <b data-training-name>${escapeHtml(name)}</b>
+                <span class="training-level" data-training-level>Lv.${pokemon.level}</span>
+              </div>
+            </div>
+            ${typePills(species.types)}
+            <div class="training-stats">
+              <span data-training-hp>HP ${pokemon.hp}/${pokemon.maxHp}</span>
+              <span data-training-xp>EXP ${pokemon.xp ?? 0}/${maxed ? 'MAX' : xpToNext}</span>
+              <span data-training-xp-needed>距离下一级还需 ${xpNeeded} 经验</span>
+            </div>
+            <div class="mini-hp"><i style="width:${hpPercent(pokemon)}%"></i></div>
+            <div class="mini-xp"><i style="width:${xpPercent(pokemon)}%"></i></div>
+            <div class="training-cost-row">
+              <span>1 金币 = ${TRAINING_XP_PER_COIN} 经验</span>
+              <b data-training-cost>${cost} 金币</b>
+            </div>
+            <div class="training-status ${statusClass}" data-training-status>${statusText}</div>
+            <button class="comic-button training-upgrade" type="button"
+              data-training-upgrade="${index}"
+              aria-label="${escapeHtml(buttonAria)}"
+              ${maxed || insufficient ? 'disabled' : ''}>${buttonLabel}</button>
+          </article>
+        `;
+      }).join('');
+    };
+
+    const renderTrainingPanel = (): string => `
+      <div class="training-head">
+        <div>
+          <h3 id="training-title">经验特训 · 金币升级</h3>
+          <p>
+            <span class="training-conversion" data-training-conversion>1 金币 = ${TRAINING_XP_PER_COIN} 经验</span>
+            每次特训消耗升至下一级所需金币，直接升 1 级；溢出经验按正常规则结算。
+          </p>
+        </div>
+        <span class="training-coins">当前金币：<b data-training-coins>${state.coins}</b></span>
+      </div>
+      <div class="training-result" data-training-result data-tone="${resultTone}" role="status" aria-live="polite" tabindex="-1"${resultMessage ? '' : ' hidden'}>${escapeHtml(resultMessage)}</div>
+      <div class="training-grid">${renderTrainingCards()}</div>
+    `;
+
+    const bindTrainingButtons = (): void => {
+      this.modalLayer.querySelectorAll<HTMLButtonElement>('[data-training-upgrade]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const index = Number(button.dataset.trainingUpgrade);
+          if (!Number.isInteger(index)) return;
+          const result = upgradePokemonAtCenter(index);
+          if (result.ok) {
+            audio.playSfx('purchase');
+            if (result.growth.levelsGained > 0) audio.playSfx('levelUp');
+            resultMessage = describeUpgrade(result);
+            resultTone = 'good';
+          } else {
+            resultMessage = result.reason === 'max-level'
+              ? '已达最高等级 Lv.100，无法继续特训。'
+              : result.reason === 'insufficient-coins'
+                ? `金币不足，还差 ${result.coinsNeeded} 金币。`
+                : '未找到该队伍成员。';
+            resultTone = 'bad';
+          }
+          const panelBody = this.modalLayer.querySelector<HTMLElement>('[data-training-body]');
+          if (panelBody) {
+            panelBody.innerHTML = renderTrainingPanel();
+            bindTrainingButtons();
+          }
+          if (result.ok) {
+            onTrainingChanged?.();
+            const nextButton = this.modalLayer.querySelector<HTMLButtonElement>(`[data-training-upgrade="${index}"]`);
+            if (nextButton && !nextButton.disabled) {
+              nextButton.focus({ preventScroll: true });
+            } else {
+              this.modalLayer.querySelector<HTMLElement>('[data-training-result]')?.focus({ preventScroll: true });
+            }
+          }
+        });
+      });
+    };
+
     this.openModal(`
       <div class="modal-kicker">宝可梦中心</div>
-      <h2 class="modal-title">休息一下</h2>
-      <p class="modal-subtitle">乔伊小姐会免费治疗全部宝可梦，并恢复它们的单词斗志。</p>
+      <h2 class="modal-title">乔伊小姐的照料</h2>
+      <p class="modal-subtitle">免费恢复全部宝可梦的 HP，也可以用金币为队伍成员安排经验特训。</p>
       <div class="nurse-panel">
         <div class="nurse-heart">♥</div>
         <div><b>全部队伍成员</b><p>HP 将恢复至最大值</p></div>
       </div>
       <button class="comic-button primary" id="heal-confirm">请治疗我的宝可梦</button>
-    `);
-    document.getElementById('heal-confirm')?.addEventListener('click', () => {
+      <section class="training-section" data-training-panel aria-labelledby="training-title">
+        <div data-training-body>${renderTrainingPanel()}</div>
+      </section>
+    `, { wide: true, closeLabel: '关闭宝可梦中心' });
+    this.modalLayer.querySelector('#heal-confirm')?.addEventListener('click', () => {
       healParty();
       audio.playSfx('heal');
       this.closeModal();
       onHeal();
     });
+    bindTrainingButtons();
   }
 
   showEnding(onContinue: () => void): void {
@@ -997,7 +1555,7 @@ export class UIManager {
     this.hideWorldControls();
     this.battleUi.classList.remove('hidden');
     this.battleUi.dataset.battleMode = view.mode;
-    this.battleUi.dataset.reducedEffects = state.settings.reducedEffects === true ? 'true' : 'false';
+    this.syncReducedEffects();
     const rule = view.mode === 'wild'
       ? '野外交战 · 野生宝可梦不能对战，只能投出精灵球收服'
       : view.mode === 'gym'
@@ -1066,7 +1624,7 @@ export class UIManager {
           ${enemyTotal > 1 ? `<span class="battle-count">${enemyIndex + 1}/${enemyTotal}</span>` : ''}
         </div>
         <div class="battle-type-row">
-          <span class="type-pill" style="--type-color:${TYPE_COLORS[enemySpecies.type]}">${TYPE_LABELS[enemySpecies.type]}</span>
+          ${typePills(enemySpecies.types)}
           <span class="battle-hp-text hp-${enemyState}" id="enemy-hp-text">${enemy.hp}/${enemy.maxHp}</span>
         </div>
         <div class="hp-track hp-${enemyState}"><i id="enemy-hp" style="width:${hpPercent(enemy)}%"></i></div>
@@ -1080,7 +1638,7 @@ export class UIManager {
           ${playerTotal > 1 ? `<span class="battle-count">${playerIndex + 1}/${playerTotal}</span>` : ''}
         </div>
         <div class="battle-type-row">
-          <span class="type-pill" style="--type-color:${TYPE_COLORS[playerSpecies.type]}">${TYPE_LABELS[playerSpecies.type]}</span>
+          ${typePills(playerSpecies.types)}
           <span class="battle-hp-text hp-${playerState}" id="player-hp-text">${player.hp}/${player.maxHp}</span>
         </div>
         <div class="hp-track hp-${playerState}"><i id="player-hp" style="width:${hpPercent(player)}%"></i></div>
@@ -1552,6 +2110,23 @@ export class UIManager {
     });
   }
 
+  showAreaBanner(mapId: MapId, name: string, subtitle: string): void {
+    if (this.areaBannerMap === mapId) return;
+    this.areaBannerMap = mapId;
+    const title = this.areaBanner.querySelector<HTMLElement>('.area-banner-title');
+    const sub = this.areaBanner.querySelector<HTMLElement>('.area-banner-sub');
+    if (title) title.textContent = name;
+    if (sub) sub.textContent = subtitle;
+    if (this.areaBannerTimer !== null) window.clearTimeout(this.areaBannerTimer);
+    this.areaBanner.classList.remove('show');
+    void this.areaBanner.offsetWidth;
+    this.areaBanner.classList.add('show');
+    this.areaBannerTimer = window.setTimeout(() => {
+      this.areaBanner.classList.remove('show');
+      this.areaBannerTimer = null;
+    }, 2700);
+  }
+
   showToast(text: string, tone: 'normal' | 'good' | 'warn' = 'normal'): void {
     const duplicate = [...this.toastLayer.querySelectorAll<HTMLElement>('.game-toast')]
       .some((existing) => existing.textContent === text);
@@ -1560,14 +2135,23 @@ export class UIManager {
     toast.className = `game-toast ${tone}`;
     toast.textContent = text;
     this.toastLayer.appendChild(toast);
-    window.setTimeout(() => toast.classList.add('show'), 10);
-    window.setTimeout(() => {
+    const schedule = (callback: () => void, delay: number): void => {
+      const timer = window.setTimeout(() => {
+        this.toastTimers.delete(timer);
+        callback();
+      }, delay);
+      this.toastTimers.add(timer);
+    };
+    schedule(() => toast.classList.add('show'), 10);
+    schedule(() => {
       toast.classList.remove('show');
-      window.setTimeout(() => toast.remove(), 300);
+      schedule(() => toast.remove(), 300);
     }, 2600);
   }
 
   clearToasts(): void {
+    for (const timer of this.toastTimers) window.clearTimeout(timer);
+    this.toastTimers.clear();
     this.toastLayer.replaceChildren();
   }
 

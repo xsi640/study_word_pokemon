@@ -25,7 +25,8 @@ export function resolvePlayerDamage(
 ): DamageOutcome {
   const attackerSpecies = SPECIES[attacker.speciesId];
   const defenderSpecies = SPECIES[defender.speciesId];
-  const multiplier = typeMultiplier(move.type, defenderSpecies.type);
+  const multiplier = typeMultiplier(move.type, defenderSpecies.types);
+  if (multiplier === 0) return { damage: 0, multiplier, crit: false };
   const crit = random() < 0.16;
   const variance = 0.9 + random() * 0.2;
   const damage = Math.max(
@@ -50,7 +51,8 @@ export function resolveEnemyDamage(
   damageScale = 1
 ): DamageOutcome {
   const defenderSpecies = SPECIES[defender.speciesId];
-  const multiplier = typeMultiplier(move.type, defenderSpecies.type);
+  const multiplier = typeMultiplier(move.type, defenderSpecies.types);
+  if (multiplier === 0) return { damage: 0, multiplier, crit: false };
   const variance = 0.9 + random() * 0.2;
   const damage = Math.max(
     4,
@@ -71,8 +73,8 @@ function scoreMove(
   lastMoveId: string | undefined,
   random: RandomSource
 ): number {
-  const playerType = SPECIES[player.speciesId].type;
-  const effectiveness = typeMultiplier(move.type, playerType);
+  const playerTypes = SPECIES[player.speciesId].types;
+  const effectiveness = typeMultiplier(move.type, playerTypes);
   return move.power * 0.8 + effectiveness * 16 + random() * 5 - (move.id === lastMoveId ? 12 : 0);
 }
 
@@ -86,8 +88,8 @@ export function chooseEnemyMove(
   const moves = enemy.moves.length > 0 ? enemy.moves : SPECIES[enemy.speciesId].moves;
   if (moves.length === 1 || mode === 'wild') return pickRandom(moves, random);
 
-  const playerType = SPECIES[player.speciesId].type;
-  const superEffective = moves.filter((move) => typeMultiplier(move.type, playerType) > 1.2);
+  const playerTypes = SPECIES[player.speciesId].types;
+  const superEffective = moves.filter((move) => typeMultiplier(move.type, playerTypes) > 1);
 
   if (mode === 'trainer') {
     if (superEffective.length > 0 && random() < 0.72) return pickRandom(superEffective, random);

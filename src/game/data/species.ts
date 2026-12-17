@@ -1,4 +1,5 @@
 import type { ElementType, MoveDefinition, MoveEffect, QuizKind, SpeciesDefinition } from '../types';
+import { POKEMON_CATALOG } from './pokemon-catalog';
 
 const move = (
   id: string,
@@ -46,183 +47,223 @@ export const MOVES = {
   hyperFang: move('hyper-fang', '必杀门牙', 'normal', 'context', 26, '读懂句子，亮出门牙猛咬。', 'hyper-fang')
 } satisfies Record<string, MoveDefinition>;
 
-export const SPECIES: Record<string, SpeciesDefinition> = {
-  bulbasaur: {
-    id: 'bulbasaur',
-    name: '妙蛙种子',
-    enName: 'Bulbasaur',
-    type: 'grass',
-    baseHp: 62,
-    attack: 12,
-    description: '背上的种子会吸收阳光，是擅长词义题的草系伙伴。',
-    moves: [MOVES.vineWhip, MOVES.seedBomb, MOVES.petalDance, tackle('listen', 12)],
-    rarity: 'common'
-  },
-  charmander: {
-    id: 'charmander',
-    name: '小火龙',
-    enName: 'Charmander',
-    type: 'fire',
-    baseHp: 58,
-    attack: 13,
-    description: '尾巴上的火焰很有精神，擅长听音题的火系伙伴。',
-    moves: [MOVES.scratch, MOVES.ember, MOVES.fireFang, MOVES.flameWheel],
-    rarity: 'common'
-  },
-  squirtle: {
-    id: 'squirtle',
-    name: '杰尼龟',
-    enName: 'Squirtle',
-    type: 'water',
-    baseHp: 66,
-    attack: 11,
-    description: '遇到难题会缩进龟壳思考，擅长拼写题的水系伙伴。',
-    moves: [MOVES.bubble, MOVES.waterGun, MOVES.shellShot, MOVES.aquaJet],
-    rarity: 'common'
-  },
-  rattata: {
-    id: 'rattata',
-    name: '小拉达',
-    enName: 'Rattata',
-    type: 'normal',
-    baseHp: 38,
-    attack: 9,
-    description: '动作很快，常在草丛里追着单词卡片跑。',
-    moves: [MOVES.quickAttack, MOVES.bite, MOVES.hyperFang, tackle('spelling', 13)],
-    rarity: 'common'
-  },
-  pidgey: {
-    id: 'pidgey',
-    name: '波波',
-    enName: 'Pidgey',
-    type: 'flying',
-    baseHp: 40,
-    attack: 9,
-    description: '会把听到的英文单词唱成鸟鸣。',
-    moves: [MOVES.gust, MOVES.wingAttack, tackle('listen', 11), tackle('spelling', 13)],
-    rarity: 'common'
-  },
-  caterpie: {
-    id: 'caterpie',
-    name: '绿毛虫',
-    enName: 'Caterpie',
-    type: 'bug',
-    baseHp: 42,
-    attack: 8,
-    description: '喜欢在树叶上慢慢拼写单词。',
-    moves: [MOVES.stringShot, MOVES.bugBite, tackle('meaning', 11), tackle('spelling', 12)],
-    rarity: 'common'
-  },
-  pikachu: {
-    id: 'pikachu',
-    name: '皮卡丘',
-    enName: 'Pikachu',
-    type: 'electric',
-    baseHp: 48,
-    attack: 12,
-    description: '森林里的稀有伙伴，会把单词变成闪电。',
-    moves: [MOVES.thunderShock, MOVES.thunderWave, MOVES.quickAttack, MOVES.thunderbolt],
-    rarity: 'rare'
-  },
-  zubat: {
-    id: 'zubat',
-    name: '超音蝠',
-    enName: 'Zubat',
-    type: 'poison',
-    baseHp: 40,
-    attack: 9,
-    description: '靠回声辨认单词，在山洞里飞来飞去。',
-    moves: [MOVES.poisonSting, MOVES.bite, tackle('listen', 11), tackle('spelling', 13)],
-    rarity: 'common'
-  },
-  geodude: {
-    id: 'geodude',
-    name: '小拳石',
-    enName: 'Geodude',
-    type: 'rock',
-    baseHp: 52,
-    attack: 11,
-    description: '硬邦邦的岩石伙伴，喜欢把单词刻在石头上。',
-    moves: [MOVES.rockThrow, MOVES.defenseCurl, tackle('meaning', 12), tackle('spelling', 14)],
-    rarity: 'common'
-  },
-  ekans: {
-    id: 'ekans',
-    name: '阿柏蛇',
-    enName: 'Ekans',
-    type: 'poison',
-    baseHp: 44,
-    attack: 10,
-    description: '火箭队常用的蛇形宝可梦，会偷走单词卡片。',
-    moves: [MOVES.poisonSting, MOVES.bite, tackle('meaning', 12), tackle('context', 13)],
-    rarity: 'common'
-  },
-  koffing: {
-    id: 'koffing',
-    name: '瓦斯弹',
-    enName: 'Koffing',
-    type: 'poison',
-    baseHp: 46,
-    attack: 10,
-    description: '会喷出让人咳嗽的浓雾，火箭队小兵的伙伴。',
-    moves: [MOVES.smog, MOVES.acid, tackle('listen', 11), tackle('meaning', 13)],
-    rarity: 'common'
-  },
-  onix: {
-    id: 'onix',
-    name: '大岩蛇',
-    enName: 'Onix',
-    type: 'rock',
-    baseHp: 72,
-    attack: 13,
-    description: '尼比道馆的岩石巨蛇，身体像一条长长的单词隧道。',
-    moves: [MOVES.rockTomb, MOVES.rockThrow, MOVES.harden, MOVES.megaPunch],
-    rarity: 'boss'
-  }
+const LEGACY_MOVES: Record<string, MoveDefinition[]> = {
+  bulbasaur: [MOVES.vineWhip, MOVES.seedBomb, MOVES.petalDance, tackle('listen', 12)],
+  charmander: [MOVES.scratch, MOVES.ember, MOVES.fireFang, MOVES.flameWheel],
+  squirtle: [MOVES.bubble, MOVES.waterGun, MOVES.shellShot, MOVES.aquaJet],
+  rattata: [MOVES.quickAttack, MOVES.bite, MOVES.hyperFang, tackle('spelling', 13)],
+  pidgey: [MOVES.gust, MOVES.wingAttack, tackle('listen', 11), tackle('spelling', 13)],
+  caterpie: [MOVES.stringShot, MOVES.bugBite, tackle('meaning', 11), tackle('spelling', 12)],
+  pikachu: [MOVES.thunderShock, MOVES.thunderWave, MOVES.quickAttack, MOVES.thunderbolt],
+  zubat: [MOVES.poisonSting, MOVES.bite, tackle('listen', 11), tackle('spelling', 13)],
+  geodude: [MOVES.rockThrow, MOVES.defenseCurl, tackle('meaning', 12), tackle('spelling', 14)],
+  ekans: [MOVES.poisonSting, MOVES.bite, tackle('meaning', 12), tackle('context', 13)],
+  koffing: [MOVES.smog, MOVES.acid, tackle('listen', 11), tackle('meaning', 13)],
+  onix: [MOVES.rockTomb, MOVES.rockThrow, MOVES.harden, MOVES.megaPunch]
 };
 
-export const STARTERS = ['bulbasaur', 'charmander', 'squirtle'] as const;
+const moveFromId = (moveId: string): MoveDefinition => {
+  if (moveId.startsWith('tackle-')) {
+    return tackle(moveId.slice('tackle-'.length) as QuizKind, 12);
+  }
+  const move = MOVES[moveId as keyof typeof MOVES];
+  if (!move) throw new Error(`Unknown move: ${moveId}`);
+  return move;
+};
+
+export const SPECIES: Record<string, SpeciesDefinition> = POKEMON_CATALOG.reduce<Record<string, SpeciesDefinition>>(
+  (species, entry) => {
+    species[entry.id] = {
+      id: entry.id,
+      name: entry.name,
+      enName: entry.enName,
+      nationalDex: entry.nationalDex,
+      types: entry.types,
+      baseHp: entry.baseHp,
+      attack: entry.attack,
+      description: entry.description,
+      moves: LEGACY_MOVES[entry.id] ?? entry.moveIds.map(moveFromId),
+      habitats: entry.habitats,
+      habitatNote: entry.habitatNote,
+      evolutionText: entry.evolutionText,
+      rarity: entry.rarity
+    };
+    return species;
+  },
+  {}
+);
+
+export const STARTERS = ['pikachu', 'bulbasaur', 'charmander', 'squirtle'] as const;
+
+export const ELEMENT_TYPES: ElementType[] = [
+  'normal',
+  'fire',
+  'water',
+  'electric',
+  'grass',
+  'ice',
+  'fighting',
+  'poison',
+  'ground',
+  'flying',
+  'psychic',
+  'bug',
+  'rock',
+  'ghost',
+  'dragon',
+  'dark',
+  'steel',
+  'fairy'
+];
 
 export const TYPE_LABELS: Record<ElementType, string> = {
   normal: '一般',
-  grass: '草',
   fire: '火',
   water: '水',
   electric: '电',
-  bug: '虫',
-  flying: '飞行',
+  grass: '草',
+  ice: '冰',
+  fighting: '格斗',
   poison: '毒',
+  ground: '地面',
+  flying: '飞行',
+  psychic: '超能力',
+  bug: '虫',
   rock: '岩石',
-  ground: '地面'
+  ghost: '幽灵',
+  dragon: '龙',
+  dark: '恶',
+  steel: '钢',
+  fairy: '妖精'
 };
 
 export const TYPE_COLORS: Record<ElementType, string> = {
   normal: '#9b9b86',
-  grass: '#4fae63',
   fire: '#e85d3d',
   water: '#3f8fd4',
   electric: '#f0c419',
-  bug: '#8bbf3f',
-  flying: '#87a6d8',
+  grass: '#4fae63',
+  ice: '#6dc6d8',
+  fighting: '#c5573f',
   poison: '#a45cb6',
+  ground: '#c49b5a',
+  flying: '#87a6d8',
+  psychic: '#e86691',
+  bug: '#8bbf3f',
   rock: '#a58b64',
-  ground: '#c49b5a'
+  ghost: '#7166b0',
+  dragon: '#6657cf',
+  dark: '#66564c',
+  steel: '#8fa3b8',
+  fairy: '#e58ac9'
 };
 
-const TYPE_ADVANTAGE: Partial<Record<ElementType, ElementType[]>> = {
-  fire: ['grass', 'bug'],
-  water: ['fire', 'rock', 'ground'],
-  grass: ['water', 'rock', 'ground'],
-  electric: ['water', 'flying'],
-  rock: ['fire', 'flying', 'bug'],
-  ground: ['electric', 'fire', 'poison', 'rock'],
-  bug: ['grass'],
-  flying: ['grass', 'bug'],
-  poison: ['grass']
+type TypeChartEntry = {
+  superEffective: ElementType[];
+  notVeryEffective: ElementType[];
+  noEffect: ElementType[];
 };
 
-export function typeMultiplier(attack: ElementType, defense: ElementType): number {
-  if (TYPE_ADVANTAGE[attack]?.includes(defense)) return 1.6;
-  if (TYPE_ADVANTAGE[defense]?.includes(attack)) return 0.7;
-  return 1;
+export const TYPE_CHART: Record<ElementType, TypeChartEntry> = {
+  normal: {
+    superEffective: [],
+    notVeryEffective: ['rock', 'steel'],
+    noEffect: ['ghost']
+  },
+  fire: {
+    superEffective: ['grass', 'ice', 'bug', 'steel'],
+    notVeryEffective: ['fire', 'water', 'rock', 'dragon'],
+    noEffect: []
+  },
+  water: {
+    superEffective: ['fire', 'ground', 'rock'],
+    notVeryEffective: ['water', 'grass', 'dragon'],
+    noEffect: []
+  },
+  electric: {
+    superEffective: ['water', 'flying'],
+    notVeryEffective: ['electric', 'grass', 'dragon'],
+    noEffect: ['ground']
+  },
+  grass: {
+    superEffective: ['water', 'ground', 'rock'],
+    notVeryEffective: ['fire', 'grass', 'poison', 'flying', 'bug', 'dragon', 'steel'],
+    noEffect: []
+  },
+  ice: {
+    superEffective: ['grass', 'ground', 'flying', 'dragon'],
+    notVeryEffective: ['fire', 'water', 'ice', 'steel'],
+    noEffect: []
+  },
+  fighting: {
+    superEffective: ['normal', 'ice', 'rock', 'dark', 'steel'],
+    notVeryEffective: ['poison', 'flying', 'psychic', 'bug', 'fairy'],
+    noEffect: ['ghost']
+  },
+  poison: {
+    superEffective: ['grass', 'fairy'],
+    notVeryEffective: ['poison', 'ground', 'rock', 'ghost'],
+    noEffect: ['steel']
+  },
+  ground: {
+    superEffective: ['fire', 'electric', 'poison', 'rock', 'steel'],
+    notVeryEffective: ['grass', 'bug'],
+    noEffect: ['flying']
+  },
+  flying: {
+    superEffective: ['grass', 'fighting', 'bug'],
+    notVeryEffective: ['electric', 'rock', 'steel'],
+    noEffect: []
+  },
+  psychic: {
+    superEffective: ['fighting', 'poison'],
+    notVeryEffective: ['psychic', 'steel'],
+    noEffect: ['dark']
+  },
+  bug: {
+    superEffective: ['grass', 'psychic', 'dark'],
+    notVeryEffective: ['fire', 'fighting', 'poison', 'flying', 'ghost', 'steel', 'fairy'],
+    noEffect: []
+  },
+  rock: {
+    superEffective: ['fire', 'ice', 'flying', 'bug'],
+    notVeryEffective: ['fighting', 'ground', 'steel'],
+    noEffect: []
+  },
+  ghost: {
+    superEffective: ['psychic', 'ghost'],
+    notVeryEffective: ['dark'],
+    noEffect: ['normal']
+  },
+  dragon: {
+    superEffective: ['dragon'],
+    notVeryEffective: ['steel'],
+    noEffect: ['fairy']
+  },
+  dark: {
+    superEffective: ['psychic', 'ghost'],
+    notVeryEffective: ['fighting', 'dark', 'fairy'],
+    noEffect: []
+  },
+  steel: {
+    superEffective: ['ice', 'rock', 'fairy'],
+    notVeryEffective: ['fire', 'water', 'electric', 'steel'],
+    noEffect: []
+  },
+  fairy: {
+    superEffective: ['fighting', 'dragon', 'dark'],
+    notVeryEffective: ['fire', 'poison', 'steel'],
+    noEffect: []
+  }
+};
+
+export function typeMultiplier(attack: ElementType, defense: ElementType | ElementType[]): number {
+  const defenders = Array.isArray(defense) ? defense : [defense];
+  return defenders.reduce((multiplier, defender) => {
+    const chart = TYPE_CHART[attack];
+    if (chart.noEffect.includes(defender)) return multiplier * 0;
+    if (chart.superEffective.includes(defender)) return multiplier * 2;
+    if (chart.notVeryEffective.includes(defender)) return multiplier * 0.5;
+    return multiplier;
+  }, 1);
 }

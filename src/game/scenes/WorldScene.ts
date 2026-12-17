@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { MAPS } from '../data/maps';
 import { SPECIES, TYPE_COLORS } from '../data/species';
-import { wordSourceForMap, wordSourceForModules } from '../data/chapters';
+import { WORLDS, worldForMap, wordSourceForMap, wordSourceForModules } from '../data/chapters';
 import { makeQuestion } from '../core/quiz-engine';
 import { InputActions, type InputAction } from '../core/input-actions';
 import { flashCamera } from '../core/effects';
@@ -12,14 +12,17 @@ import {
   goToCenter,
   hasFlag,
   makePokemon,
+  markMapVisited,
   markSeen,
   recordAnswer,
   requestSave,
   saveNow,
   setFlag,
-  state
+  state,
+  WORLD_TELEPORT_FLAG
 } from '../core/game-state';
-import { ui } from '../ui/ui-manager';
+import { ui, type MapTravelDestination, type WorldTravelDestination } from '../ui/ui-manager';
+import { WorldAtmosphere } from './world-atmosphere';
 import type {
   BattleSnapshot,
   EncounterTableEntry,
@@ -33,7 +36,7 @@ import type {
 const TILE = 48;
 const WALK_STEP_MS = 150;
 const BLOCKED = new Set(['T', 'w', 'B', 'W', 'R', '#', 'S']);
-const COLLIDE_PROPS = new Set(['sign', 'rock', 'cave']);
+const COLLIDE_PROPS = new Set(['sign', 'rock', 'cave', 'waygate']);
 const HERO_SHEET: Record<PlayerCharacter, string> = {
   red: 'hero_red',
   misty: 'npc_misty',
@@ -63,6 +66,21 @@ const TRAINER_SPRITE: Record<string, string> = {
   girl: 'trainer_misty',
   mom: 'trainer_mom-johto'
 };
+const CENTER_MAPS = new Set<MapId>(['centerPallet', 'centerViridian', 'centerPewter']);
+const MAP_TRAVEL_POINTS: Array<{
+  id: MapId;
+  label: string;
+  kind: MapTravelDestination['kind'];
+  x: number;
+  y: number;
+}> = [
+  { id: 'pallet', label: '真新镇', kind: 'town', x: 13, y: 12 },
+  { id: 'centerPallet', label: '真新宝可梦中心', kind: 'center', x: 13, y: 13 },
+  { id: 'viridian', label: '常磐市', kind: 'town', x: 13, y: 10 },
+  { id: 'centerViridian', label: '常磐宝可梦中心', kind: 'center', x: 13, y: 13 },
+  { id: 'pewter', label: '尼比市', kind: 'town', x: 13, y: 7 },
+  { id: 'centerPewter', label: '尼比宝可梦中心', kind: 'center', x: 13, y: 13 }
+];
 
 export interface WildSpawn {
   id: string;
@@ -133,6 +151,8 @@ export class WorldScene extends Phaser.Scene {
   private challengersEngaged = new Set<string>();
   private challengePending = false;
   private challengeWatcher: Phaser.Time.TimerEvent | null = null;
+  private waygateGraphics: Phaser.GameObjects.Graphics[] = [];
+  private atmosphere: WorldAtmosphere | null = null;
 
   constructor() {
     super('WorldScene');
@@ -157,6 +177,7 @@ export class WorldScene extends Phaser.Scene {
     this.challengePending = false;
     this.challengeWatcher?.remove(false);
     this.challengeWatcher = null;
+    this.waygateGraphics.length = 0;
     this.map = MAPS[state.currentMap];
     if (!this.map) {
       state.currentMap = 'pallet';
@@ -164,7 +185,9 @@ export class WorldScene extends Phaser.Scene {
       state.playerY = 12;
       this.map = MAPS.pallet;
     }
+    markMapVisited(state.currentMap);
     audio.play(musicTrackForMap(state.currentMap));
+    audio.setAmbience(state.currentMap);
 
     state.playerX = Phaser.Math.Clamp(state.playerX, 1, this.map.width - 2);
     state.playerY = Phaser.Math.Clamp(state.playerY, 1, this.map.height - 2);
@@ -179,10 +202,15 @@ export class WorldScene extends Phaser.Scene {
     this.createPlayer();
     this.setupCamera();
     this.setupInput();
+    this.atmosphere?.destroy();
+    this.atmosphere = new WorldAtmosphere(this);
+    this.atmosphere.create(state.currentMap);
 
     ui.showHUD();
     this.refreshHud();
+    ui.bindHUD(this.controlHandlers());
     ui.showWorldControls(this.controlHandlers());
+    ui.showAreaBanner(state.currentMap, this.map.name, this.map.subtitle);
 
     this.cameras.main.fadeIn(220, 17, 21, 43);
     if (pendingToast) {
@@ -205,7 +233,6 @@ export class WorldScene extends Phaser.Scene {
 
   private refreshHud(): void {
     ui.updateHUD(this.map.name, this.map.subtitle);
-    ui.bindHUD(this.controlHandlers());
   }
 
   private setupCamera(): void {
@@ -225,15 +252,31 @@ export class WorldScene extends Phaser.Scene {
       move_right: () => { void this.tryMove(1, 0); },
       interact: () => { void this.interact(); },
       dex: () => this.openMenu(() => ui.showDex()),
+      pokedex: () => this.openMenu(() => ui.showPokemonDex()),
       party: () => this.openMenu(() => ui.showParty()),
       bag: () => this.openMenu(() => ui.showBag()),
-      map: () => this.openMenu(() => ui.showMap()),
+      map: () => this.openMenu(() => ui.showMap({
+        destinations: this.mapTravelDestinations(),
+        onTravel: (mapId) => { this.travelTo(mapId); },
+        worlds: this.worldTravelDestinations(),
+        worldTeleportUnlocked: hasFlag(WORLD_TELEPORT_FLAG),
+        onTravelWorld: (worldId) => { this.travelToWorld(worldId); }
+      })),
       settings: () => this.openMenu(() => ui.showSettings()),
       cancel: () => { ui.dismissTopModal(); }
     });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.inputActions?.destroy();
       this.inputActions = null;
+      this.challengeWatcher?.remove(false);
+      this.challengeWatcher = null;
+      this.atmosphere?.destroy();
+      this.atmosphere = null;
+      this.buildingPlates.length = 0;
+      this.npcLabels.length = 0;
+      this.grassTiles.length = 0;
+      this.grassTileByKey.clear();
+      this.clearWaygateGraphics();
     });
   }
 
@@ -665,23 +708,74 @@ export class WorldScene extends Phaser.Scene {
       gym: 'building_gym_pewter',
       museum: 'building_museum'
     };
+    const accentByStyle: Record<string, number> = {
+      house: 0xde5149,
+      lab: 0x4e97b7,
+      center: 0xde5149,
+      mart: 0x4a80ba,
+      gym: 0xb7a27c,
+      museum: 0xc9a052
+    };
     this.map.buildings.forEach((building) => {
       const px = building.x * TILE;
       const py = building.y * TILE;
       const w = building.w * TILE;
       const h = building.h * TILE;
       const key = buildingKeys[building.style] ?? 'building_house_red';
-      const image = this.add.image(px + w / 2, py + h - 6, key).setOrigin(0.5, 1);
       const source = this.textures.get(key).getSourceImage() as HTMLImageElement;
       const scale = Math.max(1, Math.floor((w - 14) / source.width));
+      const centerX = px + w / 2;
+      const bottom = py + h - 6;
+      const accent = accentByStyle[building.style] ?? accentByStyle.house;
+
+      const base = this.add.graphics().setDepth(4 + building.y);
+      base.fillStyle(0xffe5a3, 0.1);
+      base.fillEllipse(centerX, bottom - 10, w * 0.94, 34);
+      base.fillStyle(0x102b1c, 0.2);
+      base.fillEllipse(centerX, bottom + 2, w * 0.86, 18);
+      base.fillStyle(0xcbb894, 1);
+      base.fillRect(px + w * 0.08, bottom - 5, w * 0.84, 9);
+      base.fillStyle(0xf1dfbb, 0.92);
+      base.fillRect(px + w * 0.08 + 2, bottom - 5, w * 0.84 - 4, 3);
+      base.lineStyle(2, 0x342b37, 0.72);
+      base.strokeRect(px + w * 0.08, bottom - 5, w * 0.84, 9);
+
+      const stepWidth = Math.max(58, Math.min(110, w * 0.26));
+      base.fillStyle(0xd4c099, 1);
+      base.fillRect(centerX - stepWidth / 2 - 9, bottom + 10, stepWidth + 18, 7);
+      base.lineStyle(2, 0x342b37, 0.78);
+      base.strokeRect(centerX - stepWidth / 2 - 9, bottom + 10, stepWidth + 18, 7);
+      base.fillStyle(0xe9d6b0, 1);
+      base.fillRect(centerX - stepWidth / 2, bottom + 3, stepWidth, 7);
+      base.fillStyle(0xf8ebcd, 0.9);
+      base.fillRect(centerX - stepWidth / 2 + 3, bottom + 3, stepWidth - 6, 2);
+      base.lineStyle(2, 0x342b37, 0.86);
+      base.strokeRect(centerX - stepWidth / 2, bottom + 3, stepWidth, 7);
+
+      if (building.style !== 'gym' && building.style !== 'museum') {
+        const planterWidth = Math.max(28, Math.min(54, w * 0.16));
+        [centerX - stepWidth / 2 - planterWidth - 12, centerX + stepWidth / 2 + 12].forEach((planterX) => {
+          base.fillStyle(0x95633d, 1);
+          base.fillRect(planterX, bottom + 2, planterWidth, 8);
+          base.fillStyle(0xc78e5c, 0.9);
+          base.fillRect(planterX + 2, bottom + 2, planterWidth - 4, 2);
+          base.lineStyle(2, 0x342b37, 0.78);
+          base.strokeRect(planterX, bottom + 2, planterWidth, 8);
+          base.fillStyle(0x4d8746, 0.95);
+          base.fillCircle(planterX + planterWidth * 0.24, bottom, 4);
+          base.fillCircle(planterX + planterWidth * 0.74, bottom + 1, 4);
+          base.fillStyle(accent, 0.95);
+          base.fillCircle(planterX + planterWidth * 0.48, bottom - 4, 3.2);
+          base.fillStyle(0xf5d25a, 1);
+          base.fillCircle(planterX + planterWidth * 0.82, bottom - 3, 2.4);
+        });
+      }
+
+      const image = this.add.image(centerX, bottom, key).setOrigin(0.5, 1);
       image.setScale(scale);
       image.setDepth(5 + building.y);
 
-      const shadow = this.add.graphics().setDepth(4 + building.y);
-      shadow.fillStyle(0x12301c, 0.18);
-      shadow.fillEllipse(px + w / 2, py + h - 8, w * 0.86, 20);
-
-      const spriteTop = py + h - 6 - source.height * scale;
+      const spriteTop = bottom - source.height * scale;
       const plate = this.add.text(0, 0, building.label, {
         fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
         fontSize: '13px',
@@ -740,28 +834,63 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private drawProps(): void {
+    this.clearWaygateGraphics();
     this.map.props.forEach((prop) => {
       const px = prop.x * TILE + TILE / 2;
       const py = prop.y * TILE + TILE / 2;
+      if (prop.kind === 'waygate') {
+        this.drawWaygate(px, py);
+        return;
+      }
       const g = this.add.graphics().setDepth(py / 10);
       if (prop.kind === 'sign') {
+        g.fillStyle(0x14301c, 0.18);
+        g.fillEllipse(px, py + 17, 30, 9);
         g.fillStyle(0x7f5738, 1);
-        g.fillRect(px - 2, py, 4, 18);
+        g.fillRect(px - 3, py - 1, 6, 19);
+        g.fillStyle(0xb68454, 0.9);
+        g.fillRect(px - 2, py, 2, 16);
+        g.fillStyle(0x4a3224, 0.9);
+        g.fillRect(px - 9, py + 15, 18, 4);
+        g.fillStyle(0x5e4026, 0.75);
+        g.fillRect(px - 12, py - 13, 30, 20);
         g.fillStyle(0xd9bd87, 1);
         g.fillRect(px - 17, py - 20, 34, 24);
+        g.fillStyle(0xefd8a7, 0.85);
+        g.fillRect(px - 14, py - 18, 28, 4);
         g.lineStyle(3, 0x171522, 1);
         g.strokeRect(px - 17, py - 20, 34, 24);
         g.lineStyle(2, 0x6c4a2f, 1);
         g.lineBetween(px - 9, py - 12, px + 9, py - 12);
         g.lineBetween(px - 9, py - 6, px + 5, py - 6);
+        g.fillStyle(0x5e4026, 0.9);
+        g.fillCircle(px - 12, py - 16, 1.4);
+        g.fillCircle(px + 12, py - 16, 1.4);
       } else if (prop.kind === 'flower') {
-        g.fillStyle(0xef6b6b, 1);
-        g.fillCircle(px - 7, py, 4);
-        g.fillStyle(0xf4d34e, 1);
-        g.fillCircle(px + 7, py + 4, 4);
-        g.fillStyle(0xffffff, 1);
-        g.fillCircle(px, py - 6, 3);
+        const variant = (prop.x * 7 + prop.y * 13) % 3;
+        const petal = variant === 0 ? 0xef6b6b : variant === 1 ? 0xf4d34e : 0xf2a0c4;
+        g.fillStyle(0x1a3a21, 0.16);
+        g.fillEllipse(px, py + 9, 38, 11);
+        g.lineStyle(2, 0x3f7a45, 0.95);
+        g.lineBetween(px - 3, py + 8, px - 8, py - 2);
+        g.lineBetween(px + 5, py + 8, px + 9, py + 1);
+        g.fillStyle(0x5c9a51, 0.95);
+        g.fillEllipse(px - 10, py + 4, 9, 5);
+        g.fillEllipse(px + 11, py + 5, 8, 5);
+        g.fillStyle(petal, 1);
+        g.fillCircle(px - 8, py - 4, 4);
+        g.fillCircle(px - 3, py - 8, 4);
+        g.fillCircle(px - 12, py - 8, 3.5);
+        g.fillStyle(0xf7dc66, 1);
+        g.fillCircle(px - 8, py - 6, 2.2);
+        g.fillStyle(0xfff7e5, 1);
+        g.fillCircle(px + 8, py + 1, 3.6);
+        g.fillStyle(0xf3a8c3, 0.95);
+        g.fillCircle(px + 5, py - 2, 2.5);
+        g.fillCircle(px + 11, py - 2, 2.5);
       } else if (prop.kind === 'rock') {
+        g.fillStyle(0x18341f, 0.2);
+        g.fillEllipse(px, py + 14, 34, 10);
         g.fillStyle(0x9b9487, 1);
         g.beginPath();
         g.moveTo(px - 14, py + 12);
@@ -771,26 +900,160 @@ export class WorldScene extends Phaser.Scene {
         g.lineTo(px + 8, py + 13);
         g.closePath();
         g.fillPath();
+        g.fillStyle(0xc7c1b2, 0.88);
+        g.beginPath();
+        g.moveTo(px - 10, py - 7);
+        g.lineTo(px + 7, py - 12);
+        g.lineTo(px + 2, py - 2);
+        g.lineTo(px - 8, py + 1);
+        g.closePath();
+        g.fillPath();
+        g.fillStyle(0x6d746b, 0.5);
+        g.beginPath();
+        g.moveTo(px + 8, py - 2);
+        g.lineTo(px + 15, py + 4);
+        g.lineTo(px + 8, py + 13);
+        g.lineTo(px + 2, py + 5);
+        g.closePath();
+        g.fillPath();
+        g.fillStyle(0x72a65b, 0.9);
+        g.fillCircle(px - 9, py + 10, 4);
+        g.fillCircle(px - 4, py + 12, 3.2);
+        g.fillCircle(px - 13, py + 7, 2.4);
         g.lineStyle(3, 0x171522, 1);
+        g.beginPath();
+        g.moveTo(px - 14, py + 12);
+        g.lineTo(px - 10, py - 8);
+        g.lineTo(px + 8, py - 13);
+        g.lineTo(px + 15, py + 4);
+        g.lineTo(px + 8, py + 13);
+        g.closePath();
         g.strokePath();
       } else if (prop.kind === 'lamp') {
-        g.fillStyle(0x5f4a35, 1);
-        g.fillRect(px - 3, py - 16, 6, 32);
+        g.fillStyle(0xffdf85, 0.11);
+        g.fillCircle(px, py - 17, 34);
+        g.fillStyle(0x18341f, 0.2);
+        g.fillEllipse(px, py + 16, 28, 8);
+        g.fillStyle(0x403328, 1);
+        g.fillRect(px - 8, py + 13, 16, 5);
+        g.fillStyle(0x6a553e, 1);
+        g.fillRect(px - 3, py - 16, 6, 31);
+        g.fillStyle(0xa38763, 0.75);
+        g.fillRect(px - 2, py - 13, 2, 27);
+        g.fillStyle(0x403328, 1);
+        g.fillRect(px - 10, py - 20, 20, 5);
         g.fillStyle(0xf2d46b, 1);
         g.fillCircle(px, py - 22, 8);
+        g.fillStyle(0xfff3b8, 0.95);
+        g.fillCircle(px - 2, py - 24, 4.5);
+        g.fillStyle(0x403328, 1);
+        g.beginPath();
+        g.moveTo(px - 11, py - 28);
+        g.lineTo(px + 11, py - 28);
+        g.lineTo(px + 7, py - 34);
+        g.lineTo(px - 7, py - 34);
+        g.closePath();
+        g.fillPath();
         g.lineStyle(3, 0x171522, 1);
         g.strokeCircle(px, py - 22, 8);
       } else if (prop.kind === 'cave') {
+        g.fillStyle(0x0f1627, 0.3);
+        g.fillEllipse(px, py + 25, 72, 20);
+        g.fillStyle(0x625a70, 1);
+        g.fillCircle(px, py - 10, 31);
         g.fillStyle(0x50485a, 1);
         g.fillCircle(px, py - 8, 28);
+        g.fillStyle(0x817693, 0.62);
+        g.fillCircle(px - 11, py - 17, 9);
+        g.fillCircle(px + 17, py - 7, 6);
         g.lineStyle(4, 0x171522, 1);
-        g.strokeCircle(px, py - 8, 28);
+        g.strokeCircle(px, py - 10, 31);
         g.fillStyle(0x171522, 1);
         g.fillEllipse(px, py + 3, 30, 38);
         g.fillStyle(0x2b2433, 1);
         g.fillEllipse(px, py + 6, 20, 28);
+        g.fillStyle(0x5e7f96, 0.44);
+        g.fillEllipse(px - 5, py - 2, 6, 13);
+        g.fillStyle(0x8fcfe4, 0.35);
+        g.fillCircle(px - 7, py - 12, 2.2);
+        g.fillCircle(px + 8, py - 7, 1.5);
       }
     });
+  }
+
+  private clearWaygateGraphics(): void {
+    this.waygateGraphics.forEach((graphics) => graphics.destroy());
+    this.waygateGraphics.length = 0;
+  }
+
+  private refreshWaygates(): void {
+    this.clearWaygateGraphics();
+    this.map.props.forEach((prop) => {
+      if (prop.kind !== 'waygate') return;
+      this.drawWaygate(prop.x * TILE + TILE / 2, prop.y * TILE + TILE / 2);
+    });
+  }
+
+  private drawWaygate(px: number, py: number): void {
+    const unlocked = hasFlag(WORLD_TELEPORT_FLAG);
+    const g = this.add.graphics().setDepth(py / 10);
+    this.waygateGraphics.push(g);
+
+    if (unlocked) {
+      g.fillStyle(0x8b5cf6, 0.2);
+      g.fillCircle(px, py - 8, 34);
+      g.fillStyle(0x67e8f9, 0.18);
+      g.fillCircle(px, py - 8, 23);
+    } else {
+      g.fillStyle(0x0f1627, 0.16);
+      g.fillCircle(px, py - 6, 26);
+    }
+
+    g.fillStyle(0x171522, 0.24);
+    g.fillEllipse(px, py + 17, 42, 13);
+    g.fillStyle(0x39364d, 1);
+    g.fillEllipse(px, py + 13, 36, 13);
+    g.fillStyle(0x5b5874, 1);
+    g.fillRect(px - 15, py - 2, 30, 15);
+    g.fillStyle(unlocked ? 0x7c5ce6 : 0x504f63, 1);
+    g.fillRect(px - 12, py - 5, 24, 5);
+    g.fillStyle(0x2c2a3e, 1);
+    g.fillEllipse(px, py + 13, 22, 8);
+    g.lineStyle(3, 0x171522, 1);
+    g.strokeRect(px - 15, py - 5, 30, 19);
+    g.strokeEllipse(px, py + 13, 36, 13);
+
+    g.fillStyle(0x262338, 1);
+    g.fillRect(px - 5, py - 24, 10, 20);
+    g.lineStyle(2, 0x171522, 1);
+    g.strokeRect(px - 5, py - 24, 10, 20);
+
+    if (unlocked) {
+      g.fillStyle(0x67e8f9, 0.28);
+      g.fillCircle(px, py - 31, 17);
+      g.lineStyle(4, 0x67e8f9, 1);
+      g.strokeCircle(px, py - 31, 12);
+      g.lineStyle(2, 0xc4b5fd, 1);
+      g.strokeCircle(px, py - 31, 7);
+      g.fillStyle(0xa78bfa, 1);
+      g.fillCircle(px, py - 31, 5);
+      g.fillStyle(0xf0fdff, 0.95);
+      g.fillCircle(px - 2, py - 33, 2);
+      g.fillStyle(0x99f6e4, 0.9);
+      g.fillCircle(px + 12, py - 17, 2.2);
+      g.fillCircle(px - 13, py - 12, 1.8);
+      g.fillCircle(px + 10, py - 43, 1.5);
+    } else {
+      g.fillStyle(0x8b95aa, 0.55);
+      g.fillCircle(px, py - 31, 9);
+      g.fillStyle(0x3d465b, 1);
+      g.fillCircle(px, py - 31, 6);
+      g.lineStyle(2, 0x171522, 1);
+      g.strokeCircle(px, py - 31, 9);
+      g.fillStyle(0x687389, 0.65);
+      g.fillRect(px - 8, py + 1, 16, 2);
+      g.fillRect(px - 10, py + 6, 20, 2);
+    }
   }
 
   private createNpcs(): void {
@@ -991,6 +1254,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   update(time: number): void {
+    this.atmosphere?.update(time);
     this.updateGrassVisuals(time);
     this.updateBuildingPlates();
     this.updateNpcLabels();
@@ -1046,7 +1310,6 @@ export class WorldScene extends Phaser.Scene {
     if (portal) {
       this.moving = false;
       this.playHeroFacing(false);
-      this.transitioning = true;
       this.goToMap(portal);
       return;
     }
@@ -1314,6 +1577,18 @@ export class WorldScene extends Phaser.Scene {
     };
     const [dx, dy] = facingOffsets[state.facing] ?? [0, 1];
     const prop = this.propAt(state.playerX + dx, state.playerY + dy);
+    if (prop?.kind === 'waygate') {
+      if (!hasFlag(WORLD_TELEPORT_FLAG)) {
+        setFlag(WORLD_TELEPORT_FLAG);
+        saveNow();
+        audio.playSfx('confirm');
+        this.refreshWaygates();
+        ui.showToast('星界装置已启动！按 M 打开地图前往其他世界', 'good');
+      } else {
+        ui.showToast('星界传送已启动，按 M 打开地图前往其他世界', 'good');
+      }
+      return;
+    }
     if (prop?.text) {
       const blocked =
         (prop.requireFlag && !hasFlag(prop.requireFlag)) ||
@@ -1369,6 +1644,8 @@ export class WorldScene extends Phaser.Scene {
     if (npc.action === 'nurse') {
       await ui.showDialogue(npc.dialogue, npc.name);
       const centerByMap: Record<string, MapId> = {
+        pallet: 'centerPallet',
+        centerPallet: 'centerPallet',
         viridian: 'centerViridian',
         centerViridian: 'centerViridian',
         pewter: 'centerPewter',
@@ -1379,10 +1656,15 @@ export class WorldScene extends Phaser.Scene {
         state.lastCenter = { map: centerMap, x: 13, y: 13 };
         saveNow();
       }
-      ui.showNurse(() => {
-        this.refreshHud();
-        ui.showToast('队伍恢复满 HP！', 'good');
-      });
+      ui.showNurse(
+        () => {
+          this.refreshHud();
+          ui.showToast('队伍恢复满 HP！', 'good');
+        },
+        () => {
+          this.refreshHud();
+        }
+      );
       return;
     }
 
@@ -1553,17 +1835,80 @@ export class WorldScene extends Phaser.Scene {
     this.time.delayedCall(230, () => this.scene.start('BattleScene'));
   }
 
-  private goToMap(portal: PortalDefinition): void {
+  private mapTravelDestinations(): MapTravelDestination[] {
+    const visited = new Set(state.visitedMaps);
+    return MAP_TRAVEL_POINTS.map((point) => ({
+      id: point.id,
+      label: point.label,
+      kind: point.kind,
+      unlocked: visited.has(point.id),
+      current: state.currentMap === point.id
+    }));
+  }
+
+  private worldTravelDestinations(): WorldTravelDestination[] {
+    const currentWorldId = worldForMap(state.currentMap)?.id;
+    return WORLDS.map((world) => ({
+      id: world.id,
+      name: world.name,
+      subtitle: world.subtitle,
+      bookLabel: world.bookLabel,
+      current: currentWorldId === world.id,
+      status: world.status
+    }));
+  }
+
+  private travelToWorld(worldId: string): void {
+    if (this.transitioning || this.moving) return;
+    if (!hasFlag(WORLD_TELEPORT_FLAG)) {
+      audio.playSfx('warning');
+      ui.showToast('世界传送尚未解锁，请先在真新镇启动星界装置', 'warn');
+      return;
+    }
+    const world = WORLDS.find((entry) => entry.id === worldId);
+    if (!world || !MAPS[world.entryMap]) {
+      audio.playSfx('warning');
+      ui.showToast('未找到可前往的世界', 'warn');
+      return;
+    }
+    if (worldForMap(state.currentMap)?.id === world.id) return;
+    this.transitionToMap(world.entryMap, world.entryX, world.entryY);
+  }
+
+  private transitionToMap(targetMap: MapId, targetX: number, targetY: number): void {
+    const target = MAPS[targetMap];
+    if (!target) return;
     this.transitioning = true;
     this.moving = false;
     ui.clearToasts();
-    state.currentMap = portal.targetMap;
-    state.playerX = portal.targetX;
-    state.playerY = portal.targetY;
-    audio.play(musicTrackForMap(portal.targetMap));
+    state.currentMap = targetMap;
+    state.playerX = Phaser.Math.Clamp(targetX, 1, target.width - 2);
+    state.playerY = Phaser.Math.Clamp(targetY, 1, target.height - 2);
+    markMapVisited(targetMap);
+    if (CENTER_MAPS.has(targetMap)) {
+      state.lastCenter = { map: targetMap, x: state.playerX, y: state.playerY };
+    }
+    audio.play(musicTrackForMap(targetMap));
+    audio.setAmbience(targetMap);
     saveNow();
     ui.hideWorldControls();
     this.cameras.main.fadeOut(170, 17, 21, 43);
     this.time.delayedCall(180, () => this.scene.restart());
+  }
+
+  private travelTo(mapId: MapId): void {
+    if (this.transitioning || this.moving) return;
+    const point = MAP_TRAVEL_POINTS.find((entry) => entry.id === mapId);
+    if (!point || !state.visitedMaps.includes(mapId)) {
+      audio.playSfx('warning');
+      ui.showToast('尚未到访该地点，抵达后解锁', 'warn');
+      return;
+    }
+    if (state.currentMap === mapId) return;
+    this.transitionToMap(mapId, point.x, point.y);
+  }
+
+  private goToMap(portal: PortalDefinition): void {
+    this.transitionToMap(portal.targetMap, portal.targetX, portal.targetY);
   }
 }
