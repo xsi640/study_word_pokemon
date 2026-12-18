@@ -7,6 +7,29 @@
 > 本节记录用户暂停工作时的真实状态。以下历史章节保留之前已完成工作的记录，但本轮新建的 `src/game/art/qstyle/` 尚未接入游戏，不能按“已完成”或“已验收”处理。
 > 2026-12-18 提交状态：用户已明确要求“提交推送”，本节所述项目源码、文档和截图已纳入本次提交；`.serena/` 与 `test/_*` 本地临时文件未提交。`qstyle` 仍处于实验状态。
 
+### 本轮进展（2026-12-18）：Q 版主角立绘已接入训练家头像与战斗纹理
+
+- 用户否定程序化 A/B/C/D 候选图与新生成的通用训练家概念图，要求以宝可梦**主角官方立绘**为基底转 Q 版并接入游戏看到效果。
+- 最终以赤红/小智等官方角色图为基底，用图像生成转出 16 张 Q 版概念图，放于 `docs/q-character-concepts/`（赤红正面/奔跑、小遥、小霞、小刚、大木博士、小茂、妈妈、护士乔伊、武藏、小次郎、布兰登、捕虫少年、店员、短裤小子、路人男性）。
+- 已处理 12 张为透明背景 640×800 立绘：`public/q-portraits/trainer_*.png`（浏览器 Canvas 边缘 flood-fill 抠背景 + 裁切缩放）。概念图原文件保留在 `docs/q-character-concepts/`。
+- **代码改动（最小）**：
+  - `src/game/art/trainer-art.ts`：`trainerPortraitDataUri` 改为返回新立绘 URL；`ensureTrainerPortraits` 改为在 preload 阶段用 `scene.load.image` 按原 12 个 `trainer_*` 纹理 key 加载新图；保留 `createFallbackPortraitCanvas` 作为程序化回退。
+  - `src/game/scenes/PreloadScene.ts`：`ensureTrainerPortraits(this)` 从 `create()` 移到 `preload()`。
+  - 12 个纹理 key、640×800 尺寸、UI `<img src>` 用法与战斗场景 `this.add.image(key)` 调用方式均保持不变。
+- **验证**：`tsc -b` 与 Vite 生产构建通过（仅既有 chunk 警告；`dist/` 清空受环境 safe-delete 拦截，改用 `--outDir dist-check --emptyOutDir false` 验证后移入被忽略的 `dist/_buildverify/`）；`BASE_URL=http://127.0.0.1:5199 npm run test:e2e` 全通过；无头浏览器确认选角页 4 张新头像（小智/小霞/小遥/小悠）均 640×800 加载成功且视觉正确，Phaser `trainer_*` 纹理来源为 IMG（新图，像素含红帽/肤色），控制台错误 0。
+- **范围边界**：本次只替换训练家立绘（选角卡、继续游戏头像、战斗训练家立绘）；**地图行走角色仍是旧程序化 Q 版图集**（`chibi-art.ts`/`character-art.ts`），因为 AI 静态立绘无法直接生成 9 帧行走动画，未改动。
+- **版权**：新立绘以官方角色图为基底生成，仅适合个人非公开使用；来源图下载在 `searched-images/`（工具产物）。
+
+### 历史进展（2026-12-18）：候选图导出与验收（已被上方新方案取代）
+
+- 用户本轮指令“先做 2”，即交接文档“下一步”第 1–2 项：先导出可见候选图并做轻量检查。已在不接入游戏、不改业务代码、不调用本地视觉模型、仅用无头 Playwright Chromium 的前提下完成。
+- **新增交付文件**（首次创建，未替换任何游戏内截图）：
+  - `docs/character-styles-preview.png`（2152×1210）：四列 A/B/C/D 对比预览板，每列用各自 `profile.paper` 底色，含风格标题、tagline、特性、红色全身立绘与 5 位角色（小霞/小遥/小刚/大木博士/捕虫少年）通用性小图。
+  - `docs/character-styles/A.png`、`B.png`、`C.png`、`D.png`（各 720×1000）：四套风格独立候选图，含全身立绘与角色小图。
+- **生成方式**：Vite dev server 页面内动态 `import('/src/game/art/qstyle/{renderer,styles}.ts')` 与 `chibi-art.ts`，`drawQPortrait` 绘到 640×800 透明画布，按 alpha 包围盒自适应缩放后合成到候选图，避免 B/D 风格 `minY=0` 触顶被裁切。生成脚本为临时文件 `test/_render_qstyle_preview.mjs`，不提交。
+- **验收结果**：4 张独立图均 720×1000、预览板 2152×1210；控制台错误与页面错误均为 0；人物 alpha 包围盒完整、无裁切；白色贴纸边像素 D=4907 / A=229（约 21 倍），确认 D 风格模切白边真实存在；已逐张目检预览板及 A/B/D 独立图，四套风格视觉语言差异明显（A 高光大眼立体、B 睫毛虹膜赛璐璐、C 豆豆眼淡彩、D 星芒眼白边），无造型破损或明显越界。
+- **仍未完成**：用户尚未挑选风格；未把任何 `qstyle` 接入 `character-art.ts`／`trainer-art.ts` 或游戏场景；未重拍 README／设计文档截图；未针对 `qstyle` 重跑 e2e。下一步是按用户反馈迭代或在选定后接入。
+
 ### 当前任务目标
 
 - 用户对上一版游戏内 Q 版人物仍不满意，要求参考宝可梦系列及其他优秀 Q 版作品重做人物造型，先给出几套候选让他们挑选。

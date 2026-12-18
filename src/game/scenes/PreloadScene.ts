@@ -12,11 +12,11 @@ export class PreloadScene extends Phaser.Scene {
     Object.keys(SPECIES).forEach((speciesId) => {
       this.load.image(speciesId, `${import.meta.env.BASE_URL}sprites/${speciesId}.png`);
     });
+    ensureTrainerPortraits(this);
   }
 
   create(): void {
     CHARACTER_TEXTURE_KEYS.forEach((key) => createCharacterTexture(this, key));
-    ensureTrainerPortraits(this);
     this.createHeroAnimations('hero_red', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_may', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_brendan', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
