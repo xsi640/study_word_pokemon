@@ -883,7 +883,11 @@ export class BattleScene extends Phaser.Scene {
     this.enemySprite = this.add.sprite(944, 220, this.enemy.speciesId).setScale(spriteScale).setDepth(10);
     this.playerSprite = this.add.sprite(330, 410, this.player.speciesId).setScale(spriteScale).setDepth(11).setFlipX(true);
     if (this.snapshot.trainerSprite && this.textures.exists(this.snapshot.trainerSprite)) {
-      this.trainerImage = this.add.image(1160, 218, this.snapshot.trainerSprite).setScale(1.32).setDepth(9).setAlpha(0.96);
+      this.trainerImage = this.add.image(1168, 350, this.snapshot.trainerSprite)
+        .setOrigin(0.5, 1)
+        .setDisplaySize(200, 250)
+        .setDepth(9)
+        .setAlpha(0.98);
     }
     this.enemyIdleTween = this.startIdleTween(this.enemySprite, 7, 1300);
     this.playerIdleTween = this.startIdleTween(this.playerSprite, 5, 1100);

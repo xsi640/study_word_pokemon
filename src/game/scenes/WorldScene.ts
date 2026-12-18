@@ -24,6 +24,8 @@ import {
 import { ui, type MapTravelDestination, type WorldTravelDestination } from '../ui/ui-manager';
 import { WorldAtmosphere } from './world-atmosphere';
 import { ensureWorldArtTextures, WORLD_ART } from '../art/world-art';
+import { ensureGroundTexture } from '../art/ground-art';
+import { CHARACTER_BASELINE_Y, CHARACTER_FRAME_HEIGHT } from '../art/character-art';
 import type {
   BattleSnapshot,
   EncounterTableEntry,
@@ -37,6 +39,9 @@ import type {
 
 const TILE = 48;
 const WALK_STEP_MS = 150;
+const CHARACTER_SCALE = 0.55;
+const CHARACTER_ORIGIN_Y = CHARACTER_BASELINE_Y / CHARACTER_FRAME_HEIGHT;
+const CHARACTER_SHADOW_OFFSET_Y = 4;
 const BLOCKED = new Set(['T', 'w', 'B', 'W', 'R', '#', 'S']);
 const COLLIDE_PROPS = new Set(['sign', 'rock', 'cave', 'waygate', 'altar']);
 const CAVE_MAP_IDS = new Set<MapId>(DUNGEON_MAP_IDS);
@@ -199,6 +204,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#78b6ae');
     ensureWorldArtTextures(this);
     this.drawTerrain();
+    this.drawScenery();
     this.drawBuildings();
     this.drawProps();
     this.createNpcs();
@@ -372,24 +378,11 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private drawTerrain(): void {
-    if (this.map.isIndoor) {
-      for (let y = 0; y < this.map.height; y += 1) {
-        for (let x = 0; x < this.map.width; x += 1) {
-          const tile = this.tileAt(x, y);
-          const key = tile === 'W'
-            ? WORLD_ART.indoor.wall
-            : tile === 'D'
-              ? WORLD_ART.indoor.door
-              : WORLD_ART.indoor.floors[this.tileHash(x, y, 3) % WORLD_ART.indoor.floors.length];
-          this.add.image(x * TILE + TILE / 2, y * TILE + TILE / 2, key)
-            .setOrigin(0.5)
-            .setDisplaySize(TILE, TILE)
-            .setDepth(0);
-        }
-      }
-      return;
-    }
-    this.drawTileImages();
+    const key = ensureGroundTexture(this, this.map, TILE);
+    this.add.image(0, 0, key)
+      .setOrigin(0)
+      .setDisplaySize(this.map.width * TILE, this.map.height * TILE)
+      .setDepth(0);
   }
 
   private tileHash(x: number, y: number, salt = 0): number {
@@ -487,42 +480,15 @@ export class WorldScene extends Phaser.Scene {
     });
   }
 
-  private drawTileImages(): void {
-    const shore = this.add.graphics().setDepth(1);
+  private drawScenery(): void {
+    if (this.map.isIndoor || CAVE_MAP_IDS.has(this.map.id)) return;
     const shades = this.add.graphics().setDepth(3);
-    const isCave = CAVE_MAP_IDS.has(this.map.id);
-
     for (let y = 0; y < this.map.height; y += 1) {
       for (let x = 0; x < this.map.width; x += 1) {
         const tile = this.tileAt(x, y);
         const px = x * TILE + TILE / 2;
         const py = y * TILE + TILE / 2;
         const hash = this.tileHash(x, y);
-
-        if (isCave) {
-          const wall = tile === 'R' || tile === '#' || tile === 'T';
-          const key = wall
-            ? WORLD_ART.caveWall[this.tileHash(x, y, 11) % WORLD_ART.caveWall.length]
-            : WORLD_ART.caveFloor[this.tileHash(x, y, 12) % WORLD_ART.caveFloor.length];
-          this.add.image(px, py, key)
-            .setOrigin(0.5)
-            .setDisplaySize(TILE, TILE)
-            .setDepth(0);
-          continue;
-        }
-
-        let baseKey: string;
-        if (tile === 'w') baseKey = WORLD_ART.water[(x + y * 4) % WORLD_ART.water.length];
-        else if (tile === 'G') baseKey = WORLD_ART.tallGrass[hash % WORLD_ART.tallGrass.length];
-        else if (tile === 'p' || tile === 'D') baseKey = WORLD_ART.path[hash % WORLD_ART.path.length];
-        else if (tile === 'f') baseKey = WORLD_ART.meadow[hash % WORLD_ART.meadow.length];
-        else if (tile === 'R') baseKey = WORLD_ART.stone[hash % WORLD_ART.stone.length];
-        else baseKey = WORLD_ART.grass[hash % WORLD_ART.grass.length];
-
-        this.add.image(px, py, baseKey)
-          .setOrigin(0.5)
-          .setDisplaySize(TILE, TILE)
-          .setDepth(0);
 
         if (tile === 'T' || tile === '#') {
           const treeKey = WORLD_ART.trees[this.tileHash(x, y, 23) % WORLD_ART.trees.length];
@@ -536,13 +502,11 @@ export class WorldScene extends Phaser.Scene {
           }
         }
 
-        if (tile === 'w') {
-          this.drawWaterEdge(shore, x, y, px, py);
-        } else if (tile === 'G') {
+        if (tile === 'G') {
           this.createGrassTilePatch(x, y, px, py, hash);
         }
 
-        if (tile === 'f' && (x * 7 + y * 11) % 3 === 0) {
+        if (tile === 'f' && (x * 7 + y * 11) % 5 === 0) {
           const offsetX = ((hash >> 4) % 11) - 5;
           const offsetY = ((hash >> 8) % 9) - 4;
           const flower = this.add.image(px + offsetX, py + 8 + offsetY, WORLD_ART.flowers[hash % WORLD_ART.flowers.length])
@@ -595,7 +559,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private drawGrassTile(tile: GrassTileVisual, time: number): void {
-    const shades = [0x5c8a48, 0x6f9853, 0x83a962, 0xa5c28b];
+    const shades = [0x69977a, 0x7ca684, 0x91b48d, 0xb8ce9f];
     const impact = Phaser.Math.Clamp((tile.impactUntil - time) / 420, 0, 1);
     const playerInTile = state.playerX === tile.x && state.playerY === tile.y;
     tile.back.clear();
@@ -615,7 +579,7 @@ export class WorldScene extends Phaser.Scene {
       const tipY = baseY - blade.height + bendY;
       const color = shades[blade.shade];
 
-      graphics.lineStyle(blade.width + 1, 0x476238, 0.22);
+      graphics.lineStyle(blade.width + 1, 0x51705a, 0.1);
       graphics.beginPath();
       graphics.moveTo(baseX, baseY);
       graphics.lineTo(midX, midY);
@@ -986,10 +950,10 @@ export class WorldScene extends Phaser.Scene {
       const sheet = NPC_SHEET[npc.sprite] ?? 'npc_youngster';
       if (npc.sprite === 'sign') return;
       const sprite = this.add.sprite(px, py, sheet, 0);
-      sprite.setOrigin(0.5, 0.9);
-      sprite.setScale(sheet === 'npc_little_girl' ? 3 : 1);
+      sprite.setOrigin(0.5, CHARACTER_ORIGIN_Y);
+      sprite.setScale(CHARACTER_SCALE);
       sprite.setDepth(py);
-      const shadow = this.add.ellipse(px, py + 12, 36, 12, 0x5a4a36, 0.23).setDepth(py - 1);
+      const shadow = this.add.ellipse(px, py + CHARACTER_SHADOW_OFFSET_Y, 40, 13, 0x5a4a36, 0.23).setDepth(py - 1);
       sprite.setData('shadow', shadow);
       this.npcSprites.set(npc.id, sprite);
       const isDone = npc.setFlag ? hasFlag(npc.setFlag) : false;
@@ -1006,7 +970,7 @@ export class WorldScene extends Phaser.Scene {
       this.npcLabels.push({
         text: label,
         worldX: px,
-        aboveY: py - sprite.displayHeight * 0.9 - 8,
+        aboveY: py - sprite.displayHeight * CHARACTER_ORIGIN_Y - 8,
         belowY: py + 32,
         span: Math.max(48, label.width / 2 + 16)
       });
@@ -1126,9 +1090,9 @@ export class WorldScene extends Phaser.Scene {
   private createPlayer(): void {
     const px = state.playerX * TILE + TILE / 2;
     const py = state.playerY * TILE + TILE / 2;
-    this.playerShadow = this.add.ellipse(px, py + 13, 38, 12, 0x5a4a36, 0.24).setDepth(py - 1);
-    this.player = this.add.sprite(px, py, this.heroSheet, 0).setOrigin(0.5, 0.9);
-    this.player.setScale(1);
+    this.playerShadow = this.add.ellipse(px, py + CHARACTER_SHADOW_OFFSET_Y, 40, 13, 0x5a4a36, 0.24).setDepth(py - 1);
+    this.player = this.add.sprite(px, py, this.heroSheet, 0).setOrigin(0.5, CHARACTER_ORIGIN_Y);
+    this.player.setScale(CHARACTER_SCALE);
     this.player.setDepth(py);
     this.playHeroFacing();
   }
@@ -1156,7 +1120,7 @@ export class WorldScene extends Phaser.Scene {
       this.tweens.add({
         targets: this.playerShadow,
         x: targetX,
-        y: targetY + 13,
+        y: targetY + CHARACTER_SHADOW_OFFSET_Y,
         duration,
         ease: 'Linear',
         onUpdate: () => this.playerShadow.setDepth(this.playerShadow.y - 1)

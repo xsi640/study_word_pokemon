@@ -1,12 +1,7 @@
 import Phaser from 'phaser';
 import { CHARACTER_TEXTURE_KEYS, createCharacterTexture } from '../art/character-art';
-import { toDataUri, trainerSvg } from '../art/svg';
+import { ensureTrainerPortraits } from '../art/trainer-art';
 import { SPECIES } from '../data/species';
-
-const TRAINER_SPRITES = [
-  'red', 'misty', 'may', 'brendan', 'brock', 'blue', 'oak', 'rocketgrunt',
-  'youngster', 'bugcatcher', 'nurse', 'mom-johto'
-] as const;
 
 export class PreloadScene extends Phaser.Scene {
   constructor() {
@@ -17,37 +12,11 @@ export class PreloadScene extends Phaser.Scene {
     Object.keys(SPECIES).forEach((speciesId) => {
       this.load.image(speciesId, `${import.meta.env.BASE_URL}sprites/${speciesId}.png`);
     });
-
-    this.load.spritesheet('npc_little_girl', `${import.meta.env.BASE_URL}overworld/little_girl.png`, {
-      frameWidth: 16,
-      frameHeight: 16
-    });
-
-    TRAINER_SPRITES.forEach((sprite) => {
-      this.load.image(`trainer_${sprite}`, `${import.meta.env.BASE_URL}trainers/${sprite}.png`);
-    });
-
-    [
-      'grass', 'grass_b', 'grass_c', 'grass_d',
-      'path', 'path_b',
-      'tree', 'tree_b', 'tree_c',
-      'water', 'water_b', 'water_c', 'water_d',
-      'flower',
-      'tallgrass', 'tallgrass_b', 'tallgrass_c', 'tallgrass_d',
-      'cave_floor', 'cave_wall', 'gym_floor', 'gym_wall'
-    ].forEach((tile) => {
-      this.load.image(`world_${tile}`, `${import.meta.env.BASE_URL}world/${tile}.png`);
-    });
-
-    ['house_red', 'lab', 'center', 'mart', 'gym_pewter', 'museum'].forEach((building) => {
-      this.load.image(`building_${building}`, `${import.meta.env.BASE_URL}world/${building}.png`);
-    });
-
-    this.load.svg('sign', toDataUri(trainerSvg('sign')), { width: 64, height: 80 });
   }
 
   create(): void {
     CHARACTER_TEXTURE_KEYS.forEach((key) => createCharacterTexture(this, key));
+    ensureTrainerPortraits(this);
     this.createHeroAnimations('hero_red', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_may', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_brendan', [0, 1, 2, 3, 4, 5, 6, 7, 8]);

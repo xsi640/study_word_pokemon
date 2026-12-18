@@ -2,6 +2,136 @@
 
 更新时间：2026-12-18
 
+## 最新交接（优先阅读）：Q 版人物候选图（2026-12-18，未完成）
+
+> 本节记录用户暂停工作时的真实状态。以下历史章节保留之前已完成工作的记录，但本轮新建的 `src/game/art/qstyle/` 尚未接入游戏，不能按“已完成”或“已验收”处理。
+> 2026-12-18 提交状态：用户已明确要求“提交推送”，本节所述项目源码、文档和截图已纳入本次提交；`.serena/` 与 `test/_*` 本地临时文件未提交。`qstyle` 仍处于实验状态。
+
+### 当前任务目标
+
+- 用户对上一版游戏内 Q 版人物仍不满意，要求参考宝可梦系列及其他优秀 Q 版作品重做人物造型，先给出几套候选让他们挑选。
+- 用户最新指令是：“你不用完整绘制完成，直接给我几个 Q 版人物的图，让我看就行。”因此当前优先交付应是可直接查看的几张候选图，不是完整动画系统、背面动作或游戏接入。
+- 用户还明确要求：“你直接给我看，不要去自己部署小模型。”禁止部署、加载或调用本地视觉模型；不要使用用户的 Chrome，只能使用无头浏览器（如 Playwright 自带 Chromium）或纯 Canvas 导出。
+
+### 已完成的工作
+
+- 之前会话已经交付并接入一版程序化 Q 版人物：`src/game/art/chibi-art.ts`，通过 `character-art.ts` 和 `trainer-art.ts` 供地图角色、NPC、选角头像与训练家立绘使用。该版是当前游戏实际运行的版本，不是本轮新建的 `qstyle`。
+- 本轮新增独立的四风格实验绘制模块 `src/game/art/qstyle/`：
+  - `paint.ts`（198 行）：Canvas 绘制基础工具和颜色工具。
+  - `styles.ts`（426 行）：定义四套风格配置、几何适配、调色板和渲染器接口。四套风格为 A `letsgo`（Let’s Go 手办／亮面渐变）、B `crystal`（晶灿动画／赛璐璐）、C `cafe`（咖啡馆棉花糖／扁平淡彩豆豆眼）、D `sticker`（口袋贴纸／高饱和星芒眼与白色模切边）。
+  - `renderer.ts`（2432 行）：基于 `ChibiLook` 的头身、头发、五官、服装、背包、手臂、姿态及道具的完整 Canvas 绘制实现；导出 `Q_STYLE_RENDERERS`、`createQStyleRenderer`、`drawQSprite`、`drawQPortrait`。
+- `renderer.ts` 已补齐头部合成、躯干、四肢、背包、围裙、围巾、茶杯、写字板、捕虫网、肖像姿态（标准／挥手／叉腰／插兜／抱臂／写字板／捕虫网／茶杯／交握）和地图道具姿态，并实现 D 风格的白色贴纸轮廓偏移绘制。
+- 本轮最后一次代码改动后运行 `npm run build` 成功（TypeScript 类型检查和 Vite 生产构建均通过，仅有既有的主包 chunk 大于 500 kB 警告）。
+- 本轮未生成任何候选图文件，未修改游戏业务文件；交接后重跑 `npm run build` 与 `BASE_URL=http://127.0.0.1:5201 npm run test:e2e` 均通过，但这两项检查不会实际导入或渲染 `qstyle`。
+
+### 尚未完成的工作
+
+- 尚未生成用户真正想看的 Q 版人物候选图，也没有可供用户挑选的预览板或图片链接。
+- 尚未在浏览器中运行 `qstyle/renderer.ts`，未确认 Canvas 运行期是否抛错，未检查四套风格实际画面、人物比例、道具位置、白色描边、透明背景与导出尺寸。
+- 尚未让用户选风格，也未将任何 `qstyle` 风格接入 `character-art.ts`、`trainer-art.ts` 或游戏场景。
+- 尚未基于新风格重拍 README／设计文档截图，未更新 README 或 `docs/game-design.md`。
+- 尚未针对 `qstyle` 重跑 `npm run test:e2e`。
+
+### 修改过的主要文件及修改目的
+
+- `src/game/art/qstyle/paint.ts`（新增，已提交）：四风格共用的 Canvas 路径、渐变、渐变填充和颜色调节工具。
+- `src/game/art/qstyle/styles.ts`（新增，已提交）：四套 Q 版风格的几何、调色板、描边、眼睛与发型规则，以及 `QStyleRenderer` 接口。
+- `src/game/art/qstyle/renderer.ts`（新增，已提交）：四风格人物绘制器主体。本轮在此文件完成躯干、道具、手臂姿态、头部合成、`drawFigureWithBorder` 以及对外导出。此前会话已留下该文件前半部分；本轮仅追加、修正该实验模块，未触碰业务代码。
+- 以下为更早会话的成果，不是本轮新增；按用户“提交推送”要求，与 `qstyle` 一并纳入本次提交：
+  - 已修改并提交：`README.md`、`TASK.md`、`docs/game-design.md`、`docs/screenshots/*.png`（10 张）、`src/game/art/character-art.ts`、`src/game/art/world-art.ts`、`src/game/scenes/BattleScene.ts`、`src/game/scenes/PreloadScene.ts`、`src/game/scenes/WorldScene.ts`、`src/game/ui/ui-manager.ts`、`src/styles.css`。
+  - 新增并提交：`src/game/art/chibi-art.ts`、`src/game/art/ground-art.ts`、`src/game/art/trainer-art.ts`、`src/game/art/qstyle/`。
+  - 仍未跟踪、未提交的本地文件（不要删除或提交）：`.serena/`、`test/_ascii_preview.mjs`、`test/_battle_before.png`、`test/_img_ascii.py`、`test/_preview_portrait_red.png`、`test/_preview_sprite_red.png`、`test/_render_preview.mjs`、`test/_title_before.png`、`test/_vision.py`。
+
+### 当前实现思路和重要技术决策
+
+- `qstyle` 是独立于已接入游戏的 `chibi-art.ts` 的实验渲染器：复用 `chibi-art.ts` 的 `ChibiLook` 类型、`CHIBI_LOOKS`／`resolveChibiLook` 角色定义，不修改既有数据接口。
+- `QStyleProfile` 决定头身比例、五官位置、描边粗细、着色模式、眼睛类型（toy／anime／bean／star）、头发风格、调色模式与贴纸白边；`makeQPalette` 和 `resolveQGeometry` 把同一份角色定义映射成四套明显不同的视觉语言。
+- `renderer.ts` 用统一的 `Brush` 保存 Canvas、角色、几何、调色板和视角；主绘制顺序为 `drawBackpackBase → drawLegs → drawSkirt → drawTorso → drawApron → drawBackpackOver → drawSatchel → drawScarf → arms → drawHead`。
+- 人物局部坐标以脚底约 `y=0` 为基准：头部中心约 `y=-113`，躯干顶部约 `y=-75`，腰约 `y=-55`，下摆约 `y=-39`；头部绘制函数内部已处理侧视偏移，外层不要重复平移。
+- D `sticker` 风格在最终绘制时先以 `silhouette = true` 按 8 个方向偏移绘制白色剪影，再绘制正常人物，以形成模切贴纸白边。`drawLimbStroke` 已改为手动设置渐变 `strokeStyle`，避免把 `CanvasGradient` 传给只接受字符串的 `stroke()`。
+- 推荐生成候选图的流程（尚未执行）：启动本地 Vite（可用 `npx vite --port 5199 --host 127.0.0.1 --strictPort`），用无头 Playwright Chromium 打开页面，在页面中动态 `import('/src/game/art/qstyle/styles.ts')`、`import('/src/game/art/qstyle/renderer.ts')`、`import('/src/game/art/chibi-art.ts')`，在 Canvas 调用 `drawPortrait`／`drawSprite` 后导出 `toDataURL('image/png')`；预览板建议用四列 A/B/C/D、顶部风格标题、中间 `red` 或各代表角色立绘、底部 `misty`／`may`／`brock`／`oak`／`bugcatcher` 小图。不同风格必须用各自 `profile.paper` 背景并保持列间留白。
+- 候选图计划输出位置（尚未创建）：`docs/character-styles-preview.png` 及 `docs/character-styles/A.png`、`B.png`、`C.png`、`D.png`；不要在本轮未经用户选择就替换游戏内截图。
+
+### 已知问题、错误和风险
+
+- **未验证代码**：`src/game/art/qstyle/*` 是未被任何入口导入的实验代码。它通过了 `tsc`／`npm run build` 的静态编译检查，工作区的 `npm run test:e2e` 也已通过，但测试没有导入或渲染 `qstyle`；仍没有 `qstyle` 浏览器运行结果、截图证据或视觉验收。不能声称四套风格已经可交付或视觉达标。
+- 当前游戏实际运行版本仍是 `chibi-art.ts`；打开游戏不会看到 `qstyle`，因此 `qstyle` 当前对用户不可见。必须先导出候选图给用户看，不能以“已写好渲染器”代替交付。
+- `qstyle` 的手臂／道具路径（尤其捕虫网、写字板、茶杯、抱臂和 D 风格白色轮廓）没有经过画面目检；Canvas 渐变、剪裁、剪影偏移在运行期可能存在越界、遮挡或造型丑的问题，需要导出后检查。
+- 交接和提交前测试时，`5199` 端口仍被占用，未确认占用进程归属，不要假定该服务可用或擅自终止；本轮测试改用 `5201` 并在测试结束后停止。未产生新的预览输出或临时服务日志。
+- 早期会话记录中出现 `test/_vision.py` 等临时文件；用户明确禁止自行部署小模型，不应运行该脚本或类似本地模型方案；这些来源不明的临时文件也不要删除、提交或改动。
+- 项目源码、文档与截图已提交；工作区仅剩 `.serena/` 和 `test/_*` 等本地临时或工具文件。`git diff --check` 已通过；不要执行 `git reset`、`git checkout --`、`git clean` 或清理这些未跟踪文件。
+- 主包 chunk 大于 500 kB 是 Vite 既有体积警告，与 `qstyle` 运行无关，但未来若接入应确认未显著恶化。
+
+### 下一步（按优先级）
+
+1. **先交付可见候选图**：在不接入游戏、不改业务代码的前提下，导出 A/B/C/D 四套风格的人物图与 `docs/character-styles-preview.png`，让用户直接查看并选择。建议每套至少给出正面全身肖像，另附少量不同角色验证通用性。
+2. **做轻量程序化与视觉检查**：确认 PNG 存在、尺寸符合预期、透明图 alpha 包围盒不触边、四套配色／轮廓明显不同、D 风格存在白色贴纸边；用无头 Chromium 检查控制台／页面错误。若当前环境能查看图片，务必逐张目检人物脸、比例、道具和边缘；若不能，如实说明，不要编造视觉验收。
+3. **根据用户反馈迭代候选**：只针对被指出的造型问题修 `qstyle/renderer.ts`／`styles.ts`，完成后重新导出并给用户看；在用户选定前不做游戏内替换。
+4. **用户选定后再接入**：明确选中的风格或混合特征，最小改动接进 `character-art.ts`／`trainer-art.ts`（或抽取共享入口），保留现有纹理 key、尺寸、帧布局和存档兼容，不破坏已认可的场景与 UI。
+5. **接入后完整验证**：`npm run build`、启动本地服务后 `npm run test:e2e`（注意用 `BASE_URL` 指定端口），检查游戏内地图、战斗、选角和继续游戏头像；同步更新 `README.md`、`docs/game-design.md`、必要时重拍 `docs/screenshots/`。
+6. 本次提交与推送已按用户明确授权完成；之后仍仅在用户要求时提交、推送或建分支，不顺手清理旧临时文件。
+
+### 继续工作时需要注意的上下文
+
+- 用户当前只想先“看图”，不要把任务扩大成完整动画、三视角打磨或上线部署；先给少量高质量候选，再等用户挑选。
+- 用户对美术要求很高，且此前已明确否定星露谷／像素风和上一版粗糙人物；不要降低到几何表情图或旧素材复用。
+- 所有视觉候选必须可追溯到实际 Canvas 输出；不得伪造图片、截图、测试结果或审美验收。
+- `qstyle` 依赖的 `chibi-art.ts` 与当前高分辨率场景、Q 版人物、文档和截图均已提交到 `main`；在其他机器继续时拉取 `main` 即可，本地临时文件无需带走。
+- 相关命令：`npm install`；`npm run build`；`npx vite --port 5199 --host 127.0.0.1 --strictPort`；无头 Playwright 建议使用独立 Chromium，不要使用用户 Chrome。
+
+## 最新一轮：人物统一为 Q 版（2026-12-18）
+
+### 目标与实现
+
+- 用户认可高分辨率绘本／纸艺场景后，明确要求把人物改成 Q 版。本轮保持 `ground-art.ts`、`world-art.ts`、`battle-art.ts`、标题页和 UI 风格不动，只重做人物表现。
+- 新增 `src/game/art/chibi-art.ts`：原创程序化 Canvas 绘制统一 Q 版人物，采用大头、短身、短手短脚、大眼、圆润五官与柔和暖墨描边；支持 15 套地图角色/NPC 造型、正／背／左侧三视角与两步行走帧，以及 12 位训练家立绘的挥手、叉腰、抱臂、写字板、捕虫网、茶杯等姿态。
+- `src/game/art/character-art.ts` 重写为 `chibi-art.ts` 的薄封装，保留 `CHARACTER_TEXTURE_KEYS`（15 个 key）、`128×192` 帧尺寸、`y=172` 基线、`1152×192` 图集与 9 帧顺序；不改变 `WorldScene.ts` 的 0.55 缩放、独立阴影与草丛穿行逻辑。
+- `src/game/art/trainer-art.ts` 重写为薄封装，保留 `TRAINER_PORTRAIT_KEYS`（12 个 key）、`640×800` 透明画布、Data URI 缓存与 `ensureTrainerPortraits()` 接口；选角卡、继续游戏玩家档案头像和战斗训练家立绘统一使用 Q 版造型。
+- 同步更新 `README.md` 与 `docs/game-design.md` 的视觉说明；重拍 `docs/screenshots/` 全部 10 张 1280×720 截图，使文档展示新的 Q 版人物。
+
+### 改动文件
+
+- 人物美术：`src/game/art/chibi-art.ts`（新增）、`src/game/art/character-art.ts`、`src/game/art/trainer-art.ts`。
+- 文档与截图：`README.md`、`docs/game-design.md`、`TASK.md`、`docs/screenshots/` 下 10 张 PNG。
+- 未改动已认可的场景、建筑、战斗背景相关逻辑，也未回滚工作区中其他已有改动。
+
+### 验证
+
+- `npx tsc --noEmit --pretty false` 通过；`npm run build` 通过，仅保留既有主包 chunk 大于 500 kB 的 Vite 提示。
+- `BASE_URL=http://127.0.0.1:5197 npm run test:e2e` 通过，覆盖主线门禁、草丛穿行、答题、野生收服、训练家战、存档、多教材、多玩家隔离、月见山副本、Boss 与超梦祭坛持久化等全部既有路径。
+- 无头 Playwright（不调用用户 Chrome、不影响用户浏览器配置）检查：15 套角色图集均为 `1152×192`、各 9 帧；12 张训练家立绘均为 `640×800` 且四角 alpha 为 0；角色图集逐帧 alpha 包围盒均未触碰 128×192 帧边界；4 张选角卡头像与继续游戏档案头像正常加载；控制台错误与页面错误均为 0。
+- 检查角色选择、继续游戏、真新镇探索、训练家战斗等实际画面并生成临时验收图；10 张文档截图由独立无头浏览器重拍。
+- 当前执行模型不支持读取图像输入，无法对 Q 版观感做最终人工审美判断；以上自动验证只能确认造型代码、尺寸、透明边界和界面布局正确，视觉观感请在实机中确认。
+- 本轮未执行 `git commit`、未推送、未新建分支；临时检查脚本与验收图已清理。
+
+## 最新一轮：原创高分辨率矢量绘本美术升级（2026-12-18）
+
+### 目标与实现
+
+- 用户要求放弃星露谷式、像素画风，将场景与人物升级为高分辨率矢量／绘本插画观感。
+- 采用原创程序化 Canvas 高分辨率抗锯齿绘制，不引入外部版权素材；不是简单放大旧图集，也不在运行时加载旧 `public/world`、`public/trainers` 或 `public/overworld/little_girl.png`。
+- 探索地表由 `ground-art.ts` 按每张地图生成一张连续高分辨率纹理（`GROUND_SCALE = 2`，LRU 缓存 3 张），绘制草地、森林、花甸、高草、道路、院落、水面、岩石、洞窟与室内；移除旧像素瓦片拼接的视觉依赖。
+- `world-art.ts` 升级为 56 个高分辨率纹理和 6 类 600×430 独立建筑（住宅、研究所、宝可梦中心、友好商店、道馆、博物馆），以及树木、花草、岩石、路牌、灯、洞窟、祭坛、星界装置等环境道具。
+- `character-art.ts` 升级为 15 套 128×192、9 帧角色/NPC 图集，统一缩放 0.55、基线 172/192，保留双层草丛穿行与阴影；`WorldScene.ts` 改用连续地表和统一角色比例。
+- 新增 `trainer-art.ts`：12 位 640×800 原创训练家立绘，用于战斗、角色选择与继续游戏头像；`BattleScene.ts` 以 200×250 展示训练家立绘，`ui-manager.ts` 与 `styles.css` 改用立绘 Data URI 头像，并移除 `image-rendering: pixelated`。
+- 同步更新 `README.md`、`docs/game-design.md` 与 `TASK.md` 的美术、目录与视觉说明；历史素材保留在仓库中但标明为历史资源。
+
+### 改动文件
+
+- 美术与场景：`src/game/art/character-art.ts`、`src/game/art/world-art.ts`、`src/game/art/ground-art.ts`（新增）、`src/game/art/trainer-art.ts`（新增）、`src/game/scenes/PreloadScene.ts`、`src/game/scenes/WorldScene.ts`、`src/game/scenes/BattleScene.ts`。
+- UI 与文档：`src/game/ui/ui-manager.ts`、`src/styles.css`、`README.md`、`docs/game-design.md`、`TASK.md`。
+- 截图：重拍并覆盖 `docs/screenshots/` 全部 10 张 1280×720 PNG（`title`、`world`、`map`、`dungeon`、`boss`、`altar`、`wild`、`battle`、`question`、`study`）。
+
+### 验证
+
+- `npx tsc --noEmit --pretty false` 通过；`npm run build` 通过，仅保留既有主包 chunk 大于 500 kB 的警告。
+- `BASE_URL=http://127.0.0.1:5193 npm run test:e2e` 通过，覆盖主线门禁、草丛穿行、答题、野生收服、训练家战、存档、多教材、多玩家隔离、月见山副本、Boss 与超梦祭坛持久化等路径。
+- 无头 Playwright 截图脚本逐场景执行 DOM／场景断言，10 张截图全部生成、控制台错误与页面错误均为 0；关键校验包括地图滚动居中、真新镇连续地表 `luxe_ground_pallet`、洞窟核心 `luxe_ground_cave-core`、Boss 训练家 `trainer_rocketgrunt`、劲敌 `trainer_blue`、野生收服限制与学习面板四步流程。
+- 无头几何／纹理检查：角色头像与训练家纹理为 640×800，12 个 `trainer_*` 纹理存在；地表纹理约为 2496×1536；`luxe_ground_*` 缓存不超过 3；地图切换正常；`trainer_blue` 立绘 200×250、`x=1168`、`y=350`，不遮挡卡片、命令区或 Banner。
+- 对旧截图与新截图做像素统计核对：例如 `world.png` 唯一色数约由 12,639 增至 66,045、`battle.png` 由 16,241 增至 56,680，平滑过渡像素比例显著提升，支持“已脱离像素画观感”的判断。
+- 当前模型不具备图像输入能力，无法进行人工视觉审美验收；尝试调用带视觉能力的执行模型均被网关以模型不可用拒绝。因此上述结果只覆盖资源、几何、交互、像素统计与运行稳定性，不能替代用户实机对“世界级”审美的最终判断。
+- 本轮未执行 `git commit`、未推送、未新建分支；仓库内临时验证脚本已清理；系统临时目录中的探针目录因命令策略限制未能删除（不在仓库内），来源不明的未跟踪项未触碰。
+
 ## 最新一轮：全界面原创温暖绘本风统一（2026-12-18）
 
 ### 目标与实现

@@ -1654,7 +1654,7 @@ textarea:focus-visible,
 
 .hero-card {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 128px minmax(0, 1fr);
   grid-template-rows: 1fr auto;
   gap: 10px 14px;
   align-items: center;
@@ -1681,7 +1681,7 @@ textarea:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 112px;
+  min-height: 152px;
   border: 3px solid var(--outline);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.55);
@@ -1689,11 +1689,10 @@ textarea:focus-visible,
 }
 
 .hero-portrait {
-  width: 104px;
-  height: 104px;
+  width: 120px;
+  height: 146px;
   object-fit: contain;
-  image-rendering: pixelated;
-  filter: drop-shadow(0 4px 8px rgba(75, 62, 46, 0.2));
+  filter: drop-shadow(0 6px 12px rgba(75, 62, 46, 0.24));
 }
 
 .hero-copy h3 {
@@ -1833,10 +1832,10 @@ textarea:focus-visible,
 }
 
 .player-profile-avatar-img {
-  width: 82px;
-  height: 82px;
+  width: 86px;
+  height: 86px;
   object-fit: contain;
-  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 6px rgba(75, 62, 46, 0.2));
 }
 
 .player-profile-main {
@@ -7204,7 +7203,7 @@ html[data-reduced-effects="true"] .title-wind {
   }
 
   .hero-card {
-    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     gap: 6px 8px;
     padding: 8px;
     border-width: 3px;
@@ -7213,14 +7212,14 @@ html[data-reduced-effects="true"] .title-wind {
   }
 
   .hero-art {
-    min-height: 64px;
+    min-height: 78px;
     border-width: 2px;
     border-radius: 6px;
   }
 
   .hero-portrait {
-    width: 56px;
-    height: 56px;
+    width: 60px;
+    height: 74px;
   }
 
   .hero-copy h3 {
@@ -7531,13 +7530,13 @@ html[data-reduced-effects="true"] .title-wind {
   }
 
   .hero-art {
-    min-height: 60px;
+    min-height: 72px;
     border-width: 2px;
   }
 
   .hero-portrait {
     width: 56px;
-    height: 56px;
+    height: 70px;
   }
 
   .hero-copy h3 {

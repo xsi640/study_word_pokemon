@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { titleIllustrationDataUri } from '../art/title-art';
+import { trainerPortraitDataUri } from '../art/trainer-art';
 import { SPECIES, STARTERS, TYPE_COLORS, TYPE_LABELS } from '../data/species';
 import { MAPS } from '../data/maps';
 import {
@@ -178,7 +179,7 @@ const pokemonImage = (speciesId: string, className = 'pokemon-img') =>
   `<img class="${className}" src="${import.meta.env.BASE_URL}sprites/${speciesId}.png" alt="${SPECIES[speciesId]?.name ?? speciesId}" draggable="false" />`;
 
 const trainerImage = (sprite: string, className = 'trainer-img') =>
-  `<img class="${className}" src="${import.meta.env.BASE_URL}trainers/${sprite}.png" alt="" draggable="false" />`;
+  `<img class="${className}" src="${trainerPortraitDataUri(sprite)}" alt="" draggable="false" />`;
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
