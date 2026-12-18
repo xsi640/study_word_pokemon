@@ -27,6 +27,7 @@ import {
 } from '../core/game-state';
 import { ui } from '../ui/ui-manager';
 import { playMoveEffect } from './battle-effects';
+import { ensureBattleArenaTexture, type BattleArenaTheme } from '../art/battle-art';
 import {
   TYPE_COLORS,
   addTrail,
@@ -61,14 +62,14 @@ const SLASH_EFFECTS = new Set([
   'fire-fang'
 ]);
 
-type ArenaTheme = 'route' | 'forest' | 'cave' | 'gym' | 'lab';
+type ArenaTheme = BattleArenaTheme;
 
 const THEME_DUST: Record<ArenaTheme, number> = {
-  route: 0xe6d6b8,
-  forest: 0x8ab86b,
-  cave: 0x8f9bbd,
-  gym: 0xd8c9a6,
-  lab: 0xcfe4f3
+  route: 0xf1dfb8,
+  forest: 0xa8c985,
+  cave: 0xd9b885,
+  gym: 0xe4cda5,
+  lab: 0xd9e9df
 };
 
 type ArenaPalette = {
@@ -84,54 +85,54 @@ type ArenaPalette = {
 
 const ARENA_PALETTES: Record<ArenaTheme, ArenaPalette> = {
   route: {
-    sky: 0x79c4ec,
-    skyBand: 0xb2e1f3,
-    horizon: 0x7db8a5,
-    ground: 0x95c464,
-    groundDark: 0x5e934a,
-    accent: 0xe9d4a2,
-    line: 0x2e473f,
-    glow: 0xfff1b2
+    sky: 0x82c6c4,
+    skyBand: 0xcfece3,
+    horizon: 0x6c9f83,
+    ground: 0x97bd6d,
+    groundDark: 0x668d50,
+    accent: 0xeed18a,
+    line: 0x3b533f,
+    glow: 0xfff3c4
   },
   forest: {
-    sky: 0x3f7866,
-    skyBand: 0x67ab83,
-    horizon: 0x2b5f4b,
-    ground: 0x5a9348,
-    groundDark: 0x34623a,
-    accent: 0xa9dd6f,
-    line: 0x1f3529,
-    glow: 0xdaf69b
+    sky: 0x6fa78e,
+    skyBand: 0x9fc99e,
+    horizon: 0x4a8066,
+    ground: 0x6f9f56,
+    groundDark: 0x477247,
+    accent: 0xe5cf82,
+    line: 0x2f4938,
+    glow: 0xeef5b4
   },
   cave: {
-    sky: 0x1a182d,
-    skyBand: 0x2a2844,
-    horizon: 0x33304a,
-    ground: 0x4a445a,
-    groundDark: 0x2d293b,
-    accent: 0x8d84ad,
-    line: 0x12101c,
-    glow: 0x86dbf0
+    sky: 0x5a4438,
+    skyBand: 0x765840,
+    horizon: 0x8b6849,
+    ground: 0x9b7654,
+    groundDark: 0x6d503c,
+    accent: 0xe3b969,
+    line: 0x3d2b21,
+    glow: 0xffd88a
   },
   gym: {
-    sky: 0x746c8a,
-    skyBand: 0x93879f,
-    horizon: 0xb29b78,
-    ground: 0xc8a975,
-    groundDark: 0x8c6c4b,
-    accent: 0xf2c84b,
-    line: 0x352e42,
-    glow: 0xffe79b
+    sky: 0xc9ad84,
+    skyBand: 0xdcc39a,
+    horizon: 0xbb9165,
+    ground: 0xc9a578,
+    groundDark: 0x93704d,
+    accent: 0xe9c05b,
+    line: 0x5a4231,
+    glow: 0xffe9ac
   },
   lab: {
-    sky: 0xcde2ec,
-    skyBand: 0xe9f3f7,
-    horizon: 0xa8c3d4,
-    ground: 0xb8cedb,
-    groundDark: 0x819eb2,
-    accent: 0x58b7d5,
-    line: 0x2f4b5f,
-    glow: 0xdbf8ff
+    sky: 0xdfe7d8,
+    skyBand: 0xf7efd8,
+    horizon: 0xb7c7b0,
+    ground: 0xc9c9a7,
+    groundDark: 0x98a48a,
+    accent: 0x56a5a0,
+    line: 0x4a5b4b,
+    glow: 0xeef7d4
   }
 };
 
@@ -249,7 +250,7 @@ export class BattleScene extends Phaser.Scene {
       unitTitles: this.snapshot.unitTitles
     });
     this.animateEntrance();
-    this.cameras.main.fadeIn(240, 17, 21, 43);
+    this.cameras.main.fadeIn(240, 244, 232, 200);
     this.resumeBattle();
   }
 
@@ -285,43 +286,10 @@ export class BattleScene extends Phaser.Scene {
     const theme = arenaThemeFor(this.snapshot.sourceMap);
     const palette = ARENA_PALETTES[theme];
     this.cameras.main.setBackgroundColor(`#${palette.sky.toString(16).padStart(6, '0')}`);
-    const g = this.add.graphics().setDepth(0);
-    g.fillStyle(palette.sky, 1);
-    g.fillRect(0, 0, width, height);
-    g.fillStyle(palette.skyBand, 0.78);
-    g.fillRect(0, height * 0.2, width, height * 0.32);
-
-    if (theme === 'route') this.drawRouteBackdrop(g, width, height, palette);
-    else if (theme === 'forest') this.drawForestBackdrop(g, width, height, palette);
-    else if (theme === 'cave') this.drawCaveBackdrop(g, width, height, palette);
-    else if (theme === 'gym') this.drawGymBackdrop(g, width, height, palette);
-    else this.drawLabBackdrop(g, width, height, palette);
-
-    this.drawArenaFloor(g, width, height, theme);
+    const key = ensureBattleArenaTexture(this.textures, theme);
+    this.add.image(width / 2, height / 2, key).setDisplaySize(width, height).setDepth(0);
     this.drawArenaPlaque(width, theme, palette);
     this.spawnArenaDust(width, theme, effectsReduced());
-
-    const platformColor = theme === 'cave' ? 0x39354d : theme === 'lab' ? 0x8aa9bd : palette.groundDark;
-    this.add.ellipse(944, 348, 300, 66, 0x000000, 0.24).setDepth(1);
-    this.add.ellipse(330, 566, 340, 70, 0x000000, 0.24).setDepth(1);
-    this.add.ellipse(944, 330, 310, 86, platformColor, 0.92).setStrokeStyle(5, 0x171522, 0.5).setDepth(1);
-    this.add.ellipse(944, 324, 250, 58, 0xffffff, 0.12).setStrokeStyle(3, palette.accent, 0.38).setDepth(1);
-    this.add.ellipse(330, 548, 350, 92, platformColor, 0.92).setStrokeStyle(5, 0x171522, 0.5).setDepth(1);
-    this.add.ellipse(330, 542, 284, 62, 0xffffff, 0.12).setStrokeStyle(3, palette.accent, 0.38).setDepth(1);
-
-    const emblem = this.add.graphics().setDepth(1);
-    emblem.fillStyle(palette.accent, 0.16);
-    emblem.fillEllipse(640, 408, 338, 96);
-    emblem.lineStyle(7, palette.accent, 0.26);
-    emblem.strokeEllipse(640, 408, 338, 96);
-    emblem.lineStyle(4, 0xffffff, 0.18);
-    emblem.strokeEllipse(640, 408, 256, 70);
-    emblem.lineStyle(4, 0x171522, 0.2);
-    emblem.lineBetween(472, 408, 808, 408);
-    emblem.fillStyle(0x171522, 0.22);
-    emblem.fillCircle(640, 408, 18);
-    emblem.fillStyle(0xfff7e7, 0.52);
-    emblem.fillCircle(640, 408, 10);
   }
 
   private drawRouteBackdrop(g: Phaser.GameObjects.Graphics, width: number, height: number, palette: ArenaPalette): void {
@@ -334,7 +302,7 @@ export class BattleScene extends Phaser.Scene {
     g.fillCircle(1040, 108, 40);
 
     const cloud = (x: number, y: number, scale: number, alpha: number): void => {
-      g.fillStyle(0xffffff, alpha);
+      g.fillStyle(0xfff8e8, alpha);
       g.fillEllipse(x, y, 150 * scale, 42 * scale);
       g.fillEllipse(x - 42 * scale, y + 6 * scale, 90 * scale, 34 * scale);
       g.fillEllipse(x + 46 * scale, y + 8 * scale, 104 * scale, 32 * scale);
@@ -361,7 +329,7 @@ export class BattleScene extends Phaser.Scene {
     g.closePath();
     g.fillPath();
 
-    g.fillStyle(0x5f9f83, 0.8);
+    g.fillStyle(0x719f80, 0.8);
     g.beginPath();
     g.moveTo(0, horizon);
     g.lineTo(0, 304);
@@ -376,7 +344,7 @@ export class BattleScene extends Phaser.Scene {
     g.closePath();
     g.fillPath();
 
-    g.lineStyle(3, 0xffffff, 0.26);
+    g.lineStyle(3, 0xfff8e8, 0.28);
     g.beginPath();
     g.moveTo(0, horizon - 2);
     g.lineTo(width, horizon - 10);
@@ -385,11 +353,11 @@ export class BattleScene extends Phaser.Scene {
     const tree = (x: number, y: number, scale: number): void => {
       g.fillStyle(0x5b4632, 0.95);
       g.fillRect(x - 7 * scale, y - 38 * scale, 14 * scale, 42 * scale);
-      g.fillStyle(0x3f7c54, 0.96);
+      g.fillStyle(0x537f59, 0.96);
       g.fillCircle(x, y - 66 * scale, 34 * scale);
       g.fillCircle(x - 26 * scale, y - 46 * scale, 26 * scale);
       g.fillCircle(x + 26 * scale, y - 48 * scale, 28 * scale);
-      g.fillStyle(0x62a164, 0.85);
+      g.fillStyle(0x78a56c, 0.85);
       g.fillCircle(x - 8 * scale, y - 76 * scale, 17 * scale);
     };
     tree(104, 332, 0.95);
@@ -422,7 +390,7 @@ export class BattleScene extends Phaser.Scene {
     g.lineTo(width * 0.66, height);
     g.closePath();
     g.fillPath();
-    g.fillStyle(0xffffff, 0.32);
+    g.fillStyle(0xfff8e8, 0.32);
     for (let i = 0; i < 7; i += 1) {
       const t = i / 7;
       g.fillEllipse(width * 0.58 + t * 28, height - 42 - t * 300, 58 - i * 4, 14 - i * 1.2);
@@ -446,38 +414,38 @@ export class BattleScene extends Phaser.Scene {
 
   private drawForestBackdrop(g: Phaser.GameObjects.Graphics, width: number, height: number, palette: ArenaPalette): void {
     const horizon = height * 0.45;
-    g.fillStyle(0x2a5345, 0.92);
+    g.fillStyle(0x4e7b62, 0.92);
     for (let i = 0; i < 9; i += 1) {
       const x = i * 168 - 30;
       g.fillCircle(x, 44 + (i % 3) * 18, 118);
       g.fillCircle(x + 74, 76 + ((i + 1) % 3) * 16, 86);
     }
-    g.fillStyle(0x356a52, 0.86);
+    g.fillStyle(0x638e6c, 0.86);
     for (let i = 0; i < 8; i += 1) {
       g.fillCircle(60 + i * 176, 110 + (i % 2) * 24, 84);
     }
-    g.fillStyle(0x8fd3a1, 0.14);
+    g.fillStyle(0xdce7ac, 0.16);
     g.fillRect(0, 170, width, 120);
 
     const trunk = (x: number, w: number, top: number, tone: number): void => {
-      g.fillStyle(0x3a2c2a, 0.96);
+      g.fillStyle(0x6c4a31, 0.96);
       g.fillRect(x - w / 2, top, w, horizon - top + 14);
-      g.fillStyle(0x54413a, 0.85);
+      g.fillStyle(0x916943, 0.85);
       g.fillRect(x - w / 2 + 6, top, w * 0.28, horizon - top + 14);
       g.fillStyle(tone, 0.88);
       g.fillCircle(x - w * 0.5, top - 10, w * 1.35);
       g.fillCircle(x + w * 0.55, top + 4, w * 1.2);
       g.fillCircle(x, top - w * 0.9, w * 1.55);
     };
-    trunk(90, 44, 132, 0x3d7451);
-    trunk(242, 30, 184, 0x4a8459);
-    trunk(1060, 30, 180, 0x4a8459);
-    trunk(1204, 48, 120, 0x3b704f);
+    trunk(90, 44, 132, 0x55815a);
+    trunk(242, 30, 184, 0x69956a);
+    trunk(1060, 30, 180, 0x69956a);
+    trunk(1204, 48, 120, 0x527f5a);
 
-    g.fillStyle(0x2e5e48, 0.95);
+    g.fillStyle(0x48715b, 0.95);
     g.fillEllipse(0, horizon + 2, 360, 130);
     g.fillEllipse(width, horizon + 2, 380, 136);
-    g.fillStyle(0x4f8a53, 0.95);
+    g.fillStyle(0x6f9c66, 0.95);
     g.fillEllipse(186, horizon + 6, 250, 104);
     g.fillEllipse(1096, horizon + 8, 280, 110);
 
@@ -499,12 +467,12 @@ export class BattleScene extends Phaser.Scene {
 
     g.fillStyle(palette.ground, 1);
     g.fillRect(0, horizon, width, height - horizon);
-    g.fillStyle(0x3f733f, 0.55);
+    g.fillStyle(0x5d8b4d, 0.5);
     g.fillEllipse(640, 450, 780, 220);
     g.fillStyle(palette.groundDark, 0.5);
     g.fillEllipse(420, 560, 540, 180);
     g.fillEllipse(960, 590, 600, 190);
-    g.fillStyle(0x2f4a35, 0.24);
+    g.fillStyle(0x405d3d, 0.22);
     for (let i = 0; i < 34; i += 1) {
       const x = 18 + ((i * 149 + 31) % (width - 36));
       const y = horizon + 26 + ((i * 83 + 29) % 260);
@@ -520,7 +488,7 @@ export class BattleScene extends Phaser.Scene {
 
   private drawCaveBackdrop(g: Phaser.GameObjects.Graphics, width: number, height: number, palette: ArenaPalette): void {
     const horizon = height * 0.46;
-    g.fillStyle(0x24213a, 0.95);
+    g.fillStyle(0x4a382e, 0.95);
     g.beginPath();
     g.moveTo(0, 0);
     g.lineTo(width * 0.24, 0);
@@ -540,19 +508,19 @@ export class BattleScene extends Phaser.Scene {
     g.closePath();
     g.fillPath();
 
-    g.fillStyle(0x35314f, 0.96);
+    g.fillStyle(0x684d39, 0.96);
     for (let i = 0; i < 11; i += 1) {
       const x = 24 + i * 122;
       const depth = 58 + ((i * 67 + 31) % 108);
       g.fillTriangle(x - 26, 0, x + 26, 0, x + (i % 2 === 0 ? 8 : -8), depth);
     }
-    g.fillStyle(0x3d3858, 0.95);
+    g.fillStyle(0x7b5a41, 0.95);
     for (let i = 0; i < 10; i += 1) {
       const x = 50 + i * 130;
       const peak = 44 + ((i * 53 + 19) % 80);
       g.fillTriangle(x - 24, horizon + 4, x + 28, horizon + 4, x + 4, horizon - peak);
     }
-    g.lineStyle(3, 0x5c567c, 0.38);
+    g.lineStyle(3, 0xa78059, 0.38);
     for (let i = 0; i < 8; i += 1) {
       const x = 50 + i * 160;
       g.beginPath();
@@ -572,15 +540,15 @@ export class BattleScene extends Phaser.Scene {
       g.fillTriangle(x + 28 * scale, y - 18 * scale, x + 14 * scale, y + 20 * scale, x + 38 * scale, y + 20 * scale);
       g.fillTriangle(x - 30 * scale, y - 10 * scale, x - 44 * scale, y + 20 * scale, x - 18 * scale, y + 20 * scale);
     };
-    crystal(130, 300, 1.05, 0x7ad9ee);
-    crystal(1146, 288, 0.95, 0xa38cf2);
-    crystal(672, 322, 0.6, 0x7ad9ee);
+    crystal(130, 300, 1.05, 0xe7ba67);
+    crystal(1146, 288, 0.95, 0x6ab7b5);
+    crystal(672, 322, 0.6, 0xe7ba67);
 
     g.fillStyle(palette.ground, 1);
     g.fillRect(0, horizon, width, height - horizon);
-    g.fillStyle(0x5c5570, 0.55);
+    g.fillStyle(0xae8560, 0.55);
     g.fillRect(0, horizon, width, 38);
-    g.fillStyle(0x2a263a, 0.6);
+    g.fillStyle(0x5b4334, 0.52);
     g.beginPath();
     g.moveTo(0, height * 0.68);
     g.lineTo(width * 0.34, height * 0.62);
@@ -590,7 +558,7 @@ export class BattleScene extends Phaser.Scene {
     g.lineTo(0, height);
     g.closePath();
     g.fillPath();
-    g.fillStyle(0x4c9bb8, 0.26);
+    g.fillStyle(0x5ea6a2, 0.26);
     g.fillEllipse(640, 442, 320, 86);
     g.lineStyle(4, palette.glow, 0.28);
     g.strokeEllipse(640, 442, 320, 86);
@@ -604,7 +572,7 @@ export class BattleScene extends Phaser.Scene {
       g.lineTo(x + 72, horizon + 126);
       g.strokePath();
     }
-    g.fillStyle(0x39344d, 0.9);
+    g.fillStyle(0x785b43, 0.86);
     for (let i = 0; i < 9; i += 1) {
       const x = 36 + ((i * 157 + 23) % (width - 72));
       const y = horizon + 50 + ((i * 47 + 11) % 150);
@@ -614,17 +582,17 @@ export class BattleScene extends Phaser.Scene {
 
   private drawGymBackdrop(g: Phaser.GameObjects.Graphics, width: number, height: number, palette: ArenaPalette): void {
     const horizon = height * 0.44;
-    g.fillStyle(0x675f7c, 1);
+    g.fillStyle(0xb99d7b, 1);
     g.fillRect(0, 0, width, horizon);
-    g.fillStyle(0x7f7592, 0.85);
+    g.fillStyle(0xd1b792, 0.85);
     for (let i = 0; i < 6; i += 1) {
       g.fillRect(0, 40 + i * 54, width, 26);
     }
-    g.lineStyle(3, 0x4a435a, 0.42);
+    g.lineStyle(3, 0x7a614a, 0.42);
     for (let x = 80; x < width; x += 160) {
       g.lineBetween(x, 0, x, horizon);
     }
-    g.fillStyle(0x514a63, 1);
+    g.fillStyle(0x8d6b4c, 1);
     g.fillRect(0, horizon - 26, width, 26);
     g.fillStyle(palette.accent, 0.65);
     g.fillRect(0, horizon - 6, width, 6);
@@ -643,7 +611,7 @@ export class BattleScene extends Phaser.Scene {
     }
 
     const banner = (x: number, color: number): void => {
-      g.fillStyle(0x171522, 0.55);
+      g.fillStyle(0x4b3e2e, 0.36);
       g.fillRect(x - 32, 20, 68, 122);
       g.fillStyle(color, 0.95);
       g.fillRect(x - 36, 20, 68, 112);
@@ -655,20 +623,20 @@ export class BattleScene extends Phaser.Scene {
       g.fillTriangle(x - 2, 38, x - 22, 68, x - 2, 98);
     };
     banner(420, 0xc7524e);
-    banner(860, 0x4c73ab);
+    banner(860, 0x4b8c9e);
 
     for (let side = 0; side < 2; side += 1) {
       const baseX = side === 0 ? 0 : width - 250;
       for (let row = 0; row < 3; row += 1) {
         const y = 210 + row * 42;
-        g.fillStyle(0x4b4561, 0.92);
+        g.fillStyle(0x8d7258, 0.92);
         g.fillRect(baseX, y, 250, 26);
         g.fillStyle(palette.accent, 0.3);
         g.fillRect(baseX, y, 250, 5);
       }
     }
 
-    g.fillStyle(0x433c5a, 0.85);
+    g.fillStyle(0x7a5e46, 0.85);
     g.fillCircle(640, 250, 116);
     g.lineStyle(8, palette.accent, 0.7);
     g.strokeCircle(640, 250, 116);
@@ -677,7 +645,7 @@ export class BattleScene extends Phaser.Scene {
     g.fillStyle(palette.accent, 0.75);
     g.fillTriangle(640, 170, 742, 250, 640, 330);
     g.fillTriangle(640, 170, 538, 250, 640, 330);
-    g.fillStyle(0x6f6688, 0.9);
+    g.fillStyle(0xa4835e, 0.9);
     g.fillCircle(640, 250, 42);
 
     g.fillStyle(palette.ground, 1);
@@ -703,9 +671,9 @@ export class BattleScene extends Phaser.Scene {
 
   private drawLabBackdrop(g: Phaser.GameObjects.Graphics, width: number, height: number, palette: ArenaPalette): void {
     const horizon = height * 0.46;
-    g.fillStyle(0xdbeaf1, 1);
+    g.fillStyle(0xeee6cf, 1);
     g.fillRect(0, 0, width, horizon);
-    g.lineStyle(2, 0x9ebdcd, 0.55);
+    g.lineStyle(2, 0xbcb399, 0.55);
     for (let x = 0; x <= width; x += 160) g.lineBetween(x, 0, x, horizon);
     for (let y = 42; y < horizon; y += 82) g.lineBetween(0, y, width, y);
 
@@ -715,49 +683,49 @@ export class BattleScene extends Phaser.Scene {
       g.fillStyle(palette.glow, 0.55);
       g.fillEllipse(x, 38, 190, 24);
     }
-    g.fillStyle(0x8caebe, 0.9);
+    g.fillStyle(0xa99573, 0.9);
     g.fillRect(0, horizon - 22, width, 22);
-    g.fillStyle(0x5f869b, 0.7);
+    g.fillStyle(0x7d6548, 0.7);
     g.fillRect(0, horizon - 5, width, 5);
 
     const monitor = (x: number, y: number, w: number, h: number, tone: number): void => {
-      g.fillStyle(0x314c5d, 0.96);
+      g.fillStyle(0x5f5545, 0.96);
       g.fillRoundedRect(x, y, w, h, 8);
       g.fillStyle(tone, 0.95);
       g.fillRoundedRect(x + 8, y + 8, w - 16, h - 16, 4);
-      g.lineStyle(3, 0x17303d, 0.55);
+      g.lineStyle(3, 0x4a4034, 0.55);
       g.lineBetween(x + 18, y + h * 0.62, x + w * 0.36, y + h * 0.4);
       g.lineBetween(x + w * 0.36, y + h * 0.4, x + w * 0.58, y + h * 0.56);
       g.lineBetween(x + w * 0.58, y + h * 0.56, x + w - 18, y + h * 0.3);
-      g.fillStyle(0x314c5d, 0.95);
+      g.fillStyle(0x5f5545, 0.95);
       g.fillRect(x + w * 0.42, y + h, w * 0.16, 22);
     };
-    monitor(118, 168, 168, 104, 0x7fe0ee);
-    monitor(998, 158, 174, 110, 0x8bf0c1);
+    monitor(118, 168, 168, 104, 0x94d4ce);
+    monitor(998, 158, 174, 110, 0xb4d69a);
 
-    g.fillStyle(0xb4cfdc, 0.95);
+    g.fillStyle(0xbda982, 0.95);
     g.fillRoundedRect(72, 292, 252, 20, 6);
     g.fillRoundedRect(964, 286, 252, 22, 6);
     for (let i = 0; i < 5; i += 1) {
-      g.fillStyle(0xf4fbff, 0.9);
+      g.fillStyle(0xfbf5e3, 0.9);
       g.fillRect(94 + i * 42, 256 + (i % 2) * 8, 26, 38);
       g.fillRect(990 + i * 42, 250 + ((i + 1) % 2) * 8, 24, 38);
-      g.fillStyle(0x6fbfd9, 0.85);
+      g.fillStyle(0x5b9da0, 0.85);
       g.fillRect(102 + i * 42, 268 + (i % 2) * 8, 10, 12);
     }
 
-    g.fillStyle(0x4a6c81, 0.85);
+    g.fillStyle(0x8d8370, 0.85);
     g.fillCircle(640, 250, 108);
-    g.fillStyle(0xe9f6fa, 0.95);
+    g.fillStyle(0xf7f2e0, 0.95);
     g.fillCircle(640, 250, 86);
     g.lineStyle(5, palette.accent, 0.85);
     g.strokeCircle(640, 250, 86);
-    g.lineStyle(4, 0x4a6c81, 0.55);
+    g.lineStyle(4, 0x7d7361, 0.55);
     g.strokeEllipse(640, 250, 118, 46);
     g.strokeEllipse(640, 250, 46, 118);
     g.fillStyle(palette.accent, 0.78);
     g.fillCircle(640, 250, 20);
-    g.lineStyle(3, 0x4a6c81, 0.45);
+    g.lineStyle(3, 0x7d7361, 0.45);
     for (let i = 0; i < 4; i += 1) {
       const angle = (Math.PI * 2 * i) / 4 + Math.PI / 4;
       g.strokeEllipse(640 + Math.cos(angle) * 58, 250 + Math.sin(angle) * 58, 26, 26);
@@ -786,7 +754,7 @@ export class BattleScene extends Phaser.Scene {
 
   private drawArenaFloor(g: Phaser.GameObjects.Graphics, width: number, height: number, theme: ArenaTheme): void {
     const horizon = height * (theme === 'cave' || theme === 'lab' ? 0.46 : theme === 'gym' ? 0.44 : 0.45);
-    g.fillStyle(0x171522, 0.16);
+    g.fillStyle(0x4b3e2e, 0.14);
     g.beginPath();
     g.moveTo(0, horizon);
     g.lineTo(width, horizon - 10);
@@ -804,22 +772,51 @@ export class BattleScene extends Phaser.Scene {
   private drawArenaPlaque(width: number, theme: ArenaTheme, palette: ArenaPalette): void {
     const label = arenaLabelFor(this.snapshot.sourceMap, theme);
     const plaqueY = 82;
+    const centerX = width / 2;
     const plate = this.add.graphics().setDepth(3);
-    plate.fillStyle(0x171522, 0.42);
-    plate.fillRoundedRect(width / 2 - 194, plaqueY - 17, 388, 40, 20);
-    plate.fillStyle(0xfff6e2, 0.92);
-    plate.fillRoundedRect(width / 2 - 190, plaqueY - 20, 380, 38, 19);
-    plate.lineStyle(3, 0x171522, 0.62);
-    plate.strokeRoundedRect(width / 2 - 190, plaqueY - 20, 380, 38, 19);
-    plate.fillStyle(palette.accent, 0.95);
-    plate.fillCircle(width / 2 - 168, plaqueY - 1, 6);
-    plate.fillCircle(width / 2 + 168, plaqueY - 1, 6);
-    this.add.text(width / 2, plaqueY - 2, label, {
-      fontFamily: 'Arial Black, Impact, sans-serif',
-      fontSize: '17px',
-      color: '#171522',
-      stroke: '#fff6e2',
-      strokeThickness: 2
+    plate.fillStyle(0x241c16, 0.34);
+    plate.fillRoundedRect(centerX - 200, plaqueY - 15, 400, 46, 23);
+    plate.fillStyle(0x3a281d, 0.98);
+    plate.fillRoundedRect(centerX - 196, plaqueY - 23, 392, 46, 23);
+    plate.lineStyle(2, 0x5d402b, 1);
+    plate.strokeRoundedRect(centerX - 194, plaqueY - 21, 388, 42, 21);
+    plate.fillStyle(0x93643c, 1);
+    plate.fillRoundedRect(centerX - 190, plaqueY - 20, 380, 39, 19.5);
+    plate.fillStyle(0xb98452, 0.46);
+    plate.fillRoundedRect(centerX - 184, plaqueY - 18, 368, 12, 6);
+    plate.fillStyle(0x4e3322, 0.58);
+    plate.fillRoundedRect(centerX - 178, plaqueY + 11, 356, 3.5, 1.75);
+    plate.fillStyle(0xfff6df, 0.96);
+    plate.fillRoundedRect(centerX - 172, plaqueY - 17, 344, 32, 16);
+    plate.lineStyle(1.5, 0xf0dcb6, 0.76);
+    plate.strokeRoundedRect(centerX - 168, plaqueY - 14, 336, 26, 13);
+    plate.lineStyle(1, 0x8a6240, 0.46);
+    plate.strokeRoundedRect(centerX - 172, plaqueY - 17, 344, 32, 16);
+    plate.fillStyle(palette.accent, 0.94);
+    plate.fillCircle(centerX - 138, plaqueY - 1, 5.5);
+    plate.fillCircle(centerX + 138, plaqueY - 1, 5.5);
+    plate.fillStyle(0xfff7de, 0.7);
+    plate.fillCircle(centerX - 139, plaqueY - 2.4, 1.9);
+    plate.fillCircle(centerX + 137, plaqueY - 2.4, 1.9);
+    plate.fillStyle(0x4b3324, 1);
+    plate.fillCircle(centerX - 181, plaqueY - 1, 3.4);
+    plate.fillCircle(centerX + 181, plaqueY - 1, 3.4);
+    plate.fillStyle(0xe9c783, 0.92);
+    plate.fillCircle(centerX - 181, plaqueY - 1.4, 1.75);
+    plate.fillCircle(centerX + 181, plaqueY - 1.4, 1.75);
+    plate.fillStyle(palette.accent, 0.9);
+    plate.fillTriangle(centerX - 120, plaqueY - 1, centerX - 113, plaqueY - 5.5, centerX - 113, plaqueY + 3.5);
+    plate.fillTriangle(centerX + 120, plaqueY - 1, centerX + 113, plaqueY - 5.5, centerX + 113, plaqueY + 3.5);
+    plate.lineStyle(1, 0x6e4b30, 0.52);
+    plate.lineBetween(centerX - 104, plaqueY + 8, centerX - 42, plaqueY + 8);
+    plate.lineBetween(centerX + 42, plaqueY + 8, centerX + 104, plaqueY + 8);
+    this.add.text(centerX, plaqueY - 1, label, {
+      fontFamily: '"STKaiti", "KaiTi", "Kaiti SC", "FangSong", Georgia, serif',
+      fontSize: '16.5px',
+      fontStyle: 'bold',
+      color: '#2f241c',
+      stroke: '#fff8e9',
+      strokeThickness: 2.4
     }).setOrigin(0.5).setDepth(4).setAlpha(0.92);
   }
 
@@ -879,8 +876,8 @@ export class BattleScene extends Phaser.Scene {
     this.stopIdleTween(this.playerIdleTween);
     this.enemyIdleTween = undefined;
     this.playerIdleTween = undefined;
-    this.enemyShadow = this.add.ellipse(944, 370, 210, 44, 0x171522, 0.2).setDepth(4);
-    this.playerShadow = this.add.ellipse(330, 560, 210, 44, 0x171522, 0.2).setDepth(4);
+    this.enemyShadow = this.add.ellipse(944, 370, 210, 44, 0x4b3e2e, 0.18).setDepth(4);
+    this.playerShadow = this.add.ellipse(330, 560, 210, 44, 0x4b3e2e, 0.18).setDepth(4);
     this.enemyAura = this.createAura(944, 356, this.enemy.speciesId);
     this.playerAura = this.createAura(330, 544, this.player.speciesId);
     this.enemySprite = this.add.sprite(944, 220, this.enemy.speciesId).setScale(spriteScale).setDepth(10);
@@ -1179,7 +1176,7 @@ export class BattleScene extends Phaser.Scene {
       this.enemySprite.destroy();
       this.enemyShadow.destroy();
       this.enemyAura.destroy();
-      this.enemyShadow = this.add.ellipse(944, 370, 210, 44, 0x171522, 0.2).setDepth(4).setAlpha(0);
+      this.enemyShadow = this.add.ellipse(944, 370, 210, 44, 0x4b3e2e, 0.18).setDepth(4).setAlpha(0);
       this.enemyAura = this.createAura(944, 356, this.enemy.speciesId).setAlpha(0);
       this.enemySprite = this.add.sprite(944, 310, this.enemy.speciesId).setScale(spriteScale).setDepth(10).setAlpha(0);
       speedLines(this, 1300, 310, 944, 220, nextColor, 10, 130, 320);
@@ -1254,7 +1251,7 @@ export class BattleScene extends Phaser.Scene {
     this.playerSprite.destroy();
     this.playerShadow.destroy();
     this.playerAura.destroy();
-    this.playerShadow = this.add.ellipse(330, 560, 210, 44, 0x171522, 0.2).setDepth(4).setAlpha(0);
+    this.playerShadow = this.add.ellipse(330, 560, 210, 44, 0x4b3e2e, 0.18).setDepth(4).setAlpha(0);
     this.playerAura = this.createAura(330, 544, this.player.speciesId).setAlpha(0);
     this.playerSprite = this.add.sprite(330, 480, this.player.speciesId).setScale(spriteScale).setDepth(11).setFlipX(true).setAlpha(0);
     speedLines(this, 0, 480, 330, 410, nextColor, 10, 130, 320);
@@ -1440,7 +1437,7 @@ export class BattleScene extends Phaser.Scene {
     const hitY = this.enemySprite.y - 12;
     const landX = 944;
     const landY = 332;
-    const shadow = this.add.ellipse(startX, 516, 34, 12, 0x171522, 0.18).setDepth(19);
+    const shadow = this.add.ellipse(startX, 516, 34, 12, 0x4b3e2e, 0.18).setDepth(19);
     const ball = this.add.container(startX, startY).setDepth(20);
     const shell = this.add.graphics();
     shell.fillStyle(0xf8f3e6, 1);
@@ -1448,18 +1445,18 @@ export class BattleScene extends Phaser.Scene {
     shell.arc(0, 0, 17, 0, Math.PI, false);
     shell.closePath();
     shell.fillPath();
-    shell.fillStyle(0xe8483f, 1);
+    shell.fillStyle(0xd56a55, 1);
     shell.beginPath();
     shell.arc(0, 0, 17, Math.PI, Math.PI * 2, false);
     shell.closePath();
     shell.fillPath();
     shell.fillStyle(0xff8a7a, 0.72);
     shell.fillEllipse(-7, -9, 10, 5);
-    shell.fillStyle(0x171522, 1);
+    shell.fillStyle(0x3b342c, 1);
     shell.fillRect(-17, -3.5, 34, 7);
-    shell.lineStyle(3, 0x171522, 1);
+    shell.lineStyle(3, 0x3b342c, 1);
     shell.strokeCircle(0, 0, 17);
-    shell.fillStyle(0x171522, 1);
+    shell.fillStyle(0x3b342c, 1);
     shell.fillCircle(0, 0, 7);
     shell.fillStyle(0xf8f3e6, 1);
     shell.fillCircle(0, 0, 4.2);
@@ -1535,10 +1532,10 @@ export class BattleScene extends Phaser.Scene {
       ring(this, landX, landY, 0xffffff, 20, 420, 2.6);
       for (let i = 0; i < 6; i += 1) {
         const star = this.add.text(landX + Phaser.Math.Between(-82, 82), landY + Phaser.Math.Between(-86, -24), '★', {
-          fontFamily: 'Arial Black, sans-serif',
+          fontFamily: '"STKaiti", "KaiTi", "Kaiti SC", Georgia, serif',
           fontSize: `${18 + (i % 3) * 5}px`,
           color: i % 2 === 0 ? '#f7d74a' : '#fff6cc',
-          stroke: '#171522',
+          stroke: '#3b342c',
           strokeThickness: 4
         }).setDepth(22);
         this.tweens.add({
@@ -1594,7 +1591,7 @@ export class BattleScene extends Phaser.Scene {
         this.playerSprite.x + Phaser.Math.Between(-56, 56),
         this.playerSprite.y - Phaser.Math.Between(20, 74),
         '+',
-        { fontFamily: 'Arial Black, sans-serif', fontSize: '22px', color: '#8de88a', stroke: '#171522', strokeThickness: 4 }
+        { fontFamily: '"STKaiti", "KaiTi", "Kaiti SC", Georgia, serif', fontSize: '22px', color: '#a6d77d', stroke: '#3b342c', strokeThickness: 4 }
       ).setOrigin(0.5).setDepth(30);
       this.tweens.add({ targets: plus, y: plus.y - 46, alpha: 0, duration: 560, delay: i * 70, onComplete: () => plus.destroy() });
     }
@@ -1631,11 +1628,11 @@ export class BattleScene extends Phaser.Scene {
 
   private floatText(x: number, y: number, text: string, color: string, big = false): void {
     const label = this.add.text(x, y, text, {
-      fontFamily: 'Arial Black, Impact, sans-serif',
+      fontFamily: '"STKaiti", "KaiTi", "Kaiti SC", Georgia, serif',
       fontSize: big ? '46px' : '34px',
       color,
-      stroke: '#171522',
-      strokeThickness: 8
+      stroke: '#3b342c',
+      strokeThickness: 6
     }).setOrigin(0.5).setDepth(30).setAngle(Phaser.Math.Between(-7, 7));
     this.tweens.add({ targets: label, y: y - 58, alpha: 0, scale: 1.2, duration: 750, ease: 'Quad.out', onComplete: () => label.destroy() });
   }

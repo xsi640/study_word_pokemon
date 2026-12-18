@@ -6,23 +6,23 @@ export type Sprite = Phaser.GameObjects.Sprite;
 
 export const TYPE_COLORS: Record<ElementType, number> = {
   normal: 0xf2e8c9,
-  fire: 0xf0753e,
-  water: 0x68b8ef,
-  electric: 0xf7d84a,
-  grass: 0x6fd36e,
-  ice: 0x7bd4e4,
-  fighting: 0xd36a50,
-  poison: 0xb975d1,
-  ground: 0xd7ae68,
-  flying: 0xcfe4ff,
-  psychic: 0xf0759d,
-  bug: 0x9ed34d,
-  rock: 0xcbb17e,
-  ghost: 0x8579c6,
-  dragon: 0x7667df,
-  dark: 0x77675c,
-  steel: 0xa6b8cb,
-  fairy: 0xef9dd5
+  fire: 0xd47452,
+  water: 0x6fa3bf,
+  electric: 0xe2bc5c,
+  grass: 0x84a971,
+  ice: 0x96c4c4,
+  fighting: 0xc36e56,
+  poison: 0xa77cab,
+  ground: 0xc4a577,
+  flying: 0xa8bccf,
+  psychic: 0xd08a9d,
+  bug: 0x9cae68,
+  rock: 0xb39e7c,
+  ghost: 0x9384ad,
+  dragon: 0x8e7fb0,
+  dark: 0x806f62,
+  steel: 0xa5b3b8,
+  fairy: 0xd79fbb
 };
 
 const FALLBACK_BY_ID: Record<string, MoveEffect> = {
@@ -146,7 +146,7 @@ export function sparkBurst(
       Math.sin(angle) * size * 1.45
     );
   }
-  burst.lineStyle(3, 0x171522, 0.9);
+  burst.lineStyle(3, 0x3b342c, 0.86);
   burst.strokeCircle(0, 0, size * 0.74);
   scene.tweens.add({
     targets: burst,
@@ -213,11 +213,11 @@ export function travel(
 export function moveLabel(scene: Phaser.Scene, attacker: Sprite, move: MoveDefinition, direction: number): void {
   const color = `#${TYPE_COLORS[move.type].toString(16).padStart(6, '0')}`;
   const label = scene.add.text(attacker.x + direction * 16, attacker.y - 128, move.name, {
-    fontFamily: 'Arial Black, Impact, sans-serif',
+    fontFamily: '"STKaiti", "KaiTi", "Kaiti SC", Georgia, serif',
     fontSize: '26px',
     color,
-    stroke: '#171522',
-    strokeThickness: 7
+    stroke: '#3b342c',
+    strokeThickness: 5
   }).setOrigin(0.5).setDepth(33);
   scene.tweens.add({
     targets: label,
@@ -231,7 +231,7 @@ export function moveLabel(scene: Phaser.Scene, attacker: Sprite, move: MoveDefin
 
 export function clawMarks(scene: Phaser.Scene, x: number, y: number, color = 0xffffff): void {
   const marks = scene.add.graphics().setPosition(x, y).setDepth(31).setAngle(-12);
-  marks.lineStyle(8, 0x171522, 0.9);
+  marks.lineStyle(8, 0x3b342c, 0.86);
   for (let i = 0; i < 3; i += 1) marks.lineBetween(-34 + i * 17, -38, 10 + i * 17, 34);
   marks.lineStyle(4, color, 1);
   for (let i = 0; i < 3; i += 1) marks.lineBetween(-34 + i * 17, -38, 10 + i * 17, 34);
@@ -254,7 +254,7 @@ export function teethJaw(
   scale = 1
 ): void {
   const jaw = scene.add.graphics().setPosition(x, y).setDepth(31).setScale(0.18 * scale);
-  jaw.lineStyle(5, 0x171522, 1);
+  jaw.lineStyle(5, 0x3b342c, 1);
   jaw.fillStyle(fill, 1);
   for (let i = 0; i < 4; i += 1) {
     jaw.beginPath();
@@ -309,7 +309,7 @@ export function drawBolt(
     }
     bolt.strokePath();
   };
-  draw(width + 7, 0x171522);
+  draw(width + 7, 0x3b342c);
   draw(width, color);
   draw(Math.max(2, width * 0.4), 0xffffff);
   return bolt;
@@ -339,7 +339,7 @@ export function speedLines(
     const startX = toX - ux * reach + px * spread;
     const startY = toY - uy * reach + py * spread;
     const streak = scene.add.graphics().setDepth(26);
-    streak.lineStyle(7, 0x171522, 0.32);
+    streak.lineStyle(7, 0x3b342c, 0.28);
     streak.lineBetween(startX, startY, startX + ux * length, startY + uy * length);
     streak.lineStyle(3, color, 0.9);
     streak.lineBetween(startX, startY, startX + ux * length, startY + uy * length);
@@ -400,7 +400,7 @@ export function debris(
     const angle = (Math.PI * 2 * i) / count + Phaser.Math.FloatBetween(-0.28, 0.28);
     const reach = distance * Phaser.Math.FloatBetween(0.48, 1);
     const shard = scene.add.rectangle(x, y, Phaser.Math.Between(6, 12), Phaser.Math.Between(4, 9), i % 3 === 0 ? 0xffffff : color)
-      .setStrokeStyle(2, 0x171522, 0.75)
+      .setStrokeStyle(2, 0x3b342c, 0.7)
       .setDepth(depth)
       .setAngle(Phaser.Math.Between(0, 180));
     scene.tweens.add({
@@ -439,7 +439,7 @@ export function impactBurst(
   }
   burst.closePath();
   burst.fillPath();
-  burst.lineStyle(6, 0x171522, 0.9);
+  burst.lineStyle(6, 0x3b342c, 0.86);
   burst.strokePath();
   burst.fillStyle(0xffffff, 0.94);
   burst.fillCircle(0, 0, size * 0.24);
@@ -468,7 +468,7 @@ export function slashArc(
   depth = 31
 ): void {
   const slash = scene.add.graphics().setPosition(x, y).setDepth(depth).setAngle(angle).setAlpha(0.98);
-  slash.lineStyle(14, 0x171522, 0.8);
+  slash.lineStyle(14, 0x3b342c, 0.76);
   slash.beginPath();
   slash.arc(0, 0, radius, -1.15, 1.05, false);
   slash.strokePath();

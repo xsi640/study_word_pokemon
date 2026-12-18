@@ -6,7 +6,7 @@ function makeRock(scene: Phaser.Scene, x: number, y: number, scale = 1): Phaser.
   const rock = scene.add.container(x, y).setDepth(29).setScale(scale);
   const body = scene.add.graphics();
   body.fillStyle(0xc7ad7e, 1);
-  body.lineStyle(4, 0x171522, 1);
+  body.lineStyle(4, 0x3b342c, 1);
   body.beginPath();
   body.moveTo(-18, -12);
   body.lineTo(7, -19);

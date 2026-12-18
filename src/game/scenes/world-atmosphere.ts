@@ -141,30 +141,30 @@ export class WorldAtmosphere {
       graphics.fillStyle(0x9b6b43, 0.055);
       graphics.fillRect(0, height * 0.86, width, height * 0.14);
     } else if (this.region === 'route') {
-      graphics.fillStyle(0xd9f0ff, 0.06);
+      graphics.fillStyle(0xfff1d2, 0.07);
       graphics.fillRect(0, 0, width, height * 0.46);
-      graphics.fillStyle(0xf4e4a2, 0.04);
+      graphics.fillStyle(0xf3dfa8, 0.06);
       graphics.fillRect(0, height * 0.72, width, height * 0.28);
       for (let index = 0; index < 5; index += 1) {
-        graphics.fillStyle(0x3d6c36, 0.035);
+        graphics.fillStyle(0x6f7e55, 0.04);
         graphics.fillRect(0, height - 54 - index * 13, width, 13);
       }
     } else if (this.region === 'forest') {
-      graphics.fillStyle(0x4e9c6a, 0.08);
+      graphics.fillStyle(0x82aa70, 0.075);
       graphics.fillRect(0, 0, width, height * 0.5);
-      graphics.fillStyle(0xb5e695, 0.055);
+      graphics.fillStyle(0xf2e4a4, 0.065);
       graphics.fillCircle(width * 0.18, 0, 220);
       for (let index = 0; index < 7; index += 1) {
-        graphics.fillStyle(0x183c33, 0.045);
+        graphics.fillStyle(0x385342, 0.045);
         graphics.fillRect(0, height - 26 - index * 17, width, 17);
       }
-      graphics.fillStyle(0x142a2a, 0.055);
+      graphics.fillStyle(0x455a49, 0.055);
       graphics.fillRect(0, 0, 48, height);
       graphics.fillRect(width - 48, 0, 48, height);
     } else if (this.region === 'cave') {
-      graphics.fillStyle(0x11162d, 0.11);
+      graphics.fillStyle(0x654d3a, 0.12);
       graphics.fillRect(0, 0, width, height);
-      graphics.fillStyle(0x90e4f7, 0.055);
+      graphics.fillStyle(0xf2d58c, 0.07);
       graphics.beginPath();
       graphics.moveTo(width * 0.08, 0);
       graphics.lineTo(width * 0.32, 0);
@@ -172,15 +172,15 @@ export class WorldAtmosphere {
       graphics.lineTo(width * 0.22, height);
       graphics.closePath();
       graphics.fillPath();
-      graphics.fillStyle(0x090d1d, 0.24);
+      graphics.fillStyle(0x3d3028, 0.24);
       graphics.fillRect(0, 0, width, 42);
       graphics.fillRect(0, height - 64, width, 64);
       graphics.fillRect(0, 0, 40, height);
       graphics.fillRect(width - 40, 0, 40, height);
     } else if (this.region === 'indoor') {
-      graphics.fillStyle(0xdff4ff, 0.055);
+      graphics.fillStyle(0xfff3d6, 0.065);
       graphics.fillRect(0, 0, width, height * 0.6);
-      graphics.fillStyle(0x8dc9de, 0.045);
+      graphics.fillStyle(0x9fc7bd, 0.055);
       for (let index = 0; index < 4; index += 1) {
         const x = width * (0.12 + index * 0.24);
         graphics.beginPath();
@@ -191,14 +191,14 @@ export class WorldAtmosphere {
         graphics.closePath();
         graphics.fillPath();
       }
-      graphics.fillStyle(0x4a7690, 0.05);
+      graphics.fillStyle(0x8b7a64, 0.055);
       graphics.fillRect(0, height - 84, width, 84);
     } else {
       graphics.fillStyle(0xf3cb56, 0.065);
       graphics.fillCircle(width * 0.5, 0, 300);
-      graphics.fillStyle(0x221d37, 0.09);
+      graphics.fillStyle(0x705844, 0.095);
       graphics.fillRect(0, 0, width, 52);
-      graphics.fillStyle(0x2a2439, 0.085);
+      graphics.fillStyle(0x5d4939, 0.085);
       graphics.fillRect(0, height - 76, width, 76);
       graphics.fillStyle(0xf2c84b, 0.055);
       graphics.fillRect(0, height - 88, width, 12);
@@ -231,9 +231,9 @@ export class WorldAtmosphere {
           particles.push({ kind: 'dot', x, y, size: 1.2 + random() * 1.8, speedX: 6 + random() * 10, speedY: -5 - random() * 8, phase: random() * 6.28, alpha: 0.16 + random() * 0.2, tint: 0xc9efaa, rotation: 0, spin: 0, length: 0 });
         }
       } else if (this.region === 'cave') {
-        particles.push({ kind: 'dot', x, y, size: 1 + random() * 1.9, speedX: -6 + random() * 13, speedY: -6 - random() * 7, phase: random() * 6.28, alpha: 0.15 + random() * 0.28, tint: 0xbfe7ff, rotation: 0, spin: 0, length: 0 });
+        particles.push({ kind: 'dot', x, y, size: 1 + random() * 1.9, speedX: -6 + random() * 13, speedY: -6 - random() * 7, phase: random() * 6.28, alpha: 0.15 + random() * 0.28, tint: 0xf3d995, rotation: 0, spin: 0, length: 0 });
       } else if (this.region === 'indoor') {
-        particles.push({ kind: 'dot', x, y, size: 1 + random() * 1.5, speedX: 3 + random() * 7, speedY: -3 - random() * 5, phase: random() * 6.28, alpha: 0.13 + random() * 0.18, tint: 0xe1f7ff, rotation: 0, spin: 0, length: 0 });
+        particles.push({ kind: 'dot', x, y, size: 1 + random() * 1.5, speedX: 3 + random() * 7, speedY: -3 - random() * 5, phase: random() * 6.28, alpha: 0.13 + random() * 0.18, tint: 0xfff2cf, rotation: 0, spin: 0, length: 0 });
       } else {
         particles.push(seed > 0.47
           ? { kind: 'spark', x, y, size: 1.3 + random() * 1.8, speedX: -5 + random() * 10, speedY: -34 - random() * 42, phase: random() * 6.28, alpha: 0.28 + random() * 0.32, tint: 0xffdc67, rotation: 0, spin: 0, length: 8 + random() * 14 }
@@ -255,7 +255,7 @@ export class WorldAtmosphere {
       const base = ((this.elapsed * speed + index * 430 + (this.region === 'route' ? 170 : 0)) % span) - 260;
       const y = 76 + index * 92;
       const width = 290 - index * 34;
-      graphics.fillStyle(0x17263a, this.region === 'town' ? 0.035 : 0.028);
+      graphics.fillStyle(0x675746, this.region === 'town' ? 0.045 : 0.035);
       graphics.fillEllipse(base, y, width, 48 + index * 6);
       graphics.fillEllipse(base + 86, y + 12, width * 0.72, 34);
     }
@@ -309,7 +309,7 @@ export class WorldAtmosphere {
     if (this.region === 'indoor') {
       for (let index = 0; index < 4; index += 1) {
         const x = this.width * (0.12 + index * 0.24);
-        graphics.fillStyle(0xe4f8ff, 0.012 * pulse);
+        graphics.fillStyle(0xfff3d5, 0.014 * pulse);
         graphics.beginPath();
         graphics.moveTo(x, 0);
         graphics.lineTo(x + 72, 0);
@@ -319,7 +319,7 @@ export class WorldAtmosphere {
         graphics.fillPath();
       }
     } else if (this.region === 'cave') {
-      graphics.fillStyle(0x9be9ff, 0.018 * pulse);
+      graphics.fillStyle(0xf1d58a, 0.022 * pulse);
       graphics.beginPath();
       graphics.moveTo(this.width * 0.08, 0);
       graphics.lineTo(this.width * 0.32, 0);

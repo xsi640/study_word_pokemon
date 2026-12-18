@@ -138,24 +138,24 @@ export const TYPE_LABELS: Record<ElementType, string> = {
 };
 
 export const TYPE_COLORS: Record<ElementType, string> = {
-  normal: '#9b9b86',
-  fire: '#e85d3d',
-  water: '#3f8fd4',
-  electric: '#f0c419',
-  grass: '#4fae63',
-  ice: '#6dc6d8',
-  fighting: '#c5573f',
-  poison: '#a45cb6',
-  ground: '#c49b5a',
-  flying: '#87a6d8',
-  psychic: '#e86691',
-  bug: '#8bbf3f',
-  rock: '#a58b64',
-  ghost: '#7166b0',
-  dragon: '#6657cf',
-  dark: '#66564c',
-  steel: '#8fa3b8',
-  fairy: '#e58ac9'
+  normal: '#a79b83',
+  fire: '#cf6a4a',
+  water: '#5b94b0',
+  electric: '#d4a83f',
+  grass: '#6f9660',
+  ice: '#83b6b8',
+  fighting: '#b85f47',
+  poison: '#9a6f9f',
+  ground: '#b89866',
+  flying: '#8fa7bd',
+  psychic: '#c9778c',
+  bug: '#8b9c54',
+  rock: '#a38e6b',
+  ghost: '#80709c',
+  dragon: '#7b6a9e',
+  dark: '#6e5c50',
+  steel: '#91a0a6',
+  fairy: '#cf8fae'
 };
 
 type TypeChartEntry = {

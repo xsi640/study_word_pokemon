@@ -10,7 +10,7 @@ export async function gustEffect(
   const swirls: Promise<void>[] = [];
   for (let i = 0; i < 4; i += 1) {
     const swirl = scene.add.graphics().setPosition(attacker.x + direction * 20, attacker.y - 10 + (i - 1.5) * 18).setDepth(28);
-    swirl.lineStyle(6, 0x171522, 0.5);
+  swirl.lineStyle(6, 0x3b342c, 0.46);
     swirl.beginPath();
     swirl.arc(0, 0, 30 + i * 8, -0.2, Math.PI * 1.3);
     swirl.strokePath();

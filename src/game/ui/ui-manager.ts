@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { titleIllustrationDataUri } from '../art/title-art';
 import { SPECIES, STARTERS, TYPE_COLORS, TYPE_LABELS } from '../data/species';
 import { MAPS } from '../data/maps';
 import {
@@ -921,22 +922,19 @@ export class UIManager {
     this.titleScreen.innerHTML = `
       <div class="title-halftone"></div>
       <div class="title-scene" aria-hidden="true">
+        <img class="title-illustration" src="${titleIllustrationDataUri}" alt="" draggable="false" />
         <span class="title-sun-glow"></span>
         <span class="title-sun-rays"></span>
         <span class="title-cloud title-cloud-a"></span>
         <span class="title-cloud title-cloud-b"></span>
         <span class="title-cloud title-cloud-c"></span>
-        <span class="title-ridge title-ridge-far"></span>
-        <span class="title-townline"><i></i><i></i><i></i><i></i></span>
-        <span class="title-ridge title-ridge-near"></span>
-        <span class="title-shore"><i></i><i></i><i></i><i></i></span>
-        <span class="title-grass title-grass-a"></span>
-        <span class="title-grass title-grass-b"></span>
-        <span class="title-wind title-wind-a"></span>
-        <span class="title-wind title-wind-b"></span>
+        <span class="title-mist title-mist-a"></span>
+        <span class="title-mist title-mist-b"></span>
+        <span class="title-fireflies"></span>
+        <span class="title-petal title-petal-a"></span>
+        <span class="title-petal title-petal-b"></span>
+        <span class="title-petal title-petal-c"></span>
       </div>
-      <div class="title-speed title-speed-a"></div>
-      <div class="title-speed title-speed-b"></div>
       <div class="title-panel title-panel-a">
         ${pokemonImage('bulbasaur', 'title-mon title-mon-a')}
         <span class="title-callout">词汇藤鞭！</span>

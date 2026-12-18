@@ -48,7 +48,7 @@ export async function punchEffect(
     star.closePath();
     star.fillPath();
   }
-  star.lineStyle(6, 0x171522, 0.9);
+  star.lineStyle(6, 0x3b342c, 0.86);
   star.strokeCircle(0, 0, 38);
   scene.tweens.add({ targets: star, scale: 1.6, alpha: 0, duration: 360, onComplete: () => star.destroy() });
   ring(scene, defender.x, defender.y, 0xffd76a, 24, 420, 3.2);
@@ -117,7 +117,7 @@ export async function hyperFangEffect(scene: Phaser.Scene, attacker: Sprite, def
   slashArc(scene, defender.x, defender.y, 0xffd76a, 68, 158);
   const fangs = scene.add.graphics().setPosition(defender.x, defender.y).setDepth(33).setScale(0.4);
   fangs.fillStyle(0xffffff, 1);
-  fangs.lineStyle(5, 0x171522, 1);
+  fangs.lineStyle(5, 0x3b342c, 1);
   for (const side of [-1, 1]) {
     fangs.beginPath();
     fangs.moveTo(side * 18, -76);

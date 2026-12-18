@@ -11,7 +11,7 @@ export async function poisonEffect(
   for (let i = 0; i < 4; i += 1) {
     const dart = scene.add.graphics().setPosition(attacker.x + direction * 32, attacker.y - 34 + i * 12).setDepth(28);
     dart.fillStyle(0xb975d1, 1);
-    dart.lineStyle(3, 0x171522, 1);
+  dart.lineStyle(3, 0x3b342c, 1);
     dart.beginPath();
     dart.moveTo(direction * 16, 0);
     dart.lineTo(-direction * 14, -7);
@@ -54,7 +54,7 @@ export async function acidEffect(
   const globs: Promise<void>[] = [];
   for (let i = 0; i < 4; i += 1) {
     const glob = scene.add.circle(attacker.x + direction * 30, attacker.y - 30, 13 + (i % 2) * 4, 0xa95bc4, 0.94)
-      .setStrokeStyle(3, 0x171522)
+      .setStrokeStyle(3, 0x3b342c)
       .setDepth(28);
     globs.push(
       wait(scene, i * 70).then(async () => {

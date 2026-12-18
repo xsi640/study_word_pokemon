@@ -32,7 +32,7 @@ function drawVinePath(
     for (let i = 1; i < points.length; i += 1) g.lineTo(points[i].x, points[i].y);
     g.strokePath();
   };
-  stroke(12, 0x171522);
+  stroke(12, 0x3b342c);
   stroke(6, offset === 0 ? 0x9be36d : 0x56b94f);
 }
 
@@ -58,7 +58,7 @@ export async function vineEffect(
       const ey = sy + (ty - sy) * u;
       g.fillStyle(0x9be36d, 1);
       g.fillEllipse(ex, ey - 18, 24, 11);
-      g.lineStyle(2, 0x171522, 1);
+      g.lineStyle(2, 0x3b342c, 1);
       g.strokeEllipse(ex, ey - 18, 24, 11);
     }
   }, 'Quad.out');
@@ -78,9 +78,9 @@ export async function seedEffect(
   const launches: Promise<void>[] = [];
   for (let i = 0; i < 3; i += 1) {
     const seed = scene.add.container(attacker.x + direction * 34, attacker.y - 34).setDepth(28);
-    const body = scene.add.circle(0, 0, 13, i === 1 ? 0x79b84d : 0x5d983b).setStrokeStyle(3, 0x171522);
+    const body = scene.add.circle(0, 0, 13, i === 1 ? 0x79b84d : 0x5d983b).setStrokeStyle(3, 0x3b342c);
     const shine = scene.add.circle(-4, -4, 3, 0xd9f5aa, 0.9);
-    const leaf = scene.add.ellipse(10, -9, 12, 6, 0x9fe06f).setStrokeStyle(2, 0x171522).setAngle(-30);
+    const leaf = scene.add.ellipse(10, -9, 12, 6, 0x9fe06f).setStrokeStyle(2, 0x3b342c).setAngle(-30);
     seed.add([body, shine, leaf]);
     launches.push(
       wait(scene, i * 75).then(async () => {
@@ -106,7 +106,7 @@ export async function seedEffect(
 function makeLeaf(scene: Phaser.Scene, x: number, y: number): Phaser.GameObjects.Graphics {
   const leaf = scene.add.graphics().setPosition(x, y).setDepth(28);
   leaf.fillStyle(0x9be36d, 1);
-  leaf.lineStyle(3, 0x171522, 1);
+  leaf.lineStyle(3, 0x3b342c, 1);
   leaf.beginPath();
   leaf.moveTo(-17, 0);
   leaf.lineTo(0, -8);
@@ -149,7 +149,7 @@ export async function leafEffect(
   }
   await Promise.all(throws);
   const slash = scene.add.graphics().setPosition(defender.x, defender.y).setDepth(30).setAngle(-18);
-  slash.lineStyle(9, 0x171522, 0.9);
+  slash.lineStyle(9, 0x3b342c, 0.86);
   for (let i = 0; i < 3; i += 1) slash.lineBetween(-42 + i * 20, -34, 20 + i * 20, 34);
   slash.lineStyle(5, 0xb8f47e, 1);
   for (let i = 0; i < 3; i += 1) slash.lineBetween(-42 + i * 20, -34, 20 + i * 20, 34);
@@ -166,7 +166,7 @@ export async function petalDanceEffect(
 ): Promise<void> {
   const vortex = scene.add.graphics().setPosition(defender.x, defender.y - 8).setDepth(27).setAlpha(0.8);
   for (let i = 0; i < 4; i += 1) {
-    vortex.lineStyle(8, 0x171522, 0.24);
+    vortex.lineStyle(8, 0x3b342c, 0.22);
     vortex.beginPath();
     vortex.arc(0, 0, 34 + i * 22, i * 1.1, i * 1.1 + 3.4);
     vortex.strokePath();
@@ -181,7 +181,7 @@ export async function petalDanceEffect(
   for (let i = 0; i < 12; i += 1) {
     const petal = scene.add.container(defender.x, defender.y).setDepth(29);
     const body = scene.add.ellipse(0, 0, 18, 9, i % 2 === 0 ? 0xff9ec9 : 0xb7f07a)
-      .setStrokeStyle(2, 0x171522)
+      .setStrokeStyle(2, 0x3b342c)
       .setAngle(i * 30);
     const shine = scene.add.circle(-3, -2, 2.4, 0xffffff, 0.9);
     petal.add([body, shine]);

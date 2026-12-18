@@ -1,7 +1,7 @@
 import type { ElementType } from '../types';
 
-const B = '#171522';
-const SHADOW = '#16131f';
+const B = '#3b342c';
+const SHADOW = '#4b3e2e';
 
 const svg = (width: number, height: number, body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`;
@@ -193,16 +193,16 @@ const trainerBody = (skin: string, jacket: string, pants: string, hair: string) 
 
 export function trainerSvg(sprite: string): string {
   const configs: Record<string, { skin: string; jacket: string; pants: string; hair: string; extra: string }> = {
-    hero: { skin: '#f3c493', jacket: '#e84b45', pants: '#2d4f8f', hair: '#3b2a25', extra: '<path d="M18 24h28l-2-8H20l-2 8Z" fill="#e84b45" stroke="#171522" stroke-width="3"/><path d="M22 16c3-7 16-7 20 0" fill="#f7f0d6" stroke="#171522" stroke-width="3"/>' },
-    oak: { skin: '#f0c195', jacket: '#f4f1e8', pants: '#7c5638', hair: '#8d8b84', extra: '<path d="M17 17c6-8 24-8 30 0" fill="none" stroke="#d7d5cf" stroke-width="5"/><path d="M24 42h16" stroke="#171522" stroke-width="2"/>' },
+    hero: { skin: '#f3c493', jacket: '#e84b45', pants: '#2d4f8f', hair: '#3b2a25', extra: '<path d="M18 24h28l-2-8H20l-2 8Z" fill="#e84b45" stroke="#3b342c" stroke-width="3"/><path d="M22 16c3-7 16-7 20 0" fill="#f7f0d6" stroke="#3b342c" stroke-width="3"/>' },
+    oak: { skin: '#f0c195', jacket: '#f4f1e8', pants: '#7c5638', hair: '#8d8b84', extra: '<path d="M17 17c6-8 24-8 30 0" fill="none" stroke="#d7d5cf" stroke-width="5"/><path d="M24 42h16" stroke="#3b342c" stroke-width="2"/>' },
     mom: { skin: '#f5c6a3', jacket: '#e48da3', pants: '#7e5c83', hair: '#6d3a2b', extra: '<path d="M18 22c-2 15-1 23 4 26M46 22c2 15 1 23-4 26" fill="none" stroke="#6d3a2b" stroke-width="5"/><path d="M22 39c6 5 14 5 20 0" fill="none" stroke="#fff" stroke-width="3"/>' },
-    blue: { skin: '#f1c092', jacket: '#6d56b4', pants: '#35305e', hair: '#8c5c2c', extra: '<path d="M19 25c4-10 22-10 26 0" fill="#8c5c2c" stroke="#171522" stroke-width="3"/><path d="M23 16c4-4 14-4 18 0" fill="#8c5c2c" stroke="#171522" stroke-width="3"/>' },
-    youngster: { skin: '#efc092', jacket: '#4c9a67', pants: '#3b5788', hair: '#3e2a23', extra: '<path d="M18 21h28v5H18z" fill="#e5c34e" stroke="#171522" stroke-width="2"/>' },
-    bugcatcher: { skin: '#efc092', jacket: '#8bbf4d', pants: '#66713b', hair: '#25201e', extra: '<path d="M16 19h32v5H16z" fill="#e2d56a" stroke="#171522" stroke-width="2"/><path d="M44 18c8-10 16-9 17 2" fill="none" stroke="#171522" stroke-width="3"/>' },
-    rocket: { skin: '#e9bb8c', jacket: '#2b2b38', pants: '#1c1c26', hair: '#25202c', extra: '<path d="M18 19h28l-3-6H21l-3 6Z" fill="#2b2b38" stroke="#171522" stroke-width="2"/><path d="M22 42h20v9H22z" fill="#c33c4c" stroke="#171522" stroke-width="2"/><path d="M27 45h10" stroke="#fff" stroke-width="2"/>' },
-    brock: { skin: '#d9a573', jacket: '#6b5136', pants: '#4b3828', hair: '#3d2a20', extra: '<path d="M18 20c4-13 24-13 28 0" fill="#3d2a20" stroke="#171522" stroke-width="3"/><path d="M21 37c7 4 15 4 22 0" fill="none" stroke="#171522" stroke-width="2"/><path d="M25 18h4M35 18h4" stroke="#171522" stroke-width="2"/>' },
-    nurse: { skin: '#f5c6a3', jacket: '#f2a1b7', pants: '#f7f0e3', hair: '#d87f92', extra: '<path d="M19 20h26l-2-7H21l-2 7Z" fill="#fff7e8" stroke="#171522" stroke-width="2"/><path d="M32 7v10M27 12h10" stroke="#d85063" stroke-width="3"/>' },
-    shopkeeper: { skin: '#efc092', jacket: '#5e8ec6', pants: '#395578', hair: '#33241f', extra: '<path d="M20 19h24l-2-6H22l-2 6Z" fill="#e4d5a8" stroke="#171522" stroke-width="2"/>' },
+    blue: { skin: '#f1c092', jacket: '#6d56b4', pants: '#35305e', hair: '#8c5c2c', extra: '<path d="M19 25c4-10 22-10 26 0" fill="#8c5c2c" stroke="#3b342c" stroke-width="3"/><path d="M23 16c4-4 14-4 18 0" fill="#8c5c2c" stroke="#3b342c" stroke-width="3"/>' },
+    youngster: { skin: '#efc092', jacket: '#4c9a67', pants: '#3b5788', hair: '#3e2a23', extra: '<path d="M18 21h28v5H18z" fill="#e5c34e" stroke="#3b342c" stroke-width="2"/>' },
+    bugcatcher: { skin: '#efc092', jacket: '#8bbf4d', pants: '#66713b', hair: '#25201e', extra: '<path d="M16 19h32v5H16z" fill="#e2d56a" stroke="#3b342c" stroke-width="2"/><path d="M44 18c8-10 16-9 17 2" fill="none" stroke="#3b342c" stroke-width="3"/>' },
+    rocket: { skin: '#e9bb8c', jacket: '#2b2b38', pants: '#1c1c26', hair: '#25202c', extra: '<path d="M18 19h28l-3-6H21l-3 6Z" fill="#2b2b38" stroke="#3b342c" stroke-width="2"/><path d="M22 42h20v9H22z" fill="#c33c4c" stroke="#3b342c" stroke-width="2"/><path d="M27 45h10" stroke="#fff" stroke-width="2"/>' },
+    brock: { skin: '#d9a573', jacket: '#6b5136', pants: '#4b3828', hair: '#3d2a20', extra: '<path d="M18 20c4-13 24-13 28 0" fill="#3d2a20" stroke="#3b342c" stroke-width="3"/><path d="M21 37c7 4 15 4 22 0" fill="none" stroke="#3b342c" stroke-width="2"/><path d="M25 18h4M35 18h4" stroke="#3b342c" stroke-width="2"/>' },
+    nurse: { skin: '#f5c6a3', jacket: '#f2a1b7', pants: '#f7f0e3', hair: '#d87f92', extra: '<path d="M19 20h26l-2-7H21l-2 7Z" fill="#fff7e8" stroke="#3b342c" stroke-width="2"/><path d="M32 7v10M27 12h10" stroke="#d85063" stroke-width="3"/>' },
+    shopkeeper: { skin: '#efc092', jacket: '#5e8ec6', pants: '#395578', hair: '#33241f', extra: '<path d="M20 19h24l-2-6H22l-2 6Z" fill="#e4d5a8" stroke="#3b342c" stroke-width="2"/>' },
     girl: { skin: '#f5c6a3', jacket: '#e7a64c', pants: '#7a5a99', hair: '#56372b', extra: '<path d="M18 21c-2 14 0 24 4 27M46 21c2 14 0 24-4 27" fill="none" stroke="#56372b" stroke-width="5"/><path d="M22 39c6 4 14 4 20 0" fill="none" stroke="#fff" stroke-width="3"/>' },
     sign: { skin: '#c9b08a', jacket: '#d9c29d', pants: '#8c6c45', hair: '#8c6c45', extra: '' }
   };

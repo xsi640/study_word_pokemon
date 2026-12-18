@@ -62,7 +62,7 @@ export async function thunderWaveEffect(
     });
   }
   const wave = scene.add.graphics().setPosition(defender.x, defender.y).setDepth(28);
-  wave.lineStyle(5, 0x171522, 0.9);
+  wave.lineStyle(5, 0x3b342c, 0.86);
   wave.strokeCircle(0, 0, 58);
   wave.lineStyle(4, 0xf7d84a, 1);
   for (let i = 0; i < 10; i += 1) {

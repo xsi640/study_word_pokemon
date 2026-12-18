@@ -1,24 +1,7 @@
 import Phaser from 'phaser';
+import { CHARACTER_TEXTURE_KEYS, createCharacterTexture } from '../art/character-art';
 import { toDataUri, trainerSvg } from '../art/svg';
 import { SPECIES } from '../data/species';
-
-const OVERWORLD_SPRITES = {
-  hero_red: 'overworld/red_normal.png',
-  hero_may: 'overworld/rs_may.png',
-  hero_brendan: 'overworld/rs_brendan.png',
-  npc_misty: 'overworld/misty.png',
-  npc_brock: 'overworld/brock.png',
-  npc_mom: 'overworld/mom.png',
-  npc_oak: 'overworld/prof_oak.png',
-  npc_blue: 'overworld/blue.png',
-  npc_youngster: 'overworld/youngster.png',
-  npc_bugcatcher: 'overworld/bug_catcher.png',
-  npc_rocket: 'overworld/rocket_m.png',
-  npc_nurse: 'overworld/nurse.png',
-  npc_clerk: 'overworld/clerk.png',
-  npc_girl: 'overworld/woman_1.png',
-  npc_man: 'overworld/man.png'
-} as const;
 
 const TRAINER_SPRITES = [
   'red', 'misty', 'may', 'brendan', 'brock', 'blue', 'oak', 'rocketgrunt',
@@ -33,13 +16,6 @@ export class PreloadScene extends Phaser.Scene {
   preload(): void {
     Object.keys(SPECIES).forEach((speciesId) => {
       this.load.image(speciesId, `${import.meta.env.BASE_URL}sprites/${speciesId}.png`);
-    });
-
-    Object.entries(OVERWORLD_SPRITES).forEach(([key, path]) => {
-      this.load.spritesheet(key, `${import.meta.env.BASE_URL}${path}`, {
-        frameWidth: 16,
-        frameHeight: 32
-      });
     });
 
     this.load.spritesheet('npc_little_girl', `${import.meta.env.BASE_URL}overworld/little_girl.png`, {
@@ -71,9 +47,11 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   create(): void {
+    CHARACTER_TEXTURE_KEYS.forEach((key) => createCharacterTexture(this, key));
     this.createHeroAnimations('hero_red', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_may', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_brendan', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    this.createHeroAnimations('npc_misty', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.scene.start('TitleScene');
   }
 

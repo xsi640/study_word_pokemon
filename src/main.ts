@@ -12,12 +12,28 @@ import type { PlayerCharacter } from './game/types';
 
 audio.installUnlockHandlers();
 
+const preferredRendererType = (): number => {
+  const probe = document.createElement('canvas');
+  const gl = probe.getContext('webgl') as WebGLRenderingContext | null;
+  if (!gl) return Phaser.CANVAS;
+  const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = String(
+    debugInfo
+      ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+      : gl.getParameter(gl.RENDERER)
+  );
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer)
+    ? Phaser.CANVAS
+    : Phaser.AUTO;
+};
+
 const config: Phaser.Types.Core.GameConfig = {
-  type: Phaser.AUTO,
+  type: preferredRendererType(),
   parent: 'game',
   width: 1280,
   height: 720,
-  backgroundColor: '#171a2b',
+  backgroundColor: '#78b6ae',
   render: {
     antialias: true,
     roundPixels: false

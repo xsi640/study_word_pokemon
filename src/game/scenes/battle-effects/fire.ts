@@ -11,7 +11,7 @@ export async function emberEffect(
   const flames: Promise<void>[] = [];
   for (let i = 0; i < 6; i += 1) {
     const flame = scene.add.container(attacker.x + direction * 32, attacker.y - 34).setDepth(28);
-    const outer = scene.add.circle(0, 0, 13 + (i % 2) * 3, 0xf0753e).setStrokeStyle(3, 0x171522);
+    const outer = scene.add.circle(0, 0, 13 + (i % 2) * 3, 0xf0753e).setStrokeStyle(3, 0x3b342c);
     const inner = scene.add.circle(2, -2, 6, 0xffe16a, 0.95);
     const tail = scene.add.ellipse(-12, 4, 22, 9, 0xffb347, 0.8).setAngle(28);
     flame.add([tail, outer, inner]);
@@ -61,7 +61,7 @@ export async function flameWheelEffect(
 ): Promise<void> {
   const wheel = scene.add.container(attacker.x + direction * 28, attacker.y - 4).setDepth(30);
   const glow = scene.add.circle(0, 0, 66, 0xff7b36, 0.2);
-  const outer = scene.add.circle(0, 0, 44, 0xf0753e, 0.9).setStrokeStyle(5, 0x171522);
+  const outer = scene.add.circle(0, 0, 44, 0xf0753e, 0.9).setStrokeStyle(5, 0x3b342c);
   const inner = scene.add.circle(0, 0, 26, 0xffd05a, 0.95);
   const core = scene.add.circle(0, 0, 13, 0xffffff, 0.85);
   wheel.add([glow, outer, inner, core]);
@@ -72,7 +72,7 @@ export async function flameWheelEffect(
   for (let i = 0; i < 10; i += 1) {
     const angle = (Math.PI * 2 * i) / 10;
     const flame = scene.add.ellipse(Math.cos(angle) * 50, Math.sin(angle) * 50, 17, 28, i % 2 === 0 ? 0xff9b3d : 0xffd05a, 0.92)
-      .setStrokeStyle(3, 0x171522, 0.85)
+      .setStrokeStyle(3, 0x3b342c, 0.82)
       .setAngle((angle * 180) / Math.PI + 90);
     wheel.addAt(flame, 0);
   }

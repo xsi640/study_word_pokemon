@@ -122,8 +122,13 @@ export class TitleScene extends Phaser.Scene {
     g.fillRect(0, 0, width, height);
     g.fillStyle(0xfff5df, 0.5);
     g.fillRect(0, 0, width, height * 0.52);
-    g.fillStyle(0xf1d9a9, 0.32);
+    g.fillStyle(0xf1d9a9, 0.28);
     g.fillRect(0, height * 0.52, width, height * 0.48);
+
+    g.fillStyle(0xe8d09f, 0.22);
+    g.fillEllipse(width * 0.15, height * 0.92, width * 0.62, height * 0.42);
+    g.fillStyle(0xd5c08f, 0.2);
+    g.fillEllipse(width * 0.88, height * 0.94, width * 0.56, height * 0.34);
 
     g.fillStyle(0xffe083, 0.12);
     g.fillCircle(sunX, sunY, sunRadius * 2.08);
@@ -135,62 +140,69 @@ export class TitleScene extends Phaser.Scene {
     g.fillCircle(sunX - sunRadius * 0.16, sunY - sunRadius * 0.18, sunRadius * 0.72);
     g.fillStyle(0xffffff, 0.24);
     g.fillCircle(sunX - sunRadius * 0.34, sunY - sunRadius * 0.38, sunRadius * 0.22);
-    g.lineStyle(7, 0x171522, 0.94);
+    g.lineStyle(6, 0xc18d3d, 0.68);
     g.strokeCircle(sunX, sunY, sunRadius);
-    g.lineStyle(3, 0x171522, 0.13);
+    g.lineStyle(3, 0xc18d3d, 0.18);
     g.strokeCircle(sunX, sunY, sunRadius * 0.76);
 
-    g.fillStyle(0x171522, 1);
+    g.fillStyle(0x8eb1a4, 0.42);
     g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(width * 0.385, 0);
-    g.lineTo(width * 0.185, height);
-    g.lineTo(0, height);
-    g.closePath();
-    g.fillPath();
-
-    g.fillStyle(0xdf4b45, 0.96);
-    g.beginPath();
-    g.moveTo(width * 0.392, 0);
-    g.lineTo(width * 0.438, 0);
-    g.lineTo(width * 0.238, height);
-    g.lineTo(width * 0.192, height);
-    g.closePath();
-    g.fillPath();
-
-    g.fillStyle(0xf2c84b, 0.96);
-    g.beginPath();
-    g.moveTo(width * 0.446, 0);
-    g.lineTo(width * 0.462, 0);
-    g.lineTo(width * 0.262, height);
-    g.lineTo(width * 0.246, height);
-    g.closePath();
-    g.fillPath();
-
-    g.fillStyle(0x171522, 0.96);
-    g.beginPath();
-    g.moveTo(width * 0.84, height);
+    g.moveTo(width * 0.46, height);
+    g.lineTo(width * 0.56, height * 0.68);
+    g.lineTo(width * 0.63, height * 0.75);
+    g.lineTo(width * 0.71, height * 0.59);
+    g.lineTo(width * 0.79, height * 0.74);
+    g.lineTo(width * 0.87, height * 0.64);
+    g.lineTo(width, height * 0.78);
     g.lineTo(width, height);
-    g.lineTo(width, height * 0.42);
     g.closePath();
     g.fillPath();
+
+    g.fillStyle(0x6d9a86, 0.52);
+    g.beginPath();
+    g.moveTo(width * 0.52, height);
+    g.lineTo(width * 0.62, height * 0.79);
+    g.lineTo(width * 0.69, height * 0.84);
+    g.lineTo(width * 0.77, height * 0.72);
+    g.lineTo(width * 0.85, height * 0.82);
+    g.lineTo(width * 0.93, height * 0.76);
+    g.lineTo(width, height * 0.84);
+    g.lineTo(width, height);
+    g.closePath();
+    g.fillPath();
+
+    g.fillStyle(0xfff8e8, 0.34);
+    for (let index = 0; index < 5; index += 1) {
+      const bandY = height * (0.74 + index * 0.045);
+      g.fillEllipse(width * (0.69 + index * 0.055), bandY, width * (0.34 - index * 0.035), height * 0.045);
+    }
+
+    g.fillStyle(0x789c5d, 0.46);
+    g.fillEllipse(width * 0.66, height * 0.98, width * 0.28, height * 0.16);
+    g.fillStyle(0x9eb871, 0.36);
+    g.fillEllipse(width * 0.77, height * 0.98, width * 0.22, height * 0.12);
+
+    g.fillStyle(0xcbb894, 0.62);
+    g.fillEllipse(width * 0.735, height * 0.91, width * 0.09, height * 0.035);
+    g.fillStyle(0xe7d7b4, 0.54);
+    g.fillEllipse(width * 0.72, height * 0.9, width * 0.06, height * 0.018);
 
     const random = makeRandom(0x51a7c0de);
     for (let index = 0; index < 16; index += 1) {
       const x = width * (0.43 + random() * 0.54);
       const y = height * (0.05 + random() * 0.54);
       const radius = 1.5 + random() * 2.4;
-      g.fillStyle(index % 3 === 0 ? 0xdf4b45 : 0x171522, 0.1 + random() * 0.08);
+      g.fillStyle(index % 3 === 0 ? 0xc85f4a : 0xd5a649, 0.08 + random() * 0.07);
       g.fillCircle(x, y, radius);
     }
 
     this.add.text(width * 0.735, height * 0.074, 'PALLET TOWN  /  KANTO 01', {
-      fontFamily: 'Arial Black, Impact, sans-serif',
+      fontFamily: 'Georgia, "Times New Roman", serif',
       fontSize: `${Math.max(13, Math.round(height * 0.023))}px`,
-      color: '#fff4d8',
-      backgroundColor: '#171522',
+      color: '#4b4339',
+      backgroundColor: '#fff8e8',
       padding: { x: 13, y: 7 }
-    }).setOrigin(0.5).setAngle(-3).setAlpha(0.92);
+    }).setOrigin(0.5).setAngle(-2).setAlpha(0.94).setShadow(0, 2, '#b99d70', 0, false, true);
   }
 
   private seedAtmosphere(): void {
@@ -214,7 +226,7 @@ export class TitleScene extends Phaser.Scene {
     }));
 
     const particleCount = Math.max(8, Math.round(24 * (this.reduced ? 0.45 : 1)));
-    const leafPalette = [0xdf4b45, 0xf2c84b, 0x4c9a67, 0xe38b4d];
+    const leafPalette = [0xc85f4a, 0xd5a649, 0x749c57, 0xd18a55];
     this.particles = Array.from({ length: particleCount }, () => {
       const isLeaf = random() < 0.4;
       return {
@@ -284,7 +296,7 @@ export class TitleScene extends Phaser.Scene {
     g.clear();
     const speedScale = this.reduced ? 0.28 : 1;
     const span = this.width + 180;
-    g.lineStyle(2.6, 0x171522, 0.46);
+    g.lineStyle(2.6, 0x5f6257, 0.42);
     for (const bird of this.birds) {
       const x = (((bird.x + this.elapsed * bird.speed * speedScale) % span) + span) % span - 90;
       const y = bird.y + Math.sin(this.elapsed * 0.7 + bird.phase) * 5;

@@ -17,7 +17,7 @@ export async function stringEffect(
     for (let i = 0; i < 6; i += 1) {
       const offset = (i - 2.5) * 9;
       const waviness = i % 2 === 0 ? 24 : -18;
-      silk.lineStyle(7, 0x171522, 0.55);
+      silk.lineStyle(7, 0x3b342c, 0.5);
       silk.beginPath();
       silk.moveTo(sx, sy + offset * 0.35);
       for (let j = 1; j <= 10; j += 1) {
@@ -46,7 +46,7 @@ export async function stringEffect(
     scene.time.delayedCall(160 + i * 45, () => {
       const strand = scene.add.graphics().setPosition(defender.x, defender.y).setDepth(30);
       const y = Phaser.Math.Between(-42, 42);
-      strand.lineStyle(5, 0x171522, 0.5);
+      strand.lineStyle(5, 0x3b342c, 0.46);
       strand.lineBetween(-58, y, 58, y + Phaser.Math.Between(-12, 12));
       strand.lineStyle(2, 0xf8fbef, 1);
       strand.lineBetween(-58, y, 58, y + 4);

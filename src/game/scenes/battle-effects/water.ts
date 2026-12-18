@@ -19,7 +19,7 @@ export async function waterGunEffect(
     const ey = sy + (ty - sy) * progress;
     const midX = (sx + ex) / 2;
     const midY = (sy + ey) / 2 - 10;
-    beam.lineStyle(18, 0x171522, 0.8);
+    beam.lineStyle(18, 0x3b342c, 0.76);
     beam.beginPath();
     beam.moveTo(sx, sy);
     beam.lineTo(midX, midY);
@@ -142,7 +142,7 @@ export async function aquaJetEffect(
     const head = 5 + t * 22;
     const tail = 2 + t * 5;
     jet.clear();
-    jet.fillStyle(0x171522, 0.9);
+  jet.fillStyle(0x3b342c, 0.86);
     jet.beginPath();
     jet.moveTo(sx + nx * tail, sy + ny * tail);
     jet.lineTo(sx - nx * tail, sy - ny * tail);
