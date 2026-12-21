@@ -13,7 +13,9 @@ export const TRAINER_PORTRAIT_KEYS = [
   'trainer_youngster',
   'trainer_bugcatcher',
   'trainer_nurse',
-  'trainer_mom-johto'
+  'trainer_mom-johto',
+  'trainer_clerk',
+  'trainer_man'
 ] as const;
 
 export type TrainerPortraitKey = (typeof TRAINER_PORTRAIT_KEYS)[number];
@@ -55,4 +57,11 @@ export function createFallbackPortraitCanvas(key: TrainerPortraitKey): HTMLCanva
   ctx.clearRect(0, 0, ART_WIDTH, ART_HEIGHT);
   drawChibiPortrait(ctx, resolveChibiLook(key));
   return canvas;
+}
+
+export function ensureTrainerPortraitFallbacks(scene: Phaser.Scene): void {
+  for (const key of TRAINER_PORTRAIT_KEYS) {
+    if (scene.textures.exists(key)) continue;
+    scene.textures.addCanvas(key, createFallbackPortraitCanvas(key));
+  }
 }

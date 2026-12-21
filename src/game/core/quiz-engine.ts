@@ -1,7 +1,8 @@
 import { englishDefinitionFor } from '../data/definitions';
-import { getWordById, hasPronunciation } from '../data/textbooks';
+import { getWordById } from '../data/textbooks';
 import type { QuizKind, QuizQuestion, WordEntry } from '../types';
 import { state } from './game-state';
+import { canSpeakWord, localPronunciationFileFor } from './pronunciation';
 
 export const normalizeAnswer = (value: string): string =>
   value
@@ -123,8 +124,10 @@ export function pickWord(poolIds: string[], kind: QuizKind): WordEntry {
     if (spellable.length > 0) candidates = spellable;
   }
   if (kind === 'listen') {
-    const withAudio = candidates.filter((word) => hasPronunciation(word.id));
-    if (withAudio.length > 0) candidates = withAudio;
+    const withLocalAudio = candidates.filter((word) =>
+      Boolean(localPronunciationFileFor(word.id, word.word))
+    );
+    if (withLocalAudio.length > 0) candidates = withLocalAudio;
   }
   if (candidates.length === 0) {
     throw new Error('No vocabulary available for this stage');
@@ -152,8 +155,8 @@ export function pickWord(poolIds: string[], kind: QuizKind): WordEntry {
 export function makeQuestion(poolIds: string[], kind: QuizKind): QuizQuestion {
   let effectiveKind = kind;
   if (kind === 'listen') {
-    const hasAudioCandidate = poolIds.some((id) => hasPronunciation(id));
-    if (!hasAudioCandidate) effectiveKind = 'meaning';
+    const canListen = poolIds.some((id) => canSpeakWord(getWordById(id)));
+    if (!canListen) effectiveKind = 'meaning';
   }
   const word = pickWord(poolIds, effectiveKind);
   const definition = englishDefinitionFor(word.id) || undefined;

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { CHARACTER_TEXTURE_KEYS, createCharacterTexture } from '../art/character-art';
-import { ensureTrainerPortraits } from '../art/trainer-art';
+import { ensureTrainerPortraitFallbacks, ensureTrainerPortraits } from '../art/trainer-art';
 import { SPECIES } from '../data/species';
 
 export class PreloadScene extends Phaser.Scene {
@@ -17,6 +17,7 @@ export class PreloadScene extends Phaser.Scene {
 
   create(): void {
     CHARACTER_TEXTURE_KEYS.forEach((key) => createCharacterTexture(this, key));
+    ensureTrainerPortraitFallbacks(this);
     this.createHeroAnimations('hero_red', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_may', [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     this.createHeroAnimations('hero_brendan', [0, 1, 2, 3, 4, 5, 6, 7, 8]);

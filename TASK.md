@@ -1,11 +1,64 @@
 # 单词宝可梦：美术与课程整合任务交接
 
-更新时间：2026-12-18
+更新时间：2026-12-21
 
-## 最新交接（优先阅读）：Q 版人物候选图（2026-12-18，未完成）
+## 最新交接（优先阅读）：战斗与收服单词自动朗读修复（2026-12-21）
 
-> 本节记录用户暂停工作时的真实状态。以下历史章节保留之前已完成工作的记录，但本轮新建的 `src/game/art/qstyle/` 尚未接入游戏，不能按“已完成”或“已验收”处理。
-> 2026-12-18 提交状态：用户已明确要求“提交推送”，本节所述项目源码、文档和截图已纳入本次提交；`.serena/` 与 `test/_*` 本地临时文件未提交。`qstyle` 仍处于实验状态。
+> 用户反馈“单词战斗时，现在没有播放单词读音了，这个不能去掉！”。本轮恢复训练家战斗与收服检定的单词自动发音，并保留 Q 版训练家探索场景改动；未提交、未推送。下方 2026-12-17 历史记录中的“无本地音频不显示入口 / 不使用系统语音合成”描述已被本轮策略取代。
+
+### 已完成状态
+
+- 新增 `src/game/core/pronunciation.ts`：统一提供 `speechTextFor()`、`pronunciationFileFor()`、`localPronunciationFileFor()`、`hasSystemSpeech()` 与 `canSpeakWord()`。旧外研社词条仍按词条 ID 命中 `public/audio/words/` 本地音频；其他教材词条按规范化词形复用旧外研社同词形音频，未覆盖时使用浏览器 `SpeechSynthesis` 系统英文语音。
+- `src/game/core/quiz-engine.ts`：听音题优先选择有本地音频的候选；只要题目池中至少一个词具备本地音频或系统语音接口，就保持听音题，不再因 english58.com 教材无本地音频而直接降级。
+- `src/game/ui/ui-manager.ts`：删除重复发音工具并接入统一模块；新增英文系统语音选择、异步 voices 等待、背景音乐压低、错误处理与定时器/事件清理。训练家战斗（`battle`）与收服检定（`catch`）题目进入后自动朗读当前单词，听音题同样自动朗读；提交答案后在反馈区自动回放，题目喇叭、学习面板和图鉴均按实际可发音能力显示。
+- `test/smoke.mjs`：新增假 `SpeechSynthesis` 与假 `Audio` 断言，覆盖新教材词条的听音题保持、战斗首次自动朗读及反馈回放、收服题优先复用旧本地音频、系统语音接口缺失时听音题降级为看中文写英文、以及完全无发音能力时隐藏入口且不弹失败 toast。
+- `README.md`、`docs/game-design.md` 已同步本地音频优先、同词形复用、系统英文语音、战斗/收服自动朗读与真实降级条件。
+- Q 版训练家探索改动保持不变：14 张静态立绘、15 套探索图集与真新镇 / 1 号道路 / 常磐森林探索截图仍在工作区；截图位于 `docs/screenshots/q-trainer-scenes/08-exploration-pallet.png`、`09-exploration-route1.png`、`10-exploration-forest.png`，`docs/screenshots/world.png` 同步为探索画面。
+
+### 验证记录
+
+- `npm run build` 通过，仅有既有 Vite 主包 chunk 大于 500 kB 的警告。
+- `BASE_URL=http://127.0.0.1:5234 npm run test:e2e` 通过，包含战斗/收服自动朗读与反馈回放、本地音频同词形复用、系统语音回退、无发音能力静默降级及原有全部冒烟流程。
+
+### 边界与风险
+
+- 系统英文语音依赖浏览器与操作系统提供的 `SpeechSynthesis` 声音；若接口存在但没有可用英文声音，可能提示朗读失败。旧外研社词条及可复用同词形的本地音频不受此影响。
+- 本轮未修改或回滚 Q 版训练家相关未提交改动、既有未跟踪文件与无关模块；未执行提交、推送或新建分支。
+
+## 上一轮交接：Q 版训练家立绘接入探索场景（2026-12-21）
+
+> 当前游戏方案采用以宝可梦官方角色立绘为基底生成的 Q 版静态立绘。2026-12-18 的 `qstyle` A/B/C/D 程序化候选已被用户否定，未接入游戏；下方保留为历史记录。
+> 2026-12-21 本轮未执行提交或推送，改动仅在工作区等待用户确认。
+
+### 已完成状态
+
+- `public/q-portraits/` 现有 14 张透明 640×800 Q 版训练家静态立绘：提交 `d6ce840` 的 12 张，加上本轮新增的 `trainer_clerk.png`、`trainer_man.png`。`trainer-art.ts` 的 `TRAINER_PORTRAIT_KEYS` 已扩至 14，`PreloadScene.preload()` 通过 `ensureTrainerPortraits()` 全量加载，选角卡、继续游戏档案头像与战斗训练家立绘继续复用。
+- `src/game/art/trainer-art.ts` 提供 `ensureTrainerPortraitFallbacks()`；`PreloadScene.create()` 在静态图加载失败、纹理缺失时注册 640×800 程序化 Canvas 回退纹理，保留原 `chibi-art.ts` 绘制与尺寸兼容。
+- `src/game/art/character-art.ts` 将 15 个探索角色 key 映射到 14 张 Q 版立绘（`CHARACTER_PORTRAIT_BY_KEY`，其中 `npc_girl` 复用 `trainer_misty`）；读取已加载 IMG 立绘的透明包围盒，归一化到 128×192 单帧，并用轻量位移、旋转、缩放与上下浮动生成 9 帧探索图集。保留原纹理 key、1152×192 图集尺寸、`y=172` 基线与 `WorldScene` 调用方式；`texture.customData` 记录 `sourcePortrait` 与 `usesQPortrait`。静态立绘缺失或加载失败时回退到原 `drawChibiSprite()` 程序化图集。
+- `src/game/scenes/PreloadScene.ts` 在 `preload()` 加载 14 张 Q 版立绘，在 `create()` 生成探索图集并注册训练家立绘回退。
+- `test/smoke.mjs` 新增断言：14 张 `trainer_*` 资源请求 `/q-portraits/<key>.png` 并加载为 640×800 `<img>`；选角卡 4 张 `.hero-portrait` 指向静态立绘；15 套探索图集均标记 `usesQPortrait=true` 且记录正确 `sourcePortrait`，逐帧尺寸/边界/不透明像素有效；`WorldScene` 玩家与 NPC 使用 Q 版纹理；拦截全部 `/q-portraits/*.png` 时训练家立绘与探索图集均回退到程序化 Canvas。
+- `README.md`、`docs/game-design.md` 已同步 14 张立绘、15 个探索角色映射、探索图集生成方式与失败回退，以及个人非公开使用说明。
+- 新增探索截图（1280×720）：`docs/screenshots/q-trainer-scenes/08-exploration-pallet.png`（真新镇，玩家、妈妈、大木博士）、`docs/screenshots/q-trainer-scenes/09-exploration-route1.png`（1 号道路，玩家、小茂、短裤小子与野生宝可梦）、`docs/screenshots/q-trainer-scenes/10-exploration-forest.png`（常磐森林，玩家、5 个 NPC 与野生宝可梦）；`docs/screenshots/world.png` 已更新为真新镇探索画面。
+
+### 验证记录
+
+- `npm run build` 通过，仅保留既有 Vite 主包 chunk 大于 500 kB 的警告。
+- `BASE_URL=http://127.0.0.1:5232 npm run test:e2e` 通过，覆盖原有全部冒烟流程与上述新增 Q 版探索图集、纹理来源和回退断言。
+- 截图脚本经真实新游戏流程进入探索场景后捕获：3 张探索截图均为 1280×720；玩家纹理为 `hero_red`→`sourcePortrait=trainer_red` 且 `usesQPortrait=true`，真新镇、1 号道路、常磐森林的 NPC 分别使用对应 Q 版纹理；截图时无控制台错误、页面错误、对话、题目、弹窗或区域横幅，玩家位于视口内。临时截图脚本已清理。
+- 当前执行模型不能读取图片做人工审美判断：尺寸、资源加载、DOM、渲染纹理与交互已验证，最终 Q 版探索观感仍需用户查看截图或实机确认，不能将自动检查视为人工视觉验收。
+
+### 边界与风险
+
+- 探索角色的 9 帧画面来自同一张正面 Q 版立绘经轻量位移、旋转、缩放与浮动，不是独立绘制的背面/侧面或逐帧行走动画；若用户对方向变化或步态观感有要求，需要另行制作多视角资源。
+- `src/game/art/qstyle/` 保留为未接入的实验代码，不要接入或删除；其中 A/B/C/D 方案已被用户否定。
+- 新立绘以宝可梦官方角色立绘为基底生成，仅适合个人非公开使用；来源图位于未跟踪的 `searched-images/`。
+- 工作区中的 `.serena/`、`.workbuddy/`、`searched-images/`、`docs/character-styles-preview.miora`、根目录中文 `.miora` 及 `test/_*` 为既有未跟踪文件，不要清理、覆盖或提交。
+- 除非用户明确要求，否则不要执行提交、推送或新建分支。
+
+## 历史交接（2026-12-18，已被上方 2026-12-21 收尾取代）：Q 版人物方案演进
+
+> 本节保留 2026-12-18 的方案演进与当时验证记录；当前状态以上方 2026-12-21 交接为准。
+> `src/game/art/qstyle/` 仍是不接入游戏的实验代码。2026-12-18 曾按用户要求提交推送；2026-12-21 本轮未提交。
 
 ### 本轮进展（2026-12-18）：Q 版主角立绘已接入训练家头像与战斗纹理
 
@@ -85,7 +138,7 @@
 - 项目源码、文档与截图已提交；工作区仅剩 `.serena/` 和 `test/_*` 等本地临时或工具文件。`git diff --check` 已通过；不要执行 `git reset`、`git checkout --`、`git clean` 或清理这些未跟踪文件。
 - 主包 chunk 大于 500 kB 是 Vite 既有体积警告，与 `qstyle` 运行无关，但未来若接入应确认未显著恶化。
 
-### 下一步（按优先级）
+### 历史下一步（2026-12-18，已不适用）
 
 1. **先交付可见候选图**：在不接入游戏、不改业务代码的前提下，导出 A/B/C/D 四套风格的人物图与 `docs/character-styles-preview.png`，让用户直接查看并选择。建议每套至少给出正面全身肖像，另附少量不同角色验证通用性。
 2. **做轻量程序化与视觉检查**：确认 PNG 存在、尺寸符合预期、透明图 alpha 包围盒不触边、四套配色／轮廓明显不同、D 风格存在白色贴纸边；用无头 Chromium 检查控制台／页面错误。若当前环境能查看图片，务必逐张目检人物脸、比例、道具和边缘；若不能，如实说明，不要编造视觉验收。
@@ -94,7 +147,7 @@
 5. **接入后完整验证**：`npm run build`、启动本地服务后 `npm run test:e2e`（注意用 `BASE_URL` 指定端口），检查游戏内地图、战斗、选角和继续游戏头像；同步更新 `README.md`、`docs/game-design.md`、必要时重拍 `docs/screenshots/`。
 6. 本次提交与推送已按用户明确授权完成；之后仍仅在用户要求时提交、推送或建分支，不顺手清理旧临时文件。
 
-### 继续工作时需要注意的上下文
+### 历史注意事项（2026-12-18）
 
 - 用户当前只想先“看图”，不要把任务扩大成完整动画、三视角打磨或上线部署；先给少量高质量候选，再等用户挑选。
 - 用户对美术要求很高，且此前已明确否定星露谷／像素风和上一版粗糙人物；不要降低到几何表情图或旧素材复用。

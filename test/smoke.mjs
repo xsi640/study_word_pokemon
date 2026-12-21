@@ -8,6 +8,11 @@ page.on('console', (message) => {
   if (message.type() === 'error') errors.push(`console: ${message.text()}`);
 });
 page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+const trainerPortraitRequests = new Set();
+page.on('request', (request) => {
+  const match = request.url().match(/\/q-portraits\/(trainer_[^/?]+)\.png/);
+  if (match) trainerPortraitRequests.add(match[1]);
+});
 
 const wait = (ms) => page.waitForTimeout(ms);
 const press = async (key, count) => {
@@ -70,8 +75,113 @@ const continuePlayer = async (targetPage, name) => {
 await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
 await wait(1800);
 await page.evaluate(() => localStorage.clear());
+trainerPortraitRequests.clear();
 await page.reload({ waitUntil: 'domcontentloaded' });
 await wait(1800);
+
+const trainerPortraitAssets = await page.evaluate(async () => {
+  const { TRAINER_PORTRAIT_KEYS } = await import('/src/game/art/trainer-art.ts');
+  const textures = window.__wordPokemon?.game?.textures;
+  return TRAINER_PORTRAIT_KEYS.map((key) => {
+    if (!textures?.exists(key)) return { key, exists: false };
+    const source = textures.get(key).getSourceImage();
+    return {
+      key,
+      exists: true,
+      tagName: source?.tagName ?? '',
+      width: source?.naturalWidth ?? source?.width ?? 0,
+      height: source?.naturalHeight ?? source?.height ?? 0
+    };
+  });
+});
+if (
+  trainerPortraitAssets.length !== 14 ||
+  trainerPortraitAssets.some((portrait) =>
+    !portrait.exists ||
+    portrait.tagName !== 'IMG' ||
+    portrait.width !== 640 ||
+    portrait.height !== 800 ||
+    !trainerPortraitRequests.has(portrait.key)
+  )
+) {
+  throw new Error(`Static Q-style trainer portraits must preload as 640x800 images from public/q-portraits: ${JSON.stringify({ assets: trainerPortraitAssets, requests: [...trainerPortraitRequests] })}`);
+}
+
+const explorationAtlases = await page.evaluate(async () => {
+  const {
+    CHARACTER_TEXTURE_KEYS,
+    CHARACTER_PORTRAIT_BY_KEY,
+    CHARACTER_FRAME_WIDTH,
+    CHARACTER_FRAME_HEIGHT
+  } = await import('/src/game/art/character-art.ts');
+  const textures = window.__wordPokemon.game.textures;
+  return CHARACTER_TEXTURE_KEYS.map((key) => {
+    if (!textures.exists(key)) return { key, exists: false };
+    const texture = textures.get(key);
+    const source = texture.getSourceImage();
+    const numericFrames = texture.getFrameNames().filter((name) => /^\d+$/.test(name));
+    const frames = [];
+    if (source && typeof source.getContext === 'function') {
+      const context = source.getContext('2d');
+      for (let index = 0; index < 9; index += 1) {
+        const pixels = context.getImageData(
+          index * CHARACTER_FRAME_WIDTH,
+          0,
+          CHARACTER_FRAME_WIDTH,
+          CHARACTER_FRAME_HEIGHT
+        ).data;
+        let minX = CHARACTER_FRAME_WIDTH;
+        let minY = CHARACTER_FRAME_HEIGHT;
+        let maxX = -1;
+        let maxY = -1;
+        let opaqueCount = 0;
+        for (let y = 0; y < CHARACTER_FRAME_HEIGHT; y += 1) {
+          for (let x = 0; x < CHARACTER_FRAME_WIDTH; x += 1) {
+            if (pixels[(y * CHARACTER_FRAME_WIDTH + x) * 4 + 3] < 64) continue;
+            opaqueCount += 1;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+        frames.push({ index, minX, minY, maxX, maxY, opaqueCount });
+      }
+    }
+    return {
+      key,
+      exists: true,
+      width: source?.width ?? 0,
+      height: source?.height ?? 0,
+      numericFrames: numericFrames.length,
+      sourcePortrait: texture.customData?.sourcePortrait ?? null,
+      usesQPortrait: texture.customData?.usesQPortrait === true,
+      expectedPortrait: CHARACTER_PORTRAIT_BY_KEY[key],
+      frames
+    };
+  });
+});
+if (
+  explorationAtlases.length !== 15 ||
+  explorationAtlases.some((atlas) =>
+    !atlas.exists ||
+    atlas.width !== 1152 ||
+    atlas.height !== 192 ||
+    atlas.numericFrames !== 9 ||
+    !atlas.usesQPortrait ||
+    atlas.sourcePortrait !== atlas.expectedPortrait ||
+    atlas.frames.length !== 9 ||
+    atlas.frames.some((frame) =>
+      frame.opaqueCount < 1000 ||
+      frame.minX < 0 ||
+      frame.maxX >= 128 ||
+      frame.minY < 0 ||
+      frame.maxY >= 192
+    )
+  )
+) {
+  throw new Error(`Exploration character atlases must be built from the static Q-style portraits without clipping: ${JSON.stringify(explorationAtlases)}`);
+}
 
 const titleMusic = await page.evaluate(() => window.__wordPokemon?.audio.getDebugState());
 if (
@@ -291,6 +401,8 @@ const curriculum = await page.evaluate(async () => {
   const chapters = await import('/src/game/data/chapters.ts');
   const textbooks = await import('/src/game/data/textbooks.ts');
   const engine = await import('/src/game/core/quiz-engine.ts');
+  const pronunciation = await import('/src/game/core/pronunciation.ts');
+  const systemSpeechAvailable = pronunciation.hasSystemSpeech();
   const definitions = await import('/src/game/data/definitions.ts');
   const species = await import('/src/game/data/species.ts');
   const progression = await import('/src/game/core/progression.ts');
@@ -372,6 +484,7 @@ const curriculum = await page.evaluate(async () => {
     };
   });
   const newTextbookSelectionChecks = {
+    systemSpeechAvailable,
     count: textbooks.TEXTBOOKS.length,
     legacyWordCount: legacyTextbook?.wordCount ?? 0,
     bankCount: bankTextbooks.length,
@@ -1239,17 +1352,18 @@ if (
 ) {
   throw new Error(`New textbook maps must use their real Units and word bank: ${JSON.stringify(textbookChecks.newOnly)}`);
 }
-if (textbookChecks.listenFallbackKind !== 'meaning' || textbookChecks.meaningHintEn !== null) {
-  throw new Error(`New textbook words must degrade listen and definition hints: ${JSON.stringify(textbookChecks)}`);
+const expectedListenKind = textbookChecks.systemSpeechAvailable ? 'listen' : 'meaning';
+if (textbookChecks.listenFallbackKind !== expectedListenKind || textbookChecks.meaningHintEn !== null) {
+  throw new Error(`New textbook listen questions must use system speech when available and degrade otherwise: ${JSON.stringify(textbookChecks)}`);
 }
 if (
   textbookChecks.e58Route.wordCount === 0 ||
   !textbookChecks.e58Route.allFromTextbook ||
-  textbookChecks.e58Route.listenFallbackKind !== 'meaning' ||
+  textbookChecks.e58Route.listenFallbackKind !== expectedListenKind ||
   textbookChecks.e58Route.meaningHintEn !== null ||
   textbookChecks.e58MissingBookFallbacks.some((entry) => entry.wordCount === 0 || !entry.allFromTextbook)
 ) {
-  throw new Error(`English58 route pools must resolve and degrade without local audio: ${JSON.stringify({ e58Route: textbookChecks.e58Route, fallbacks: textbookChecks.e58MissingBookFallbacks })}`);
+  throw new Error(`English58 route pools must resolve and use the available pronunciation path: ${JSON.stringify({ e58Route: textbookChecks.e58Route, fallbacks: textbookChecks.e58MissingBookFallbacks })}`);
 }
 if (
   JSON.stringify(textbookChecks.order) !== JSON.stringify(['pep-wuxin', 'legacy-waiyanshe']) ||
@@ -1268,6 +1382,20 @@ await page.locator('#player-name-input').fill('主测试玩家');
 await page.click('#confirm-player-name');
 await wait(450);
 if ((await page.locator('.hero-card').count()) !== 4) throw new Error('Character chooser missing');
+await page.waitForFunction(
+  () => [...document.querySelectorAll('.hero-portrait')].length === 4 &&
+    [...document.querySelectorAll('.hero-portrait')].every((image) =>
+      image.complete && image.naturalWidth === 640 && image.naturalHeight === 800
+    ),
+  null,
+  { timeout: 5000 }
+);
+const heroPortraitSources = await page.locator('.hero-portrait').evaluateAll((images) =>
+  images.map((image) => image.getAttribute('src') ?? '')
+);
+if (heroPortraitSources.some((src) => !src.includes('/q-portraits/trainer_'))) {
+  throw new Error(`Character chooser must use the static Q-style portraits: ${JSON.stringify(heroPortraitSources)}`);
+}
 await page.click('[data-character="red"]');
 await page.waitForSelector('#confirm-textbooks', { timeout: 6000 });
 if ((await page.locator('.textbook-card').count()) !== 12) {
@@ -1277,6 +1405,28 @@ await page.click('#confirm-textbooks');
 await wait(1100);
 if ((await page.locator('#hud .hud-map').textContent()) !== '真新镇') {
   throw new Error('World screen did not start in 真新镇');
+}
+const worldCharacterTextures = await page.evaluate(() => {
+  const scene = window.__wordPokemon.game.scene.getScene('WorldScene');
+  const describe = (sprite) => ({
+    texture: sprite.texture.key,
+    frame: sprite.frame.name,
+    sourcePortrait: sprite.texture.customData?.sourcePortrait ?? null,
+    usesQPortrait: sprite.texture.customData?.usesQPortrait === true
+  });
+  return {
+    player: describe(scene.player),
+    npcs: [...scene.npcSprites.entries()].map(([id, sprite]) => ({ id, ...describe(sprite) }))
+  };
+});
+if (
+  worldCharacterTextures.player.texture !== 'hero_red' ||
+  worldCharacterTextures.player.sourcePortrait !== 'trainer_red' ||
+  !worldCharacterTextures.player.usesQPortrait ||
+  worldCharacterTextures.npcs.length < 2 ||
+  worldCharacterTextures.npcs.some((npc) => !npc.usesQPortrait || !npc.sourcePortrait)
+) {
+  throw new Error(`World scene must render the player and NPCs with Q-style textures: ${JSON.stringify(worldCharacterTextures)}`);
 }
 const iconControls = await page.evaluate(() => ({
   menuButtons: [...document.querySelectorAll('#hud [data-menu]')].map((button) => ({
@@ -1823,7 +1973,11 @@ for (let i = 0; i < 6; i += 1) {
   await answerCurrent();
   await wait(260);
 }
-const expectedCatchKinds = ['kind-meaning', 'kind-meaning', 'kind-spelling', 'kind-meaning', 'kind-meaning', 'kind-spelling'];
+const catchSpeechAvailable = await page.evaluate(async () =>
+  (await import('/src/game/core/pronunciation.ts')).hasSystemSpeech()
+);
+const listenOrMeaning = catchSpeechAvailable ? 'kind-listen' : 'kind-meaning';
+const expectedCatchKinds = ['kind-meaning', listenOrMeaning, 'kind-spelling', 'kind-meaning', listenOrMeaning, 'kind-spelling'];
 if (
   catchKinds.length !== expectedCatchKinds.length ||
   !expectedCatchKinds.every((kind, index) => catchKinds[index]?.includes(kind))
@@ -4202,93 +4356,354 @@ if (
   throw new Error(`Second player must start clean without leaking the first player's progress: ${JSON.stringify(secondPlayer)}`);
 }
 
-const noAudioFixture = await multiPage.evaluate(async () => {
+const speechFixture = await multiPage.evaluate(async () => {
   const { makeQuestion } = await import('/src/game/core/quiz-engine.ts');
-  const { getTextbookById, hasPronunciation } = await import('/src/game/data/textbooks.ts');
+  const { getTextbookById, getWordById, hasPronunciation } = await import('/src/game/data/textbooks.ts');
+  const pronunciation = await import('/src/game/core/pronunciation.ts');
+
+  window.__speechRestore = {
+    speechSynthesis: window.speechSynthesis,
+    SpeechSynthesisUtterance: window.SpeechSynthesisUtterance,
+    Audio: window.Audio
+  };
+  window.__speechLog = [];
+  window.__speechCancels = 0;
+  window.__fakeAudioPlays = [];
+  window.__fakeAudioInstances = [];
+
+  class FakeUtterance {
+    constructor(text) {
+      this.text = text;
+      this.lang = '';
+      this.rate = 1;
+      this.pitch = 1;
+      this.volume = 1;
+      this.voice = null;
+      this.onstart = null;
+      this.onend = null;
+      this.onerror = null;
+    }
+  }
+  const voices = [{
+    name: 'Smoke Test English',
+    lang: 'en-US',
+    localService: true,
+    default: true,
+    voiceURI: 'smoke-test-en-US'
+  }];
+  const fakeSynth = {
+    paused: false,
+    speaking: false,
+    getVoices: () => voices,
+    addEventListener() {},
+    removeEventListener() {},
+    resume() { this.paused = false; },
+    cancel() { window.__speechCancels += 1; },
+    speak(utterance) {
+      window.__speechLog.push({
+        text: utterance.text,
+        lang: utterance.lang,
+        rate: utterance.rate,
+        pitch: utterance.pitch,
+        voice: utterance.voice?.name ?? ''
+      });
+      utterance.onstart?.();
+      window.setTimeout(() => utterance.onend?.(), 0);
+    }
+  };
+  class FakeAudio {
+    constructor() {
+      this.src = '';
+      this.preload = '';
+      this.onplaying = null;
+      this.onended = null;
+      this.onerror = null;
+      window.__fakeAudioInstances.push(this);
+    }
+    play() {
+      window.__fakeAudioPlays.push(this.src);
+      window.setTimeout(() => this.onplaying?.(), 0);
+      return Promise.resolve();
+    }
+    pause() {}
+    removeAttribute(name) {
+      if (name === 'src') this.src = '';
+    }
+    load() {}
+  }
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, writable: true, value: fakeSynth });
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, writable: true, value: FakeUtterance });
+  Object.defineProperty(window, 'Audio', { configurable: true, writable: true, value: FakeAudio });
+
   const textbook = getTextbookById('e58-rjxx2024');
-  const wordId = textbook?.books[0]?.groups[0]?.wordIds[0] ?? '';
-  const question = makeQuestion([wordId], 'listen');
-  window.__noAudioResult = null;
+  const wordIds = [...new Set((textbook?.books ?? []).flatMap((book) => book.wordIds))];
+  const words = wordIds.map((id) => getWordById(id)).filter(Boolean);
+  const ttsWord = words.find((word) => !pronunciation.pronunciationFileFor(word.id, word.word)) ?? null;
+  const reusedWord = words.find((word) =>
+    word && !hasPronunciation(word.id) && Boolean(pronunciation.pronunciationFileFor(word.id, word.word))
+  ) ?? null;
+  if (!ttsWord || !reusedWord) {
+    throw new Error('English58 fixture must include both TTS-only and legacy-audio-reused words');
+  }
+  const ttsListenQuestion = makeQuestion([ttsWord.id], 'listen');
+  const reusedListenQuestion = makeQuestion([reusedWord.id], 'listen');
+  const battleQuestion = makeQuestion([ttsWord.id], 'meaning');
+  window.__speechFixture = {
+    ttsWord: { id: ttsWord.id, word: ttsWord.word },
+    reusedWord: { id: reusedWord.id, word: reusedWord.word },
+    reusedFile: pronunciation.pronunciationFileFor(reusedWord.id, reusedWord.word) ?? '',
+    ttsListenKind: ttsListenQuestion.kind,
+    reusedListenKind: reusedListenQuestion.kind,
+    battleSpeakText: battleQuestion.speakText ?? battleQuestion.word.word
+  };
+  window.__speechBattleStart = window.__speechLog.length;
+  window.__speechBattleResult = null;
   window.__wordPokemon.ui
-    .askQuestion(question, { mode: 'dialogue', label: '无音频测试' })
-    .then((value) => {
-      window.__noAudioResult = value;
-    });
+    .askQuestion(battleQuestion, { mode: 'battle', label: '战斗朗读测试' })
+    .then((value) => { window.__speechBattleResult = value; });
   return {
-    wordId,
-    kind: question.kind,
-    answer: question.answer,
-    hasAudio: hasPronunciation(wordId),
-    hasHintEn: Boolean(question.hintEn)
+    hasSystemSpeech: pronunciation.hasSystemSpeech(),
+    ttsWord: window.__speechFixture.ttsWord,
+    reusedWord: window.__speechFixture.reusedWord,
+    reusedFile: window.__speechFixture.reusedFile,
+    ttsListenKind: window.__speechFixture.ttsListenKind,
+    reusedListenKind: window.__speechFixture.reusedListenKind,
+    battleSpeakText: window.__speechFixture.battleSpeakText
   };
 });
 if (
-  !noAudioFixture.wordId ||
-  noAudioFixture.kind !== 'meaning' ||
-  noAudioFixture.hasAudio ||
-  noAudioFixture.hasHintEn
+  !speechFixture.hasSystemSpeech ||
+  !speechFixture.ttsWord?.id ||
+  !speechFixture.reusedWord?.id ||
+  !speechFixture.reusedFile ||
+  speechFixture.ttsListenKind !== 'listen' ||
+  speechFixture.reusedListenKind !== 'listen'
 ) {
-  throw new Error(`New-textbook questions without local audio must degrade without English hints: ${JSON.stringify(noAudioFixture)}`);
+  throw new Error(`New-textbook words must stay listenable with system speech and reused local audio: ${JSON.stringify(speechFixture)}`);
 }
 await multiPage.waitForSelector('#question-input', { timeout: 5000 });
-const noAudioQuestionUi = await multiPage.evaluate(() => ({
+await multiPage.waitForTimeout(600);
+const battleSpeechUi = await multiPage.evaluate(() => ({
   panelClass: document.querySelector('.question-panel')?.className ?? '',
+  mode: document.querySelector('.question-panel')?.getAttribute('data-question-mode') ?? '',
+  speakerCount: document.querySelectorAll('#question-speaker').length,
   hintEnCount: document.querySelectorAll('.question-hint-en').length,
-  speakerCount: document.querySelectorAll('#question-speaker').length
+  speech: window.__speechLog.slice(window.__speechBattleStart)
 }));
 if (
-  !noAudioQuestionUi.panelClass.includes('kind-meaning') ||
-  noAudioQuestionUi.hintEnCount !== 0 ||
-  noAudioQuestionUi.speakerCount !== 0
+  !battleSpeechUi.panelClass.includes('kind-meaning') ||
+  battleSpeechUi.mode !== 'battle' ||
+  battleSpeechUi.speakerCount !== 1 ||
+  battleSpeechUi.hintEnCount !== 0 ||
+  battleSpeechUi.speech.length !== 1 ||
+  battleSpeechUi.speech[0].text !== speechFixture.battleSpeakText ||
+  battleSpeechUi.speech[0].lang !== 'en-US' ||
+  battleSpeechUi.speech[0].voice !== 'Smoke Test English' ||
+  Math.abs(battleSpeechUi.speech[0].rate - 0.82) > 0.001 ||
+  Math.abs(battleSpeechUi.speech[0].pitch - 1.04) > 0.001
 ) {
-  throw new Error(`No-audio question UI must hide the speaker and English clue: ${JSON.stringify(noAudioQuestionUi)}`);
+  throw new Error(`Battle questions must auto-play system speech for new-textbook words: ${JSON.stringify(battleSpeechUi)}`);
 }
 await multiPage.locator('#question-input').fill('zzzz-not-the-answer');
 await multiPage.locator('#question-input').press('Enter');
 await multiPage.waitForSelector('.question-feedback.show', { timeout: 5000 });
-const noAudioFeedback = await multiPage.evaluate(() => ({
+await multiPage.waitForTimeout(350);
+const battleFeedbackSpeech = await multiPage.evaluate(() => ({
   feedbackSpeakerCount: document.querySelectorAll('.feedback-speaker').length,
-  feedbackText: document.querySelector('#question-feedback')?.textContent ?? ''
+  speech: window.__speechLog.slice(window.__speechBattleStart)
 }));
-if (noAudioFeedback.feedbackSpeakerCount !== 0) {
-  throw new Error(`No-audio feedback must not show a playback button: ${JSON.stringify(noAudioFeedback)}`);
+if (
+  battleFeedbackSpeech.feedbackSpeakerCount !== 1 ||
+  battleFeedbackSpeech.speech.length !== 2 ||
+  battleFeedbackSpeech.speech[1].text !== speechFixture.battleSpeakText
+) {
+  throw new Error(`Battle feedback must replay the word pronunciation: ${JSON.stringify(battleFeedbackSpeech)}`);
 }
 await multiPage.click('#question-continue');
-await multiPage.waitForFunction(() => window.__noAudioResult !== null, null, { timeout: 4000 });
+await multiPage.waitForFunction(() => window.__speechBattleResult !== null, null, { timeout: 4000 });
+
+const reusedSpeechFixture = await multiPage.evaluate(async () => {
+  const { makeQuestion } = await import('/src/game/core/quiz-engine.ts');
+  const fixture = window.__speechFixture;
+  const question = makeQuestion([fixture.reusedWord.id], 'meaning');
+  window.__speechCatchQuestion = question;
+  window.__speechCatchResult = null;
+  window.__speechCatchSpeechStart = window.__speechLog.length;
+  window.__speechCatchAudioStart = window.__fakeAudioPlays.length;
+  window.__wordPokemon.ui
+    .askQuestion(question, { mode: 'catch', label: '收服朗读测试' })
+    .then((value) => { window.__speechCatchResult = value; });
+  return { speakText: question.speakText ?? question.word.word };
+});
+await multiPage.waitForSelector('#question-input', { timeout: 5000 });
+await multiPage.waitForTimeout(600);
+const reusedSpeechUi = await multiPage.evaluate(() => ({
+  mode: document.querySelector('.question-panel')?.getAttribute('data-question-mode') ?? '',
+  speakerCount: document.querySelectorAll('#question-speaker').length,
+  audioPlays: window.__fakeAudioPlays.slice(window.__speechCatchAudioStart),
+  speech: window.__speechLog.slice(window.__speechCatchSpeechStart)
+}));
+if (
+  reusedSpeechUi.mode !== 'catch' ||
+  reusedSpeechUi.speakerCount !== 1 ||
+  reusedSpeechUi.speech.length !== 0 ||
+  reusedSpeechUi.audioPlays.length !== 1 ||
+  !reusedSpeechUi.audioPlays[0].endsWith(speechFixture.reusedFile)
+) {
+  throw new Error(`Catch questions must prefer reused legacy audio over system speech: ${JSON.stringify({ reusedSpeechUi, speaker: reusedSpeechFixture })}`);
+}
+await multiPage.locator('#question-input').fill('zzzz-not-the-answer');
+await multiPage.locator('#question-input').press('Enter');
+await multiPage.waitForSelector('.question-feedback.show', { timeout: 5000 });
+await multiPage.waitForTimeout(350);
+const reusedFeedback = await multiPage.evaluate(() => ({
+  feedbackSpeakerCount: document.querySelectorAll('.feedback-speaker').length,
+  audioPlays: window.__fakeAudioPlays.slice(window.__speechCatchAudioStart),
+  speech: window.__speechLog.slice(window.__speechCatchSpeechStart)
+}));
+if (
+  reusedFeedback.feedbackSpeakerCount !== 1 ||
+  reusedFeedback.audioPlays.length !== 2 ||
+  reusedFeedback.speech.length !== 0
+) {
+  throw new Error(`Catch feedback must replay reused local audio without system speech: ${JSON.stringify(reusedFeedback)}`);
+}
+await multiPage.click('#question-continue');
+await multiPage.waitForFunction(() => window.__speechCatchResult !== null, null, { timeout: 4000 });
+await multiPage.evaluate(() => {
+  window.__fakeAudioInstances.at(-1)?.onended?.();
+});
+
+const unavailableSpeechFixture = await multiPage.evaluate(async () => {
+  const { makeQuestion } = await import('/src/game/core/quiz-engine.ts');
+  const pronunciation = await import('/src/game/core/pronunciation.ts');
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, writable: true, value: undefined });
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, writable: true, value: undefined });
+  const fixture = window.__speechFixture;
+  const degradedQuestion = makeQuestion([fixture.ttsWord.id], 'listen');
+  const reusedQuestion = makeQuestion([fixture.reusedWord.id], 'listen');
+  window.__speechUnavailableResult = null;
+  window.__speechUnavailableSpeechStart = window.__speechLog.length;
+  window.__wordPokemon.ui
+    .askQuestion(degradedQuestion, { mode: 'battle', label: '无系统语音测试' })
+    .then((value) => { window.__speechUnavailableResult = value; });
+  return {
+    hasSystemSpeech: pronunciation.hasSystemSpeech(),
+    degradedKind: degradedQuestion.kind,
+    degradedAnswer: degradedQuestion.answer,
+    reusedKind: reusedQuestion.kind,
+    hasHintEn: Boolean(degradedQuestion.hintEn),
+    ttsWord: fixture.ttsWord.word,
+    reusedWord: fixture.reusedWord.word,
+    speechBaseline: window.__speechUnavailableSpeechStart
+  };
+});
+if (
+  unavailableSpeechFixture.hasSystemSpeech ||
+  unavailableSpeechFixture.degradedKind !== 'meaning' ||
+  unavailableSpeechFixture.reusedKind !== 'listen' ||
+  unavailableSpeechFixture.hasHintEn ||
+  !unavailableSpeechFixture.ttsWord ||
+  !unavailableSpeechFixture.reusedWord
+) {
+  throw new Error(`Listen questions must only degrade when neither local nor system speech is available: ${JSON.stringify(unavailableSpeechFixture)}`);
+}
+await multiPage.waitForSelector('#question-input', { timeout: 5000 });
+const unavailableQuestionUi = await multiPage.evaluate(() => ({
+  panelClass: document.querySelector('.question-panel')?.className ?? '',
+  hintEnCount: document.querySelectorAll('.question-hint-en').length,
+  speakerCount: document.querySelectorAll('#question-speaker').length,
+  speech: window.__speechLog.slice(window.__speechUnavailableSpeechStart)
+}));
+if (
+  !unavailableQuestionUi.panelClass.includes('kind-meaning') ||
+  unavailableQuestionUi.hintEnCount !== 0 ||
+  unavailableQuestionUi.speakerCount !== 0 ||
+  unavailableQuestionUi.speech.length !== 0
+) {
+  throw new Error(`Questions without any speech source must hide playback and English clues: ${JSON.stringify(unavailableQuestionUi)}`);
+}
+await multiPage.locator('#question-input').fill('zzzz-not-the-answer');
+await multiPage.locator('#question-input').press('Enter');
+await multiPage.waitForSelector('.question-feedback.show', { timeout: 5000 });
+await multiPage.waitForTimeout(350);
+const unavailableFeedback = await multiPage.evaluate(() => ({
+  feedbackSpeakerCount: document.querySelectorAll('.feedback-speaker').length,
+  speechCount: window.__speechLog.length,
+  failureToasts: [...document.querySelectorAll('#toast-layer .game-toast')]
+    .map((toast) => toast.textContent ?? '')
+    .filter((text) => text.includes('发音播放失败') || text.includes('朗读失败'))
+}));
+if (
+  unavailableFeedback.feedbackSpeakerCount !== 0 ||
+  unavailableFeedback.speechCount !== unavailableSpeechFixture.speechBaseline ||
+  unavailableFeedback.failureToasts.length > 0
+) {
+  throw new Error(`Questions with no speech source must fail silently: ${JSON.stringify(unavailableFeedback)}`);
+}
+await multiPage.click('#question-continue');
+await multiPage.waitForFunction(() => window.__speechUnavailableResult !== null, null, { timeout: 4000 });
 
 await multiPage.click('[data-menu="dex"]');
 await multiPage.waitForSelector('.comic-modal .dex-card', { timeout: 5000 });
-const noAudioDex = await multiPage.evaluate(() => {
+const unavailableDex = await multiPage.evaluate(() => {
   const cards = [...document.querySelectorAll('.dex-card[data-has-audio="false"]')];
   const firstCard = cards[0];
   return {
     noAudioCount: cards.length,
     firstHasSpeak: firstCard ? Boolean(firstCard.querySelector('.dex-speak')) : null,
     firstHasNoAudio: firstCard ? Boolean(firstCard.querySelector('.dex-no-audio')) : null,
+    speakableCount: document.querySelectorAll('.dex-card[data-has-audio="true"] .dex-speak').length,
     sections: [...document.querySelectorAll('.dex-book')].map((section) => section.getAttribute('data-dex-textbook')),
-    summary: document.querySelector('.comic-modal .modal-subtitle')?.textContent?.trim() ?? ''
+    summary: document.querySelector('.comic-modal .modal-subtitle')?.textContent?.trim() ?? '',
+    speechCount: window.__speechLog.length
   };
 });
 if (
-  noAudioDex.noAudioCount === 0 ||
-  noAudioDex.firstHasSpeak !== false ||
-  noAudioDex.firstHasNoAudio !== true ||
-  !noAudioDex.sections.includes('legacy-waiyanshe') ||
-  !noAudioDex.sections.includes('e58-rjxx2024') ||
-  !noAudioDex.summary.includes('2 套教材') ||
-  !noAudioDex.summary.includes('人教版PEP')
+  unavailableDex.noAudioCount === 0 ||
+  unavailableDex.firstHasSpeak !== false ||
+  unavailableDex.firstHasNoAudio !== true ||
+  unavailableDex.speakableCount === 0 ||
+  !unavailableDex.sections.includes('legacy-waiyanshe') ||
+  !unavailableDex.sections.includes('e58-rjxx2024') ||
+  !unavailableDex.summary.includes('2 套教材') ||
+  !unavailableDex.summary.includes('人教版PEP')
 ) {
-  throw new Error(`Dex must list both selected textbooks and mark words without local audio: ${JSON.stringify(noAudioDex)}`);
+  throw new Error(`Dex must list both textbooks, keep bundled audio available, and mark silent words: ${JSON.stringify(unavailableDex)}`);
 }
 await multiPage.locator('.dex-card[data-has-audio="false"]').first().click();
 await multiPage.waitForTimeout(350);
-const noAudioPlaybackToast = await multiPage.evaluate(() => [...document.querySelectorAll('#toast-layer .game-toast')]
-  .some((toast) => (toast.textContent ?? '').includes('发音播放失败')));
-if (noAudioPlaybackToast) {
-  throw new Error('Clicking a word without local audio must not show a playback failure toast');
+const unavailableDexClick = await multiPage.evaluate(() => ({
+  speechCount: window.__speechLog.length,
+  failureToasts: [...document.querySelectorAll('#toast-layer .game-toast')]
+    .map((toast) => toast.textContent ?? '')
+    .filter((text) => text.includes('发音播放失败') || text.includes('朗读失败'))
+}));
+if (unavailableDexClick.speechCount !== unavailableDex.speechCount || unavailableDexClick.failureToasts.length > 0) {
+  throw new Error(`Clicking a silent word must not call speech or show a failure toast: ${JSON.stringify(unavailableDexClick)}`);
 }
 await multiPage.keyboard.press('Escape');
 await multiPage.waitForFunction(() => !document.querySelector('.comic-modal'), null, { timeout: 4000 });
+await multiPage.evaluate(() => {
+  const restore = window.__speechRestore;
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, writable: true, value: restore.speechSynthesis });
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, writable: true, value: restore.SpeechSynthesisUtterance });
+  Object.defineProperty(window, 'Audio', { configurable: true, writable: true, value: restore.Audio });
+  delete window.__speechRestore;
+  delete window.__speechFixture;
+  delete window.__speechLog;
+  delete window.__speechCancels;
+  delete window.__fakeAudioPlays;
+  delete window.__fakeAudioInstances;
+  delete window.__speechBattleStart;
+  delete window.__speechBattleResult;
+  delete window.__speechCatchQuestion;
+  delete window.__speechCatchResult;
+  delete window.__speechCatchSpeechStart;
+  delete window.__speechCatchAudioStart;
+  delete window.__speechUnavailableResult;
+  delete window.__speechUnavailableSpeechStart;
+});
 
 await multiPage.reload({ waitUntil: 'domcontentloaded' });
 await multiPage.waitForSelector('#title-continue', { timeout: 8000 });
@@ -4492,6 +4907,69 @@ if (!duplicateName.error.includes('已经被使用') || duplicateName.heroCards 
   throw new Error(`Duplicate player names must be rejected after trimming: ${JSON.stringify(duplicateName)}`);
 }
 await multiContext.close();
+
+const fallbackPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await fallbackPage.route('**/q-portraits/*.png', (route) => route.abort());
+await fallbackPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await fallbackPage.waitForFunction(
+  () => window.__wordPokemon?.game?.scene.isActive('TitleScene') && window.__wordPokemon.game.textures.exists('trainer_red'),
+  null,
+  { timeout: 12000 }
+);
+const fallbackPortraits = await fallbackPage.evaluate(async () => {
+  const { TRAINER_PORTRAIT_KEYS } = await import('/src/game/art/trainer-art.ts');
+  const textures = window.__wordPokemon.game.textures;
+  return TRAINER_PORTRAIT_KEYS.map((key) => {
+    const source = textures.exists(key) ? textures.get(key).getSourceImage() : null;
+    return {
+      key,
+      exists: Boolean(source),
+      tagName: source?.tagName ?? '',
+      width: source?.width ?? 0,
+      height: source?.height ?? 0
+    };
+  });
+});
+const fallbackAtlases = await fallbackPage.evaluate(async () => {
+  const { CHARACTER_TEXTURE_KEYS } = await import('/src/game/art/character-art.ts');
+  const textures = window.__wordPokemon.game.textures;
+  return CHARACTER_TEXTURE_KEYS.map((key) => {
+    if (!textures.exists(key)) return { key, exists: false };
+    const texture = textures.get(key);
+    const source = texture.getSourceImage();
+    return {
+      key,
+      exists: true,
+      width: source?.width ?? 0,
+      height: source?.height ?? 0,
+      numericFrames: texture.getFrameNames().filter((name) => /^\d+$/.test(name)).length,
+      sourcePortrait: texture.customData?.sourcePortrait ?? null,
+      usesQPortrait: texture.customData?.usesQPortrait === true
+    };
+  });
+});
+await fallbackPage.close();
+if (
+  fallbackPortraits.length !== 14 ||
+  fallbackPortraits.some((portrait) =>
+    !portrait.exists || portrait.tagName !== 'CANVAS' || portrait.width !== 640 || portrait.height !== 800
+  )
+) {
+  throw new Error(`Missing static trainer portraits must fall back to 640x800 Canvas textures: ${JSON.stringify(fallbackPortraits)}`);
+}
+if (
+  fallbackAtlases.length !== 15 ||
+  fallbackAtlases.some((atlas) =>
+    !atlas.exists ||
+    atlas.width !== 1152 ||
+    atlas.height !== 192 ||
+    atlas.numericFrames !== 9 ||
+    atlas.usesQPortrait ||
+    atlas.sourcePortrait !== null
+  )
+) {
+  throw new Error(`Missing static Q portraits must keep the 9-frame procedural exploration fallback: ${JSON.stringify(fallbackAtlases)}`);
+}
 
 if (errors.length > 0) throw new Error(errors.join('\n'));
 console.log('OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, multi-textbook selection with main-textbook priority, no-audio question and dex degradation, textbook-isolated multi-player saves, save migration/backup recovery, Mt. Moon dungeon boss, rare encounters, Mewtwo altar catch and persistence');
