@@ -44,6 +44,7 @@ import {
   xpToNextLevel
 } from '../core/progression';
 import { audio } from '../core/audio-manager';
+import { MUSIC_LICENSE, TRACKS } from '../core/audio-tracks';
 import type { InputAction } from '../core/input-actions';
 import type {
   ElementType,
@@ -2175,6 +2176,7 @@ export class UIManager {
     const musicVolume = Math.round(state.settings.musicVolume * 100);
     const sfxEnabled = state.settings.sfxEnabled !== false;
     const sfxVolume = Math.round(state.settings.sfxVolume * 100);
+    const musicTrackNames = Object.values(TRACKS).map((track) => track.title).join('、');
     this.openModal(`
       <div class="modal-kicker">冒险设置</div>
       <h2 class="modal-title">画面、声音与体验</h2>
@@ -2191,7 +2193,7 @@ export class UIManager {
           <span class="settings-badge">${uiIcon('music')}</span>
           <span class="settings-copy">
             <b>背景音乐</b>
-            <small>原创多层合成配乐，会随标题、地图和战斗自动切换。</small>
+            <small>Kevin MacLeod 的现成授权欢快曲目，会随标题、地图和战斗自动切换。</small>
           </span>
           <label class="settings-switch" for="setting-music-enabled" aria-label="开启或关闭背景音乐">
             <input id="setting-music-enabled" type="checkbox" ${musicEnabled ? 'checked' : ''} />
@@ -2228,6 +2230,14 @@ export class UIManager {
           <output id="setting-sfx-volume-value" for="setting-sfx-volume">${sfxVolume}%</output>
         </label>
       </div>
+      <section class="music-credits" id="music-credits" aria-label="背景音乐署名与许可">
+        <div class="music-credits-head">
+          <b>背景音乐来源</b>
+          <span>${MUSIC_LICENSE.artist} · ${MUSIC_LICENSE.sourceLabel} · ${MUSIC_LICENSE.licenseShort}</span>
+        </div>
+        <p>背景音乐使用 ${MUSIC_LICENSE.artist} 创作的现成曲目，按 <a href="${MUSIC_LICENSE.licenseUrl}" target="_blank" rel="noopener noreferrer">${MUSIC_LICENSE.licenseName}（${MUSIC_LICENSE.licenseShort}）</a>许可使用。曲库来源：<a href="${MUSIC_LICENSE.catalogUrl}" target="_blank" rel="noopener noreferrer">${MUSIC_LICENSE.sourceLabel}</a>。</p>
+        <p class="music-credits-tracks">曲目：${musicTrackNames}</p>
+      </section>
       <button class="comic-button primary" id="settings-close" type="button">返回冒险</button>
     `);
     const toggle = document.getElementById('setting-reduced-effects') as HTMLInputElement | null;

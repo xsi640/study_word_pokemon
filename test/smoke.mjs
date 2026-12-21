@@ -1,4 +1,6 @@
 import { chromium } from 'playwright';
+import { statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
@@ -9,9 +11,12 @@ page.on('console', (message) => {
 });
 page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
 const trainerPortraitRequests = new Set();
+const trainerBackPortraitRequests = new Set();
 page.on('request', (request) => {
-  const match = request.url().match(/\/q-portraits\/(trainer_[^/?]+)\.png/);
-  if (match) trainerPortraitRequests.add(match[1]);
+  const portraitMatch = request.url().match(/\/q-portraits\/(trainer_[^/?]+)\.png/);
+  if (portraitMatch) trainerPortraitRequests.add(portraitMatch[1]);
+  const backPortraitMatch = request.url().match(/\/q-portraits-back\/(trainer_[^/?]+)\.png/);
+  if (backPortraitMatch) trainerBackPortraitRequests.add(backPortraitMatch[1]);
 });
 
 const wait = (ms) => page.waitForTimeout(ms);
@@ -76,6 +81,7 @@ await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
 await wait(1800);
 await page.evaluate(() => localStorage.clear());
 trainerPortraitRequests.clear();
+trainerBackPortraitRequests.clear();
 await page.reload({ waitUntil: 'domcontentloaded' });
 await wait(1800);
 
@@ -107,20 +113,126 @@ if (
   throw new Error(`Static Q-style trainer portraits must preload as 640x800 images from public/q-portraits: ${JSON.stringify({ assets: trainerPortraitAssets, requests: [...trainerPortraitRequests] })}`);
 }
 
+const trainerBackPortraitAssets = await page.evaluate(async () => {
+  const { TRAINER_BACK_PORTRAIT_KEYS, trainerBackPortraitTextureKey } = await import('/src/game/art/trainer-art.ts');
+  const textures = window.__wordPokemon?.game?.textures;
+  return TRAINER_BACK_PORTRAIT_KEYS.map((key) => {
+    const textureKey = trainerBackPortraitTextureKey(key);
+    if (!textures?.exists(textureKey)) return { key, textureKey, exists: false };
+    const source = textures.get(textureKey).getSourceImage();
+    return {
+      key,
+      textureKey,
+      exists: true,
+      tagName: source?.tagName ?? '',
+      width: source?.naturalWidth ?? source?.width ?? 0,
+      height: source?.naturalHeight ?? source?.height ?? 0
+    };
+  });
+});
+if (
+  trainerBackPortraitAssets.length !== 4 ||
+  trainerBackPortraitRequests.size !== 4 ||
+  trainerBackPortraitAssets.some((portrait) =>
+    !portrait.exists ||
+    portrait.tagName !== 'IMG' ||
+    portrait.width !== 640 ||
+    portrait.height !== 800 ||
+    !trainerBackPortraitRequests.has(portrait.key)
+  )
+) {
+  throw new Error(`Static Q-style back portraits must preload only the four protagonist images from public/q-portraits-back: ${JSON.stringify({ assets: trainerBackPortraitAssets, requests: [...trainerBackPortraitRequests] })}`);
+}
+
 const explorationAtlases = await page.evaluate(async () => {
   const {
     CHARACTER_TEXTURE_KEYS,
     CHARACTER_PORTRAIT_BY_KEY,
     CHARACTER_FRAME_WIDTH,
-    CHARACTER_FRAME_HEIGHT
+    CHARACTER_FRAME_HEIGHT,
+    CHARACTER_BASELINE_Y
   } = await import('/src/game/art/character-art.ts');
+  const chibi = await import('/src/game/art/chibi-art.ts');
+  const { TRAINER_BACK_PORTRAIT_KEYS, trainerBackPortraitTextureKey } = await import('/src/game/art/trainer-art.ts');
   const textures = window.__wordPokemon.game.textures;
+  const backReferenceCanvas = document.createElement('canvas');
+  backReferenceCanvas.width = CHARACTER_FRAME_WIDTH;
+  backReferenceCanvas.height = CHARACTER_FRAME_HEIGHT;
+  const backReferenceContext = backReferenceCanvas.getContext('2d');
+  const drawBackReference = (key, pose) => {
+    backReferenceContext.clearRect(0, 0, CHARACTER_FRAME_WIDTH, CHARACTER_FRAME_HEIGHT);
+    backReferenceContext.save();
+    backReferenceContext.translate(CHARACTER_FRAME_WIDTH / 2, CHARACTER_BASELINE_Y);
+    chibi.drawChibiSprite(backReferenceContext, chibi.resolveChibiLook(key), 'back', pose);
+    backReferenceContext.restore();
+    return backReferenceContext.getImageData(0, 0, CHARACTER_FRAME_WIDTH, CHARACTER_FRAME_HEIGHT).data;
+  };
+  const compareVisiblePixels = (first, second) => {
+    let changed = 0;
+    let visible = 0;
+    for (let index = 0; index < first.length; index += 4) {
+      const firstVisible = first[index + 3] >= 64;
+      const secondVisible = second[index + 3] >= 64;
+      if (firstVisible || secondVisible) visible += 1;
+      if (firstVisible !== secondVisible) {
+        changed += 1;
+        continue;
+      }
+      if (
+        firstVisible &&
+        Math.max(
+          Math.abs(first[index] - second[index]),
+          Math.abs(first[index + 1] - second[index + 1]),
+          Math.abs(first[index + 2] - second[index + 2])
+        ) > 32
+      ) {
+        changed += 1;
+      }
+    }
+    return { visible: Math.round((changed / Math.max(1, visible)) * 10000) / 100, changed };
+  };
+  const bestShiftMismatch = (first, second, fromY, toY) => {
+    let best = 100;
+    for (let shiftY = -6; shiftY <= 6; shiftY += 1) {
+      for (let shiftX = -6; shiftX <= 6; shiftX += 1) {
+        let changed = 0;
+        let total = 0;
+        for (let y = fromY; y < toY; y += 1) {
+          const movedY = y + shiftY;
+          if (movedY < fromY || movedY >= toY) continue;
+          for (let x = 0; x < CHARACTER_FRAME_WIDTH; x += 1) {
+            const movedX = x + shiftX;
+            if (movedX < 0 || movedX >= CHARACTER_FRAME_WIDTH) continue;
+            const firstIndex = (y * CHARACTER_FRAME_WIDTH + x) * 4;
+            const secondIndex = (movedY * CHARACTER_FRAME_WIDTH + movedX) * 4;
+            const firstVisible = first[firstIndex + 3] >= 64;
+            const secondVisible = second[secondIndex + 3] >= 64;
+            let delta = 255;
+            if (firstVisible === secondVisible) {
+              delta = firstVisible
+                ? Math.max(
+                    Math.abs(first[firstIndex] - second[secondIndex]),
+                    Math.abs(first[firstIndex + 1] - second[secondIndex + 1]),
+                    Math.abs(first[firstIndex + 2] - second[secondIndex + 2])
+                  )
+                : 0;
+            }
+            if (delta > 32) changed += 1;
+            total += 1;
+          }
+        }
+        best = Math.min(best, (changed / Math.max(1, total)) * 100);
+      }
+    }
+    return Math.round(best * 100) / 100;
+  };
   return CHARACTER_TEXTURE_KEYS.map((key) => {
     if (!textures.exists(key)) return { key, exists: false };
     const texture = textures.get(key);
     const source = texture.getSourceImage();
     const numericFrames = texture.getFrameNames().filter((name) => /^\d+$/.test(name));
     const frames = [];
+    const framePixels = [];
     if (source && typeof source.getContext === 'function') {
       const context = source.getContext('2d');
       for (let index = 0; index < 9; index += 1) {
@@ -130,6 +242,7 @@ const explorationAtlases = await page.evaluate(async () => {
           CHARACTER_FRAME_WIDTH,
           CHARACTER_FRAME_HEIGHT
         ).data;
+        framePixels.push(pixels);
         let minX = CHARACTER_FRAME_WIDTH;
         let minY = CHARACTER_FRAME_HEIGHT;
         let maxX = -1;
@@ -148,6 +261,21 @@ const explorationAtlases = await page.evaluate(async () => {
         frames.push({ index, minX, minY, maxX, maxY, opaqueCount });
       }
     }
+    const gaitLimbChanges = framePixels.length === 9
+      ? [[3, 4], [5, 6], [7, 8]].map(([first, second]) => bestShiftMismatch(framePixels[first], framePixels[second], 108, 176))
+      : [];
+    const backReferences = framePixels.length === 9
+      ? [[1, 'idle'], [5, 'stepA'], [6, 'stepB']].map(([frame, pose]) =>
+          compareVisiblePixels(framePixels[frame], drawBackReference(key, pose))
+        )
+      : [];
+    const frontVsBack = framePixels.length === 9
+      ? compareVisiblePixels(framePixels[0], framePixels[1])
+      : { visible: 0, changed: 0 };
+    const expectedPortrait = CHARACTER_PORTRAIT_BY_KEY[key];
+    const expectedBackPortrait = TRAINER_BACK_PORTRAIT_KEYS.includes(expectedPortrait)
+      ? trainerBackPortraitTextureKey(expectedPortrait)
+      : null;
     return {
       key,
       exists: true,
@@ -156,13 +284,23 @@ const explorationAtlases = await page.evaluate(async () => {
       numericFrames: numericFrames.length,
       sourcePortrait: texture.customData?.sourcePortrait ?? null,
       usesQPortrait: texture.customData?.usesQPortrait === true,
-      expectedPortrait: CHARACTER_PORTRAIT_BY_KEY[key],
-      frames
+      backSourcePortrait: texture.customData?.backSourcePortrait ?? null,
+      usesQBackPortrait: texture.customData?.usesQBackPortrait === true,
+      expectedPortrait,
+      expectedBackPortrait,
+      frames,
+      gaitLimbChanges,
+      backReferences,
+      frontVsBack
     };
   });
 });
+const qBackAtlases = explorationAtlases.filter((atlas) => atlas.usesQBackPortrait);
+const proceduralBackAtlases = explorationAtlases.filter((atlas) => !atlas.usesQBackPortrait);
 if (
   explorationAtlases.length !== 15 ||
+  qBackAtlases.length !== 5 ||
+  proceduralBackAtlases.length !== 10 ||
   explorationAtlases.some((atlas) =>
     !atlas.exists ||
     atlas.width !== 1152 ||
@@ -170,6 +308,8 @@ if (
     atlas.numericFrames !== 9 ||
     !atlas.usesQPortrait ||
     atlas.sourcePortrait !== atlas.expectedPortrait ||
+    atlas.usesQBackPortrait !== (atlas.expectedBackPortrait !== null) ||
+    atlas.backSourcePortrait !== atlas.expectedBackPortrait ||
     atlas.frames.length !== 9 ||
     atlas.frames.some((frame) =>
       frame.opaqueCount < 1000 ||
@@ -177,10 +317,17 @@ if (
       frame.maxX >= 128 ||
       frame.minY < 0 ||
       frame.maxY >= 192
-    )
+    ) ||
+    atlas.gaitLimbChanges.length !== 3 ||
+    atlas.gaitLimbChanges.some((change) => change < 9) ||
+    atlas.backReferences.length !== 3 ||
+    (atlas.usesQBackPortrait
+      ? atlas.backReferences.some((match) => match.visible < 50)
+      : atlas.backReferences.some((match) => match.visible > 0.2)) ||
+    atlas.frontVsBack.visible < 60
   )
 ) {
-  throw new Error(`Exploration character atlases must be built from the static Q-style portraits without clipping: ${JSON.stringify(explorationAtlases)}`);
+  throw new Error(`Exploration character atlases must keep Q-style front portraits unclipped, animate limbs, apply the four Q-style back portraits to the four heroes and Misty NPC, and fall back to procedural back views for other NPCs: ${JSON.stringify(explorationAtlases)}`);
 }
 
 const titleMusic = await page.evaluate(() => window.__wordPokemon?.audio.getDebugState());
@@ -362,38 +509,65 @@ if (mapMusicMismatch.length > 0 || Object.keys(mapMusicTracks).length !== Object
   throw new Error('Map-scene music mapping is wrong: ' + JSON.stringify(mapMusicTracks));
 }
 
-const musicArchitecture = await page.evaluate(async () => {
-  const { TRACKS, parseTrackBars } = await import('/src/game/core/audio-tracks.ts');
-  return Object.entries(TRACKS).map(([id, definition]) => {
-    const parsed = parseTrackBars(definition);
-    return {
-      id,
-      bpm: definition.bpm,
-      timbre: definition.leadTimbre,
-      bassStyle: definition.bassStyle,
-      arpMode: definition.arpMode,
-      steps: parsed.steps,
-      barCounts: [
-        definition.bars.lead.length,
-        definition.bars.pad.length,
-        definition.bars.bass.length,
-        definition.bars.drums.length
-      ],
-      layerCounts: [parsed.lead.size, parsed.pad.size, parsed.bass.size, parsed.drums.size]
-    };
-  });
+const battleMusicTracks = await page.evaluate(async () => {
+  const { musicTrackForBattle } = await import('/src/game/core/audio-manager.ts');
+  return Object.fromEntries(['wild', 'trainer', 'rocket', 'gym', 'boss'].map((mode) => [mode, musicTrackForBattle(mode)]));
 });
+const expectedBattleMusic = {
+  wild: 'battle',
+  trainer: 'battle-trainer',
+  rocket: 'battle-rocket',
+  gym: 'battle-gym',
+  boss: 'battle-boss'
+};
+const battleMusicMismatch = Object.entries(expectedBattleMusic).filter(([mode, track]) => battleMusicTracks[mode] !== track);
+if (battleMusicMismatch.length > 0 || Object.keys(battleMusicTracks).length !== Object.keys(expectedBattleMusic).length) {
+  throw new Error('Battle-mode music mapping is wrong: ' + JSON.stringify(battleMusicTracks));
+}
+
+const musicCatalog = await page.evaluate(async () => {
+  const { TRACKS, MUSIC_LICENSE } = await import('/src/game/core/audio-tracks.ts');
+  return {
+    tracks: Object.entries(TRACKS).map(([id, definition]) => ({ id, ...definition })),
+    license: MUSIC_LICENSE
+  };
+});
+const expectedLicense = {
+  artist: 'Kevin MacLeod',
+  sourceLabel: 'incompetech.com',
+  catalogUrl: 'https://incompetech.com/music/royalty-free/music.html',
+  licenseName: 'Creative Commons Attribution 4.0 International',
+  licenseShort: 'CC BY 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by/4.0/'
+};
+const licenseMismatch = Object.entries(expectedLicense).filter(([key, value]) => musicCatalog.license[key] !== value);
+const hasText = (value) => typeof value === 'string' && value.trim().length > 0;
 if (
-  musicArchitecture.length !== 8 ||
-  musicArchitecture.some((track) =>
-    track.steps !== 128 ||
-    track.barCounts.some((count) => count !== 8) ||
-    track.layerCounts.some((count) => count === 0)
+  musicCatalog.tracks.length !== 13 ||
+  musicCatalog.tracks.some((track) =>
+    !hasText(track.title) ||
+    !hasText(track.mood) ||
+    !hasText(track.description) ||
+    !/^audio\/music\/[a-z0-9-]+\.mp3$/.test(track.file) ||
+    !Number.isFinite(track.bpm) || track.bpm < 60 || track.bpm > 220 ||
+    !Number.isFinite(track.gain) || track.gain <= 0 || track.gain > 1 ||
+    !/^\d{2}:\d{2}$/.test(track.duration)
   ) ||
-  new Set(musicArchitecture.map((track) => track.bpm)).size !== 8 ||
-  new Set(musicArchitecture.map((track) => `${track.timbre}-${track.bassStyle}-${track.arpMode}`)).size < 6
+  new Set(musicCatalog.tracks.map((track) => track.title)).size !== 13 ||
+  new Set(musicCatalog.tracks.map((track) => track.file)).size !== 13 ||
+  licenseMismatch.length > 0
 ) {
-  throw new Error(`Modern music architecture is incomplete: ${JSON.stringify(musicArchitecture)}`);
+  throw new Error(`Licensed music catalog is incomplete: ${JSON.stringify(musicCatalog)}`);
+}
+const missingMusicFiles = musicCatalog.tracks.filter((track) => {
+  try {
+    return statSync(fileURLToPath(new URL(`../public/${track.file}`, import.meta.url))).size <= 0;
+  } catch {
+    return true;
+  }
+}).map((track) => track.file);
+if (missingMusicFiles.length > 0) {
+  throw new Error(`Music files are missing or empty: ${missingMusicFiles.join(', ')}`);
 }
 
 const curriculum = await page.evaluate(async () => {
@@ -1480,13 +1654,26 @@ const audioSfxIds = [
 const audioRuntime = await page.evaluate((sfxIds) => {
   const audio = window.__wordPokemon.audio;
   const failures = [];
-  const tracks = ['title', 'town', 'route', 'forest', 'cave', 'indoor', 'gym', 'battle'];
+  const tracks = [
+    'title',
+    'town',
+    'route',
+    'forest',
+    'cave',
+    'indoor',
+    'gym',
+    'battle',
+    'battle-trainer',
+    'battle-rocket',
+    'battle-gym',
+    'battle-boss',
+    'catch'
+  ];
   const trackStates = [];
   for (const id of tracks) {
     try {
       audio.play(id);
-      const debug = audio.getDebugState();
-      trackStates.push({ id, track: debug.track, playing: debug.playing });
+      trackStates.push({ id, track: audio.getDebugState().track });
     } catch (error) {
       failures.push(`track:${id}:${error instanceof Error ? error.message : String(error)}`);
     }
@@ -1503,24 +1690,22 @@ const audioRuntime = await page.evaluate((sfxIds) => {
   return {
     failures,
     trackStates,
-    lastSfx: debug.lastSfx,
-    track: debug.track,
-    contextState: debug.contextState,
-    playing: debug.playing
+    lastSfx: debug.lastSfx
   };
 }, audioSfxIds);
-await wait(750);
+await wait(900);
+const audioSettled = await page.evaluate(() => window.__wordPokemon.audio.getDebugState());
 if (
   audioRuntime.failures.length > 0 ||
-  audioRuntime.trackStates.length !== 8 ||
-  audioRuntime.trackStates.some((state) => state.track !== state.id || !state.playing) ||
+  audioRuntime.trackStates.length !== 13 ||
+  audioRuntime.trackStates.some((state) => state.track !== state.id) ||
   audioRuntime.lastSfx !== 'run' ||
-  audioRuntime.track !== 'town' ||
-  audioRuntime.contextState !== 'running' ||
-  !audioRuntime.playing ||
+  audioSettled.track !== 'town' ||
+  audioSettled.contextState !== 'running' ||
+  !audioSettled.playing ||
   errors.length > 0
 ) {
-  throw new Error(`Modern music and SFX failed at runtime: ${JSON.stringify(audioRuntime)} ${errors.join('\n')}`);
+  throw new Error(`Licensed music and SFX failed at runtime: ${JSON.stringify({ audioRuntime, audioSettled })} ${errors.join('\n')}`);
 }
 
 await runStudyFlow();
@@ -1546,21 +1731,33 @@ await page.evaluate(() => {
   scene.player.setDepth(8 * 48 + 24);
   window.__walkStepsBefore = state.totalSteps;
   window.__walkAnimationStops = 0;
+  window.__walkFrames = [];
+  scene.__walkFrameSampler = true;
   const stop = scene.player.anims.stop.bind(scene.player.anims);
   scene.player.anims.stop = (...args) => {
     window.__walkAnimationStops += 1;
     return stop(...args);
   };
+  const sampleWalkFrames = () => {
+    if (!scene.__walkFrameSampler) return;
+    if (scene.player.anims.isPlaying) {
+      window.__walkFrames.push(Number(scene.player.frame.name));
+    }
+    requestAnimationFrame(sampleWalkFrames);
+  };
+  requestAnimationFrame(sampleWalkFrames);
 });
 await page.keyboard.down('ArrowRight');
 await wait(900);
 const continuousWalk = await page.evaluate(() => {
   const { state, game } = window.__wordPokemon;
   const scene = game.scene.getScene('WorldScene');
+  scene.__walkFrameSampler = false;
   return {
     moved: state.totalSteps - window.__walkStepsBefore,
     animationStops: window.__walkAnimationStops,
-    animationPlaying: scene.player.anims.isPlaying
+    animationPlaying: scene.player.anims.isPlaying,
+    frames: [...new Set(window.__walkFrames)].sort((first, second) => first - second)
   };
 });
 await page.keyboard.up('ArrowRight');
@@ -1575,8 +1772,66 @@ if (continuousWalk.moved < 3) {
 if (continuousWalk.animationStops !== 0 || !continuousWalk.animationPlaying) {
   throw new Error(`Walking animation should continue between tiles: ${JSON.stringify(continuousWalk)}`);
 }
+if (continuousWalk.frames.length < 2 || !continuousWalk.frames.includes(7) || !continuousWalk.frames.includes(8)) {
+  throw new Error(`Walking animation should alternate articulated gait frames: ${JSON.stringify(continuousWalk)}`);
+}
 if (walkStopped.animationPlaying || walkStopped.moving) {
   throw new Error(`Walking animation should settle after key release: ${JSON.stringify(walkStopped)}`);
+}
+await page.evaluate(() => {
+  const { state, game } = window.__wordPokemon;
+  const scene = game.scene.getScene('WorldScene');
+  state.playerX = 12;
+  state.playerY = 10;
+  state.facing = 'down';
+  scene.facing = 'down';
+  scene.player.setPosition(12 * 48 + 24, 10 * 48 + 24);
+  scene.playerShadow.setPosition(12 * 48 + 24, 10 * 48 + 24 + 15);
+  scene.player.setDepth(10 * 48 + 24);
+  window.__upStepsBefore = state.totalSteps;
+  window.__upFrames = [];
+  scene.__walkFrameSampler = true;
+  const sampleUpFrames = () => {
+    if (!scene.__walkFrameSampler) return;
+    if (scene.player.anims.isPlaying) {
+      window.__upFrames.push(Number(scene.player.frame.name));
+    }
+    requestAnimationFrame(sampleUpFrames);
+  };
+  requestAnimationFrame(sampleUpFrames);
+});
+await page.keyboard.down('ArrowUp');
+await wait(900);
+const upwardWalk = await page.evaluate(() => {
+  const { state, game } = window.__wordPokemon;
+  const scene = game.scene.getScene('WorldScene');
+  scene.__walkFrameSampler = false;
+  return {
+    moved: state.totalSteps - window.__upStepsBefore,
+    facing: scene.facing,
+    animationPlaying: scene.player.anims.isPlaying,
+    frames: [...new Set(window.__upFrames)].sort((first, second) => first - second)
+  };
+});
+await page.keyboard.up('ArrowUp');
+await wait(260);
+const upwardStopped = await page.evaluate(() => {
+  const scene = window.__wordPokemon.game.scene.getScene('WorldScene');
+  return {
+    animationPlaying: scene.player.anims.isPlaying,
+    moving: scene.moving,
+    facing: scene.facing,
+    frame: Number(scene.player.frame.name)
+  };
+});
+if (upwardWalk.moved < 3 || upwardWalk.facing !== 'up') {
+  throw new Error(`Holding ArrowUp should move upward: ${JSON.stringify(upwardWalk)}`);
+}
+if (!upwardWalk.animationPlaying || upwardWalk.frames.length < 2 || !upwardWalk.frames.includes(5) || !upwardWalk.frames.includes(6)) {
+  throw new Error(`Upward walking should alternate back-view gait frames 5/6: ${JSON.stringify(upwardWalk)}`);
+}
+if (upwardStopped.animationPlaying || upwardStopped.moving || upwardStopped.facing !== 'up' || upwardStopped.frame !== 1) {
+  throw new Error(`Upward idle should settle on back-view frame 1: ${JSON.stringify(upwardStopped)}`);
 }
 await page.evaluate(() => {
   const state = window.__wordPokemon.state;
@@ -1943,6 +2198,7 @@ const catchFailState = await page.evaluate(() => {
     enemyHp: battle.enemyTeam[0].hp,
     playerHp: state.party[battle.playerIndex].hp,
     catch: Boolean(battle.catch),
+    track: window.__wordPokemon.audio.getDebugState().track,
     resultOpen: Boolean(document.querySelector('.battle-result-panel')),
     commandVisible: !document.querySelector('#battle-command')?.classList.contains('hidden'),
     message: document.querySelector('#battle-message')?.textContent ?? ''
@@ -1954,6 +2210,7 @@ if (
   catchFailState.enemyHp !== wildUi.enemyHp ||
   catchFailState.playerHp !== wildUi.playerHp ||
   catchFailState.catch ||
+  catchFailState.track !== 'battle' ||
   catchFailState.resultOpen ||
   !catchFailState.commandVisible ||
   !catchFailState.message.includes('只能投出精灵球收服')
@@ -2096,6 +2353,10 @@ await page.evaluate(() => {
 await wait(120);
 await page.locator('#battle-catch').click();
 await wait(700);
+const catchMusic = await page.evaluate(() => window.__wordPokemon.audio.getDebugState().track);
+if (catchMusic !== 'catch') {
+  throw new Error(`Throwing a Pokeball must switch to catch music: ${catchMusic}`);
+}
 const catchThrowSfx = await page.evaluate(() => window.__wordPokemon.audio.getDebugState().recentSfx);
 if (!catchThrowSfx.includes('catchThrow')) {
   throw new Error(`Throwing a Pokeball must play its sound immediately: ${JSON.stringify(catchThrowSfx)}`);
@@ -2117,6 +2378,7 @@ const catchState = await page.evaluate(() => {
     party: state.party.length,
     pc: state.pc.length,
     pokeballs: state.inventory.pokeballs,
+    track: window.__wordPokemon.audio.getDebugState().track,
     recentSfx: window.__wordPokemon.audio.getDebugState().recentSfx
   };
 });
@@ -2125,6 +2387,7 @@ if (
   !catchState.caught ||
   catchState.party + catchState.pc !== 3 ||
   catchState.pokeballs !== 2 ||
+  catchState.track !== 'catch' ||
   !catchState.recentSfx.includes('catchShake') ||
   !catchState.recentSfx.includes('catchSuccess')
 ) {
@@ -2215,10 +2478,11 @@ const trainerStart = await page.evaluate(() => {
     rule: document.querySelector('#battle-rule')?.textContent ?? '',
     catchButtons: document.querySelectorAll('#battle-catch').length,
     runButtons: document.querySelectorAll('#battle-run').length,
-    pokeballs: state.inventory.pokeballs
+    pokeballs: state.inventory.pokeballs,
+    musicTrack: window.__wordPokemon.audio.getDebugState().track
   };
 });
-if (!trainerStart.active || trainerStart.mode !== 'trainer') {
+if (!trainerStart.active || trainerStart.mode !== 'trainer' || trainerStart.musicTrack !== 'battle-trainer') {
   throw new Error(`Trainer battle did not start: ${JSON.stringify(trainerStart)}`);
 }
 if (trainerStart.playerIndex !== 1 || trainerStart.playerCard !== trainerSetup.partnerName) {
@@ -2347,6 +2611,8 @@ const audioSettingDefaults = await overlayPage.evaluate(() => ({
   musicChecked: document.querySelector('#setting-music-enabled')?.checked ?? false,
   musicVolume: document.querySelector('#setting-music-volume')?.value ?? '',
   musicOutput: document.querySelector('#setting-music-volume-value')?.textContent ?? '',
+  musicCreditsText: document.querySelector('#music-credits')?.textContent ?? '',
+  musicCreditsLinks: [...document.querySelectorAll('#music-credits a')].map((link) => link.getAttribute('href') ?? ''),
   sfxChecked: document.querySelector('#setting-sfx-enabled')?.checked ?? false,
   sfxVolume: document.querySelector('#setting-sfx-volume')?.value ?? '',
   sfxOutput: document.querySelector('#setting-sfx-volume-value')?.textContent ?? '',
@@ -2360,6 +2626,11 @@ if (
   !audioSettingDefaults.musicChecked ||
   audioSettingDefaults.musicVolume !== '35' ||
   audioSettingDefaults.musicOutput !== '35%' ||
+  !audioSettingDefaults.musicCreditsText.includes('Kevin MacLeod') ||
+  !audioSettingDefaults.musicCreditsText.includes('incompetech.com') ||
+  !audioSettingDefaults.musicCreditsText.includes('CC BY 4.0') ||
+  !audioSettingDefaults.musicCreditsLinks.includes('https://incompetech.com/music/royalty-free/music.html') ||
+  !audioSettingDefaults.musicCreditsLinks.includes('https://creativecommons.org/licenses/by/4.0/') ||
   audioSettingDefaults.liveMusicEnabled !== true ||
   Math.abs(audioSettingDefaults.liveMusicVolume - 0.35) > 0.001 ||
   !audioSettingDefaults.sfxChecked ||
@@ -2424,6 +2695,7 @@ if (
   !reducedSetting.volumeDisabled ||
   reducedSetting.volumeOutput !== '20%' ||
   reducedSetting.audio.enabled !== false ||
+  reducedSetting.audio.playing !== false ||
   reducedSetting.sfxLive !== true ||
   reducedSetting.sfxStored !== true ||
   Math.abs(reducedSetting.sfxVolumeLive - 0.45) > 0.001 ||
@@ -2435,6 +2707,24 @@ if (
   !reducedSetting.audio.recentSfx.includes('uiClick')
 ) {
   throw new Error(`Music and SFX settings were not independently applied or saved: ${JSON.stringify(reducedSetting)}`);
+}
+await overlayPage.locator('label[for="setting-music-enabled"]').click();
+await overlayWait(900);
+const musicRestored = await overlayPage.evaluate(() => ({
+  live: window.__wordPokemon.state.settings.musicEnabled,
+  audio: window.__wordPokemon.audio.getDebugState()
+}));
+if (musicRestored.live !== true || musicRestored.audio.enabled !== true || !musicRestored.audio.playing) {
+  throw new Error(`Music toggle did not resume playback: ${JSON.stringify(musicRestored)}`);
+}
+await overlayPage.locator('label[for="setting-music-enabled"]').click();
+await overlayWait(200);
+const musicMutedAgain = await overlayPage.evaluate(() => ({
+  live: window.__wordPokemon.state.settings.musicEnabled,
+  audio: window.__wordPokemon.audio.getDebugState()
+}));
+if (musicMutedAgain.live !== false || musicMutedAgain.audio.enabled !== false || musicMutedAgain.audio.playing !== false) {
+  throw new Error(`Music toggle did not pause playback: ${JSON.stringify(musicMutedAgain)}`);
 }
 await overlayPage.locator('label[for="setting-sfx-enabled"]').click();
 await overlayWait(150);
@@ -3890,11 +4180,13 @@ const bossStart = await cavePage.evaluate(() => {
     rule: document.querySelector('#battle-rule')?.textContent?.trim() ?? '',
     coins: state.coins,
     partyLevel: state.party[0].level,
-    partyXp: state.party[0].xp
+    partyXp: state.party[0].xp,
+    musicTrack: window.__wordPokemon.audio.getDebugState().track
   };
 });
 if (
   bossStart.mode !== 'boss' ||
+  bossStart.musicTrack !== 'battle-boss' ||
   !bossStart.title.includes('守关 Boss') ||
   bossStart.teamLength !== 3 ||
   JSON.stringify(bossStart.levels) !== JSON.stringify([14, 15, 16]) ||
@@ -4910,6 +5202,7 @@ await multiContext.close();
 
 const fallbackPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 await fallbackPage.route('**/q-portraits/*.png', (route) => route.abort());
+await fallbackPage.route('**/q-portraits-back/*.png', (route) => route.abort());
 await fallbackPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
 await fallbackPage.waitForFunction(
   () => window.__wordPokemon?.game?.scene.isActive('TitleScene') && window.__wordPokemon.game.textures.exists('trainer_red'),
@@ -4944,9 +5237,16 @@ const fallbackAtlases = await fallbackPage.evaluate(async () => {
       height: source?.height ?? 0,
       numericFrames: texture.getFrameNames().filter((name) => /^\d+$/.test(name)).length,
       sourcePortrait: texture.customData?.sourcePortrait ?? null,
-      usesQPortrait: texture.customData?.usesQPortrait === true
+      usesQPortrait: texture.customData?.usesQPortrait === true,
+      backSourcePortrait: texture.customData?.backSourcePortrait ?? null,
+      usesQBackPortrait: texture.customData?.usesQBackPortrait === true
     };
   });
+});
+const fallbackBackTextures = await fallbackPage.evaluate(async () => {
+  const { TRAINER_BACK_PORTRAIT_KEYS, trainerBackPortraitTextureKey } = await import('/src/game/art/trainer-art.ts');
+  const textures = window.__wordPokemon.game.textures;
+  return TRAINER_BACK_PORTRAIT_KEYS.filter((key) => textures.exists(trainerBackPortraitTextureKey(key)));
 });
 await fallbackPage.close();
 if (
@@ -4957,6 +5257,9 @@ if (
 ) {
   throw new Error(`Missing static trainer portraits must fall back to 640x800 Canvas textures: ${JSON.stringify(fallbackPortraits)}`);
 }
+if (fallbackBackTextures.length !== 0) {
+  throw new Error(`Missing static back portraits must not register textures: ${JSON.stringify(fallbackBackTextures)}`);
+}
 if (
   fallbackAtlases.length !== 15 ||
   fallbackAtlases.some((atlas) =>
@@ -4965,10 +5268,128 @@ if (
     atlas.height !== 192 ||
     atlas.numericFrames !== 9 ||
     atlas.usesQPortrait ||
-    atlas.sourcePortrait !== null
+    atlas.sourcePortrait !== null ||
+    atlas.usesQBackPortrait ||
+    atlas.backSourcePortrait !== null
   )
 ) {
   throw new Error(`Missing static Q portraits must keep the 9-frame procedural exploration fallback: ${JSON.stringify(fallbackAtlases)}`);
+}
+
+const backFallbackPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await backFallbackPage.route('**/q-portraits-back/*.png', (route) => route.abort());
+await backFallbackPage.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+await backFallbackPage.waitForFunction(
+  () => window.__wordPokemon?.game?.scene.isActive('TitleScene') && window.__wordPokemon.game.textures.exists('trainer_red'),
+  null,
+  { timeout: 12000 }
+);
+const backFallback = await backFallbackPage.evaluate(async () => {
+  const { TRAINER_PORTRAIT_KEYS, TRAINER_BACK_PORTRAIT_KEYS, trainerBackPortraitTextureKey } = await import('/src/game/art/trainer-art.ts');
+  const {
+    CHARACTER_TEXTURE_KEYS,
+    CHARACTER_PORTRAIT_BY_KEY,
+    CHARACTER_FRAME_WIDTH,
+    CHARACTER_FRAME_HEIGHT,
+    CHARACTER_BASELINE_Y
+  } = await import('/src/game/art/character-art.ts');
+  const chibi = await import('/src/game/art/chibi-art.ts');
+  const textures = window.__wordPokemon.game.textures;
+  const frontPortraits = TRAINER_PORTRAIT_KEYS.map((key) => {
+    const source = textures.exists(key) ? textures.get(key).getSourceImage() : null;
+    return {
+      key,
+      tagName: source?.tagName ?? '',
+      width: source?.naturalWidth ?? source?.width ?? 0,
+      height: source?.naturalHeight ?? source?.height ?? 0
+    };
+  });
+  const backTextures = TRAINER_BACK_PORTRAIT_KEYS.map((key) => {
+    const textureKey = trainerBackPortraitTextureKey(key);
+    return { key, textureKey, exists: textures.exists(textureKey) };
+  });
+  const referenceCanvas = document.createElement('canvas');
+  referenceCanvas.width = CHARACTER_FRAME_WIDTH;
+  referenceCanvas.height = CHARACTER_FRAME_HEIGHT;
+  const referenceContext = referenceCanvas.getContext('2d');
+  const drawBackReference = (key, pose) => {
+    referenceContext.clearRect(0, 0, CHARACTER_FRAME_WIDTH, CHARACTER_FRAME_HEIGHT);
+    referenceContext.save();
+    referenceContext.translate(CHARACTER_FRAME_WIDTH / 2, CHARACTER_BASELINE_Y);
+    chibi.drawChibiSprite(referenceContext, chibi.resolveChibiLook(key), 'back', pose);
+    referenceContext.restore();
+    return referenceContext.getImageData(0, 0, CHARACTER_FRAME_WIDTH, CHARACTER_FRAME_HEIGHT).data;
+  };
+  const compareVisiblePixels = (first, second) => {
+    let changed = 0;
+    let visible = 0;
+    for (let index = 0; index < first.length; index += 4) {
+      const firstVisible = first[index + 3] >= 64;
+      const secondVisible = second[index + 3] >= 64;
+      if (firstVisible || secondVisible) visible += 1;
+      if (firstVisible !== secondVisible) {
+        changed += 1;
+        continue;
+      }
+      if (
+        firstVisible &&
+        Math.max(
+          Math.abs(first[index] - second[index]),
+          Math.abs(first[index + 1] - second[index + 1]),
+          Math.abs(first[index + 2] - second[index + 2])
+        ) > 32
+      ) {
+        changed += 1;
+      }
+    }
+    return Math.round((changed / Math.max(1, visible)) * 10000) / 100;
+  };
+  const atlases = CHARACTER_TEXTURE_KEYS.map((key) => {
+    const texture = textures.get(key);
+    const context = texture.getSourceImage().getContext('2d');
+    const backReferences = [[1, 'idle'], [5, 'stepA'], [6, 'stepB']].map(([frame, pose]) => {
+      const pixels = context.getImageData(
+        frame * CHARACTER_FRAME_WIDTH,
+        0,
+        CHARACTER_FRAME_WIDTH,
+        CHARACTER_FRAME_HEIGHT
+      ).data;
+      return compareVisiblePixels(pixels, drawBackReference(key, pose));
+    });
+    return {
+      key,
+      sourcePortrait: texture.customData?.sourcePortrait ?? null,
+      expectedPortrait: CHARACTER_PORTRAIT_BY_KEY[key],
+      usesQPortrait: texture.customData?.usesQPortrait === true,
+      backSourcePortrait: texture.customData?.backSourcePortrait ?? null,
+      usesQBackPortrait: texture.customData?.usesQBackPortrait === true,
+      backReferences
+    };
+  });
+  return { frontPortraits, backTextures, atlases };
+});
+await backFallbackPage.close();
+if (
+  backFallback.frontPortraits.length !== 14 ||
+  backFallback.frontPortraits.some((portrait) =>
+    portrait.tagName !== 'IMG' || portrait.width !== 640 || portrait.height !== 800
+  ) ||
+  backFallback.backTextures.some((texture) => texture.exists)
+) {
+  throw new Error(`Missing back portraits must keep front Q-style trainer images loaded: ${JSON.stringify(backFallback)}`);
+}
+if (
+  backFallback.atlases.length !== 15 ||
+  backFallback.atlases.some((atlas) =>
+    !atlas.usesQPortrait ||
+    atlas.sourcePortrait !== atlas.expectedPortrait ||
+    atlas.usesQBackPortrait ||
+    atlas.backSourcePortrait !== null ||
+    atlas.backReferences.length !== 3 ||
+    atlas.backReferences.some((match) => match > 0.2)
+  )
+) {
+  throw new Error(`Missing back portraits must fall back to procedural back views while keeping Q-style fronts: ${JSON.stringify(backFallback)}`);
 }
 
 if (errors.length > 0) throw new Error(errors.join('\n'));

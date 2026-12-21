@@ -2,7 +2,155 @@
 
 更新时间：2026-12-21
 
-## 最新交接（优先阅读）：战斗与收服单词自动朗读修复（2026-12-21）
+## 最新交接（优先阅读）：4 位主角独立背面 Q 版立绘接入探索（2026-12-21）
+
+> 用户已生成小智、小霞、小遥、小悠 4 位主角的背面原图，要求处理后接入游戏。本轮未再生成任何人物图，只将现有 4 张原图处理为 `public/q-portraits-back/` 下的 640×800 透明 PNG，并接入探索角色向上待机/行走帧；未提交、未推送。
+
+### 已完成状态
+
+- 背面立绘资源：
+  - 新增 `public/q-portraits-back/trainer_red.png`、`trainer_misty.png`、`trainer_may.png`、`trainer_brendan.png`，均为 640×800 RGBA 透明 PNG，角色与正面立绘基线对齐；原图保留在 `docs/q-character-concepts/`（用户生成素材）。
+  - 映射：`hero_red` → `trainer_red_back`；`hero_may` → `trainer_may_back`；`hero_brendan` → `trainer_brendan_back`；`npc_misty`、`npc_girl` → `trainer_misty_back`，共 5 套探索图集使用背面 Q 版立绘。
+- `src/game/art/trainer-art.ts`：新增 `TRAINER_BACK_PORTRAIT_KEYS`、`TrainerBackPortraitKey`、`backPortraitUrl()`、`trainerBackPortraitTextureKey()`、`ensureTrainerBackPortraits()`；正面 14 张立绘逻辑保持不变。
+- `src/game/scenes/PreloadScene.ts`：预加载阶段追加上述 4 张背面立绘，纹理 key 为 `trainer_*_back`。
+- `src/game/art/character-art.ts`：
+  - 帧 1（向上待机）与帧 5/6（向上行走）在对应背面立绘存在时，改用 `trainer_*_back` 作为源图，并沿用连续网格背向步态形变驱动抬脚、迈步、摆臂、肩部摆动与躯干起伏。
+  - 其余 10 套 NPC 图集背面继续使用 `chibi-art.ts` 程序化背面视图。
+  - 正面立绘缺失时整套图集回退到程序化绘制；仅背面立绘缺失时，5 套主角/小霞系图集的背面帧回退到程序化背面，正面与其他方向仍使用 Q 版正面立绘。
+  - `texture.customData` 新增 `backSourcePortrait` 与 `usesQBackPortrait`，保留原 `sourcePortrait`、`usesQPortrait`。
+- `test/smoke.mjs`：
+  - 断言 4 张背面纹理按 `trainer_*_back` 加载为 640×800 `IMG` 并实际发出请求。
+  - 断言恰好 5 套图集 `usesQBackPortrait=true`、其余 10 套为程序化背面；Q 版背面帧 1/5/6 与程序化背面参考图可见像素差异 ≥50%，程序化背面差异 ≤0.2%。
+  - 新增“正面与背面同时缺失”和“仅背面缺失”两组拦截加载测试，校验分层回退正确。
+  - 保留 15 套图集 9 帧边界、不透明像素、步态差异、正背差异与运行时向上帧 5/6 断言。
+- 文档：同步更新 `README.md`、`docs/game-design.md` 中 4 位主角背面立绘来源、5 套 Q 版背面图集与分层回退说明。
+
+### 验证记录
+
+- `npm run build` 通过，仅有既有 Vite 主包 chunk 大于 500 kB 的提示。
+- `$env:BASE_URL='http://127.0.0.1:5240'; npm run test:e2e` 通过，覆盖 4 张背面立绘加载、5 套 Q 版背面图集、10 套程序化背面及两组分层回退测试。
+- 运行时检查：正面立绘请求 14 张、背面立绘请求恰好 4 张；页面控制台与 `pageerror` 均为空；Q 版背面与程序化参考差异 77.63%–97.37%，程序化背面 0%–0.01%；步态差异均 ≥9.09%，正背差异均 ≥64.37%。
+- 实机探索截图（4 位主角新建档案进入真新镇，均长按 `ArrowUp` 截取，截取时 `facing=up`、正在播放帧 5/6、无弹窗/对话、无页面报错）：
+  - 2×2 总览：`docs/screenshots/q-back-exploration.png`
+  - 单张：`docs/screenshots/q-back-exploration/red.png`、`misty.png`、`may.png`、`brendan.png`
+  - 透明棋盘格立绘预览：`docs/screenshots/q-back-portraits-preview.png`
+
+### 边界与风险
+
+- 仅小智、小霞、小遥、小悠 4 位主角拥有独立背面立绘；其余 10 套 NPC 背面仍为程序化绘制，与 Q 版静态立绘风格存在差异。
+- 左侧与右侧仍使用正面立绘的网格步态近似，尚无独立绘制的侧面多视角素材。
+- 自动测试与像素统计无法替代人工审美验收；截图已尽量选取真新镇开阔路面展示背面行走，最终观感仍需用户查看截图或浏览器实机确认。
+- 本轮改动文件：`public/q-portraits-back/*`、`src/game/art/trainer-art.ts`、`src/game/art/character-art.ts`、`src/game/scenes/PreloadScene.ts`、`test/smoke.mjs`、`README.md`、`docs/game-design.md`、`TASK.md` 及上述截图；未回滚或修改无关改动，未执行提交、推送或新建分支。
+
+## 上一轮交接：向上行走切换为背向 Q 版视图（2026-12-21，已由顶部方案转为独立背面立绘）
+
+> 用户反馈“向上走时，应该背过去”。本轮将探索角色向上待机与向上行走帧改为真正的背向 Q 版视图，不露脸，同时保留迈步与摆臂动作；仅处理 `up` 方向，未提交、未推送。
+
+### 已完成状态
+
+- `src/game/art/character-art.ts`：
+  - 在九帧顺序（0/1/2 待机，3/4 下走、5/6 上走、7/8 左走）与 `1152×192` 图集尺寸不变的前提下，帧 1（向上待机）与帧 5/6（向上行走）改为调用 `drawChibiSprite(..., 'back', pose)` 绘制背向 Q 版视图，不再使用正面立绘网格形变。
+  - 帧 0/3/4/7/8 仍使用正面 Q 版立绘与连续网格步态形变，帧 2 保持左侧立绘；其他方向的既有行走效果不变。
+  - 静态 Q 版立绘缺失或加载失败时，整张图集仍回退到程序化 `drawChibiSprite()` 绘制，背向帧同样走该回退路径。
+- `src/game/scenes/PreloadScene.ts`：无需改动；现有 `up` 动画已交替播放帧 `[5, 6]`，`WorldScene` 向上停步时已设置待机帧 `1`。
+- `test/smoke.mjs`：
+  - 对 15 套角色图集逐帧校验：帧 1/5/6 与 `drawChibiSprite(..., 'back', 'idle'/'stepA'/'stepB')` 参考图可见像素差异 ≤0.2%，帧 0（正面）与帧 1（背面）可见像素差异 ≥60%，防止背向帧退回正面形变。
+  - 新增运行时向上长按测试：从真新镇 `(12,10)` 长按 `ArrowUp` 至少移动 3 格，断言实际交替播放帧 5/6；松键后停在背向待机帧 1。
+  - 保留原有 15 套图集尺寸、来源、逐帧边界、不透明像素与步态差异 ≥9% 断言，以及右侧长按交替播放 7/8 的测试。
+- 文档：同步更新 `README.md` 与 `docs/game-design.md` 中探索角色背向视图说明；上一轮交接中“无独立背面”的描述已由本节修正。
+
+### 验证记录
+
+- `npm run build` 通过，仅有既有 Vite 主包 chunk 大于 500 kB 的提示。
+- `$env:BASE_URL='http://127.0.0.1:5240'; npm run test:e2e` 通过，覆盖图集背向像素校验与运行时向上帧 5/6、停步帧 1 校验。
+- 逐角色测量 15 套图集：背向帧与参考图仅 0–1 像素差异，正面帧 0 与背面帧 1 可见像素差异 80.66%–95.99%，背向行走帧 5/6 差异 6.89%–11.25%，全部 9 帧无裁切。
+- 探索场景向上行走截图：`docs/screenshots/upward-walk.png`。
+
+### 边界与风险
+
+- 背向视图由 `chibi-art.ts` 程序化绘制，风格与正面 Q 版静态立绘略有差异；自动测试只能验证确实切换为背向且保持步态，最终观感仍需用户在浏览器中确认。
+- 左侧与右侧仍使用正面立绘的网格步态近似，尚无独立绘制的侧面多视角素材。
+- 本轮改动文件：`src/game/art/character-art.ts`、`test/smoke.mjs`、`README.md`、`docs/game-design.md`、`TASK.md` 及截图 `docs/screenshots/upward-walk.png`；未回滚或修改上一轮音乐与步态改动，未执行提交、推送或新建分支。
+
+## 上一轮交接：探索角色迈步与摆臂行走动画（2026-12-21，背面描述已被顶部方案修正）
+
+> 用户反馈探索移动时人物像“移动的纸片”，要求行走时有真正走动效果。本轮在不引入新素材和依赖的前提下，将 15 个探索角色 key 的九帧图集从整张立绘平移/旋转/缩放，升级为基于 Q 版立绘的连续网格步态形变；未提交、未推送。
+
+### 已完成状态
+
+- `src/game/art/character-art.ts`：
+  - 保留 14 张 640×800 Q 版立绘来源、15 个角色 key 映射、`1152×192` 图集、9 帧顺序（0/1/2 待机，3/4 下走、5/6 上走、7/8 左走）与程序化回退路径，图集尺寸和 `WorldScene` 调用方式不变。
+  - 行走帧改用 5×8 连续网格顶点变形（2 倍超采样 + 三角形纹理映射）：分别为正面、背面、左侧配置身体起伏、躯干摆动、头部反向轻摆/侧倾、前倾、肩部摆动、抬脚/迈步、摆臂与手臂外展幅度；待机帧保留原立绘，行走帧不再是对整张立绘做统一位移、旋转或缩放。
+  - 当时仍以正面立绘为基底做方向近似，没有独立绘制的背面/侧面立绘；后续已由顶部交接改为向上使用程序化背向视图，左右仍为正面立绘近似。静态立绘缺失或加载失败时仍回退到 `drawChibiSprite()` 程序化图集。
+- `src/game/scenes/PreloadScene.ts`：`down`/`up`/`left` 三个行走动画改为直接交替两张步态帧（`[3,4]`、`[5,6]`、`[7,8]`），`frameRate: 12`，长按连续移动时持续迈步，松键后由 `WorldScene` 回到待机帧。
+- `test/smoke.mjs`：
+  - 在原有 15 套图集尺寸/来源/逐帧边界/不透明像素断言之外，新增下半身最佳平移补偿后像素差异断言（每对步态帧 ≥9%），防止退化为整张纸片平移。
+  - 长按移动测试新增运行时帧采样，断言右侧移动期间实际交替播放步态帧 7/8，且跨格不停止动画、松键后停止。
+- 文档：同步更新 `README.md` 与 `docs/game-design.md` 中的探索角色九帧生成和动画说明。
+
+### 验证记录
+
+- `npm run build` 通过，仅有既有 Vite 主包 chunk 大于 500 kB 的提示。
+- `$env:BASE_URL='http://127.0.0.1:5240'; npm run test:e2e` 通过，覆盖原有全部冒烟流程及新增步态差异与运行时交替帧断言。
+- 额外逐帧检查 15 个角色图集：9 帧均在 128×192 边界内无裁切；3/4、5/6、7/8 在下半身平移补偿后差异均超过测试阈值 9%，待机帧结构不变。
+- 本轮临时检查脚本已清理。
+
+### 边界与风险
+
+- 自动测试和像素/轮廓检查只能验证形变幅度、无裁切和运行时帧交替，不能代替人工审美验收；最终行走观感仍需用户在浏览器中长按方向键确认。
+- 当前方向差异来自对同一张正面 Q 版立绘的网格步态形变和轻微倾斜，不是独立绘制的背面/侧面多视角动画；若后续需要真正四向转身与侧面轮廓，需补充多视角素材。
+- 本轮改动文件：`src/game/art/character-art.ts`、`src/game/scenes/PreloadScene.ts`、`test/smoke.mjs`、`README.md`、`docs/game-design.md`、`TASK.md`；未触碰上一轮音乐改动和其他无关未跟踪文件，未执行提交、推送或新建分支。
+
+## 上一轮交接：现成欢快背景音乐替换（2026-12-21）
+
+> 用户希望背景音乐更欢快，并明确允许直接使用现成背景音乐。本轮将上一轮的原创 Web Audio 合成配乐替换为 13 首 Kevin MacLeod（incompetech.com）现成授权曲目（CC BY 4.0），继续保持本地离线打包、26 种音效实时合成、探索与战斗按场景切换，以及朗读压低和隐藏暂停。未提交、未推送。
+
+### 已完成状态
+
+- `public/audio/music/`：新增 13 首现成 MP3（约 61 MB），覆盖标题、城镇、道路、森林、洞窟、室内、道馆、野生/训练家/火箭队/道馆/Boss 战斗与收服检定；文件内容未二次剪辑，仅统一为 kebab-case 文件名。
+- `src/game/core/audio-tracks.ts`：改为现成曲目元数据与许可定义；导出 `MUSIC_LICENSE`、`TRACKS`、`musicTrackForMap()`、`musicTrackForBattle()`，每首记录曲名、文件、BPM、时长、氛围、说明与单曲增益；保留标题 `Life of Riley`、城镇 `Happy Alley`、道路 `Carefree`、森林 `Enchanted Valley`、洞窟 `Dreamy Flashback`、室内 `Cheery Monday`、道馆 `Glitter Blast`、五种战斗模式与收服 `Fluffing a Duck` 的独立映射。
+- `src/game/core/audio-manager.ts`：移除旧合成配乐调度与残留音色代码；改为按需创建 `HTMLAudioElement` + `MediaElementAudioSourceNode` + 独立 `GainNode`，接入原有 `master` 总线和压缩器，支持循环播放、曲目切换、关闭后暂停与重新开启继续播放、标签页隐藏暂停/返回恢复，以及朗读时压低音乐；保留全部 26 个 Web Audio 合成音效、环境音与独立音效总线。
+- `src/game/ui/ui-manager.ts`、`src/styles.css`：设置页更新为现成授权音乐说明，新增 `#music-credits` 署名区块，展示 Kevin MacLeod、incompetech.com、CC BY 4.0、曲库与许可链接及 13 首曲名。
+- `test/smoke.mjs`：删除旧合成曲谱结构断言，改为校验 13 首曲目元数据、唯一曲名与文件名、许可字段、本地 MP3 存在且非空；运行时依次切换 13 首曲目并验证最终 `town` 播放且 `AudioContext` 为 `running`；设置页测试校验署名文本与许可链接、关闭音乐后暂停与重新开启后恢复；保留 26 个音效、地图与五种战斗模式映射及战斗/收服切换断言。
+- 文档：重写 `docs/audio-design.md`（来源许可、13 首曲目表、选曲思路、播放架构、26 种音效与验证边界），同步更新 `README.md` 与 `docs/game-design.md`。
+
+### 验证记录
+
+- `npm run build` 通过，仅有既有 Vite 主包 chunk 大于 500 kB 的提示。
+- `$env:BASE_URL='http://127.0.0.1:5240'; npm run test:e2e` 通过，覆盖完整既有冒烟流程及本轮音乐、署名、静音暂停/恢复与音效断言；测试服务已停止。
+- `git diff --check` 无空白错误，仅有 LF/CRLF 转换提示。
+
+### 边界与风险
+
+- 自动测试只能验证素材存在、元数据、许可字段、场景映射、播放状态与设置交互，无法替代人耳试听；13 首曲目的实际听感、音量平衡和场景契合度仍需在浏览器中确认。
+- 本轮改动文件：`README.md`、`TASK.md`、`docs/game-design.md`、`docs/audio-design.md`（新增）、`public/audio/music/*.mp3`（新增）、`src/game/core/audio-manager.ts`、`src/game/core/audio-tracks.ts`、`src/game/scenes/BattleScene.ts`、`src/game/ui/ui-manager.ts`、`src/styles.css`、`test/smoke.mjs`；未触碰无关未跟踪文件，未执行提交、推送或新建分支。
+
+## 上一轮交接：电影化 RPG 配乐与音效升级（2026-12-21，已被顶部现成音乐方案取代）
+
+> 用户反馈现有背景乐“不够好听”，要求参考《博德之门 3》《光与影：33 号远征队》《巫师 3》等世界级 RPG 的配乐方向，探索与战斗音乐要明确区分，音效同步升级。本轮仍坚持原创 Web Audio 合成与离线运行，不引入参考作品旋律、采样或版权音频，不新增依赖。未提交、未推送。
+>
+> 历史说明：该轮的合成配乐已被顶部现成授权曲目方案替换；合成音效、环境音与场景映射继续保留，下方验证记录仅对应当时状态。
+
+### 已完成状态
+
+- `src/game/core/audio-tracks.ts`：重写为 13 首原创曲目（`title`、`town`、`route`、`forest`、`cave`、`indoor`、`gym`、`battle`、`battle-trainer`、`battle-rocket`、`battle-gym`、`battle-boss`、`catch`），每首 16 小节 × 256 步、四声部均有事件且 BPM 互不重复；主奏覆盖弦乐、圆号、铜管、合唱、长笛、竖琴、鲁特琴、钢琴、钟音，增加 6 种混响空间；`musicTrackForBattle()` 按野外/训练家/火箭队/道馆/Boss 五种模式区分战斗曲目。
+- `src/game/scenes/BattleScene.ts`：战斗按 `snapshot.mode` 选择对应曲目；恢复未完成收服进度、投球与进入收服流程切换到 `catch`；收服失败或进度重置恢复对应模式基础战斗曲；返回探索后由 `WorldScene` 恢复地图曲目。
+- `src/game/core/audio-manager.ts`：重写弦乐/圆号/铜管/合唱/拨弦/键盘/低音/管弦鼓组合成；鼓组改为定音鼓、大鼓、皮革鼓、手鼓、镲、木梆、铃鼓、小钹与扫频过渡；26 个既有音效 ID 全部保留并改为木质、拨弦、皮革鼓、弓弦、铜管、合唱、竖琴、镲与风声质感；新增按空间缓存的程序化卷积混响，保留交叉淡入与旧节点清理。
+- `test/smoke.mjs`：断言 13 首曲目、256 步、16 小节、四声部事件、BPM 与配器多样性、五种战斗模式映射；运行时依次播放 13 首曲目与 26 个音效，验证野外/训练家/Boss 战曲目、收服切入 `catch`、收服失败恢复 `battle`、成功后保持 `catch`、返回探索恢复 `route`。
+- 文档：新增 `docs/audio-design.md`（原创边界、参考来源、13 首曲目表、配器与混响、26 个音效方向、验证与听感限制），同步更新 `docs/game-design.md` 与 `README.md`。
+
+### 验证记录
+
+- `npm run build` 通过，仅有既有 Vite 主包 chunk 大于 500 kB 的警告。
+- `BASE_URL=http://127.0.0.1:5234 npm run test:e2e` 通过，覆盖全部既有冒烟流程及新增音乐/音效断言。
+- `git diff --check` 无空白错误，仅有 LF/CRLF 转换提示。
+
+### 边界与风险
+
+- 自动测试只能验证曲目结构、场景映射、播放切换与运行稳定性；CLI 环境无法实际试听，最终听感是否“接近商业 RPG 水准”需用户在浏览器中确认，后续可根据反馈继续调整旋律、配器与混音。
+- 本轮改动文件：`README.md`、`docs/game-design.md`、`docs/audio-design.md`（新增）、`src/game/core/audio-manager.ts`、`src/game/core/audio-tracks.ts`、`src/game/scenes/BattleScene.ts`、`test/smoke.mjs`；未触碰无关未跟踪文件，未执行提交、推送或新建分支。
+
+## 上一轮交接：战斗与收服单词自动朗读修复（2026-12-21）
 
 > 用户反馈“单词战斗时，现在没有播放单词读音了，这个不能去掉！”。本轮恢复训练家战斗与收服检定的单词自动发音，并保留 Q 版训练家探索场景改动；未提交、未推送。下方 2026-12-17 历史记录中的“无本地音频不显示入口 / 不使用系统语音合成”描述已被本轮策略取代。
 

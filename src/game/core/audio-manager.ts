@@ -1,26 +1,37 @@
 import { state } from './game-state';
 import type { MapId } from '../types';
 import {
-  BAR_STEP_COUNT,
-  STEPS_PER_BEAT,
   TRACKS,
+  musicTrackForBattle,
   musicTrackForMap,
-  noteFrequency,
-  parseTrackBars,
-  type MusicTrackId,
-  type ParsedTrackBars,
-  type SequenceEvent,
-  type TrackDefinition
+  type MusicTrackId
 } from './audio-tracks';
 
-export { musicTrackForMap };
+export { musicTrackForBattle, musicTrackForMap };
 export type { MusicTrackId };
 
 export type AmbienceRegion = 'town' | 'route' | 'forest' | 'cave' | 'indoor' | 'gym';
 
 export function ambienceRegionForMap(mapId: MapId): AmbienceRegion {
   const track = musicTrackForMap(mapId);
-  return track === 'title' || track === 'battle' ? 'town' : track;
+  switch (track) {
+    case 'route':
+    case 'forest':
+    case 'cave':
+    case 'indoor':
+    case 'gym':
+      return track;
+    case 'town':
+    case 'title':
+    case 'battle':
+    case 'battle-trainer':
+    case 'battle-rocket':
+    case 'battle-gym':
+    case 'battle-boss':
+    case 'catch':
+    default:
+      return 'town';
+  }
 }
 
 export type SfxId =
@@ -51,23 +62,11 @@ export type SfxId =
   | 'defeat'
   | 'run';
 
-interface PlayingTrack {
+interface PlayingMusic {
   id: MusicTrackId;
-  bus: GainNode;
-  leadOut: GainNode;
-  padOut: GainNode;
-  padPump: GainNode;
-  arpOut: GainNode;
-  keysOut: GainNode;
-  bassOut: GainNode;
-  drumOut: GainNode;
-  step: number;
-  nextStepTime: number;
-  stepDuration: number;
-  parsed: ParsedTrackBars;
-  padAtStep: Array<SequenceEvent | null>;
-  arpEvents: Map<number, SequenceEvent>;
-  cleanupNodes: AudioNode[];
+  element: HTMLAudioElement;
+  gain: GainNode;
+  source: MediaElementAudioSourceNode;
 }
 
 interface PlayingAmbience {
@@ -119,10 +118,62 @@ interface NoiseBurstOptions {
 type SfxToneOptions = Omit<ToneBurstOptions, 'reverbSend'>;
 type SfxNoiseOptions = Omit<NoiseBurstOptions, 'reverbSend'>;
 
-const STEP_LOOKAHEAD_SECONDS = 0.24;
 const TIMER_INTERVAL_MS = 70;
-const CROSSFADE_SECONDS = 0.48;
 const SPEECH_DUCKING = 0.28;
+type ReverbSpace = 'title' | 'hall' | 'chamber' | 'forest' | 'cavern' | 'arena';
+
+interface ReverbProfile {
+  seconds: number;
+  decay: number;
+  damping: number;
+  seed: number;
+  reflections: Array<[number, number]>;
+}
+
+const REVERB_PROFILES: Record<ReverbSpace, ReverbProfile> = {
+  title: {
+    seconds: 3.4,
+    decay: 2.05,
+    damping: 0.22,
+    seed: 0x51f7a1,
+    reflections: [[0.032, 0.25], [0.073, -0.17], [0.128, 0.12], [0.214, -0.08]]
+  },
+  hall: {
+    seconds: 2.65,
+    decay: 2.3,
+    damping: 0.26,
+    seed: 0x2cbe72,
+    reflections: [[0.024, 0.28], [0.054, -0.18], [0.097, 0.13], [0.163, -0.08]]
+  },
+  chamber: {
+    seconds: 1.1,
+    decay: 3.05,
+    damping: 0.34,
+    seed: 0x7a45d3,
+    reflections: [[0.012, 0.3], [0.028, -0.21], [0.049, 0.14]]
+  },
+  forest: {
+    seconds: 1.55,
+    decay: 2.75,
+    damping: 0.16,
+    seed: 0x194e8b,
+    reflections: [[0.041, 0.17], [0.086, -0.12], [0.147, 0.08]]
+  },
+  cavern: {
+    seconds: 3.9,
+    decay: 1.72,
+    damping: 0.1,
+    seed: 0x63d19c,
+    reflections: [[0.068, 0.32], [0.159, -0.25], [0.291, 0.18], [0.463, -0.11]]
+  },
+  arena: {
+    seconds: 2.35,
+    decay: 2.35,
+    damping: 0.3,
+    seed: 0x3f8a5e,
+    reflections: [[0.019, 0.31], [0.044, -0.2], [0.082, 0.15], [0.141, -0.09]]
+  }
+};
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -137,8 +188,9 @@ class AudioManager {
   private master: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private reverbBuffer: AudioBuffer | null = null;
-  private current: PlayingTrack | null = null;
+  private reverbBuffers = new Map<ReverbSpace, AudioBuffer>();
+  private current: PlayingMusic | null = null;
+  private readonly music = new Map<MusicTrackId, PlayingMusic>();
   private targetTrack: MusicTrackId | null = null;
   private ambienceBus: GainNode | null = null;
   private currentAmbience: PlayingAmbience | null = null;
@@ -225,7 +277,11 @@ class AudioManager {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     this.applyMasterGain();
-    if (enabled && this.targetTrack) this.play(this.targetTrack);
+    if (!enabled) {
+      this.pauseMusic();
+      return;
+    }
+    if (this.targetTrack) this.play(this.targetTrack);
     if (enabled && this.targetAmbience) {
       const context = this.ensureContext();
       if (context?.state === 'running') this.startAmbience(this.targetAmbience);
@@ -273,6 +329,7 @@ class AudioManager {
   }
 
   async suspend(): Promise<void> {
+    this.pauseMusic();
     if (!this.context || this.context.state !== 'running') return;
     try {
       await this.context.suspend();
@@ -285,6 +342,9 @@ class AudioManager {
     if (!this.context) return;
     try {
       if (this.context.state !== 'running') await this.context.resume();
+      if (this.context.state === 'running' && this.enabled && this.targetTrack) {
+        this.startTrack(this.targetTrack);
+      }
     } catch {
       // Autoplay restrictions may require another gesture; unlock handler remains active.
     }
@@ -309,7 +369,12 @@ class AudioManager {
       enabled: this.enabled,
       volume: this.volume,
       track: this.targetTrack,
-      playing: Boolean(this.current),
+      playing: Boolean(
+        this.current &&
+        this.context?.state === 'running' &&
+        !this.current.element.paused &&
+        !this.current.element.ended
+      ),
       contextState: this.context?.state ?? 'not-created',
       sfxEnabled: this.sfxEnabled,
       sfxVolume: this.sfxVolume,
@@ -318,6 +383,65 @@ class AudioManager {
       ambience: this.targetAmbience,
       ambiencePlaying: Boolean(this.currentAmbience)
     };
+  }
+
+  private getOrCreateMusic(track: MusicTrackId): PlayingMusic | null {
+    const cached = this.music.get(track);
+    if (cached) return cached;
+    const context = this.context;
+    const master = this.master;
+    if (!context || !master) return null;
+    try {
+      const element = new Audio();
+      element.loop = true;
+      element.preload = 'auto';
+      element.src = new URL(TRACKS[track].file, document.baseURI).href;
+      const source = context.createMediaElementSource(element);
+      const gain = context.createGain();
+      gain.gain.value = TRACKS[track].gain;
+      source.connect(gain);
+      gain.connect(master);
+      const playing: PlayingMusic = { id: track, element, gain, source };
+      this.music.set(track, playing);
+      return playing;
+    } catch {
+      return null;
+    }
+  }
+
+  private startTrack(track: MusicTrackId): void {
+    if (this.context?.state !== 'running' || !this.master) return;
+    if (this.current?.id === track) {
+      if (this.current.element.paused) {
+        void this.current.element.play().catch(() => {});
+      }
+      return;
+    }
+    if (this.current) {
+      this.current.element.pause();
+      try {
+        this.current.element.currentTime = 0;
+      } catch {
+        // Some browsers disallow seeking before metadata is available.
+      }
+    }
+    const next = this.getOrCreateMusic(track);
+    if (!next) {
+      this.current = null;
+      return;
+    }
+    this.current = next;
+    try {
+      next.element.currentTime = 0;
+    } catch {
+      // Some browsers disallow seeking before metadata is available.
+    }
+    void next.element.play().catch(() => {});
+  }
+
+  private pauseMusic(): void {
+    if (!this.current) return;
+    this.current.element.pause();
   }
 
   private ensureContext(): AudioContext | null {
@@ -349,7 +473,7 @@ class AudioManager {
       compressor.connect(context.destination);
 
       const sfxReverb = context.createConvolver();
-      sfxReverb.buffer = this.ensureReverbBuffer(context);
+      sfxReverb.buffer = this.ensureReverbBuffer(context, 'chamber');
       const sfxReverbReturn = context.createGain();
       sfxReverbReturn.gain.value = 0.72;
       sfxReverb.connect(sfxReverbReturn);
@@ -388,12 +512,14 @@ class AudioManager {
     return buffer;
   }
 
-  private ensureReverbBuffer(context: AudioContext): AudioBuffer {
-    if (this.reverbBuffer && this.reverbBuffer.sampleRate === context.sampleRate) return this.reverbBuffer;
-    const seconds = 1.85;
+  private ensureReverbBuffer(context: AudioContext, space: ReverbSpace): AudioBuffer {
+    const cached = this.reverbBuffers.get(space);
+    if (cached && cached.sampleRate === context.sampleRate) return cached;
+    const profile = REVERB_PROFILES[space];
+    const seconds = profile.seconds;
     const frames = Math.floor(context.sampleRate * seconds);
     const buffer = context.createBuffer(2, frames, context.sampleRate);
-    let seed = 0x1a2b3c4d;
+    let seed = profile.seed;
     const random = (): number => {
       seed ^= seed << 13;
       seed ^= seed >>> 17;
@@ -405,19 +531,17 @@ class AudioManager {
       let smoothed = 0;
       for (let index = 0; index < frames; index += 1) {
         const progress = index / frames;
-        smoothed += (random() - smoothed) * (0.36 + channel * 0.07);
-        data[index] = smoothed * Math.pow(1 - progress, 2.35) * 0.62;
+        smoothed += (random() - smoothed) * (profile.damping + channel * 0.045);
+        const diffusion = 0.67 + Math.sin(progress * Math.PI) * 0.12;
+        data[index] = smoothed * Math.pow(1 - progress, profile.decay) * diffusion;
       }
-      const reflections: Array<[number, number]> =
-        channel === 0
-          ? [[0.019, 0.32], [0.041, -0.19], [0.071, 0.14]]
-          : [[0.023, 0.28], [0.049, -0.18], [0.083, 0.13]];
-      for (const [offsetSeconds, amplitude] of reflections) {
-        const index = Math.floor(offsetSeconds * context.sampleRate);
-        if (index < frames) data[index] += amplitude;
+      for (const [offsetSeconds, amplitude] of profile.reflections) {
+        const offset = offsetSeconds + (channel === 0 ? -0.003 : 0.004);
+        const index = Math.max(1, Math.floor(offset * context.sampleRate));
+        if (index < frames) data[index] += amplitude * (channel === 0 ? 1 : -1);
       }
     }
-    this.reverbBuffer = buffer;
+    this.reverbBuffers.set(space, buffer);
     return buffer;
   }
 
@@ -466,18 +590,6 @@ class AudioManager {
     const context = this.context;
     if (!context || context.state !== 'running') return;
     const now = context.currentTime;
-    const track = this.current;
-    if (track) {
-      if (track.nextStepTime < now - 0.08) track.nextStepTime = now + 0.04;
-      const horizon = now + STEP_LOOKAHEAD_SECONDS;
-      let guard = 0;
-      while (track.nextStepTime < horizon && guard < 64) {
-        this.scheduleStep(track, track.step, track.nextStepTime);
-        track.step = (track.step + 1) % track.parsed.steps;
-        track.nextStepTime += track.stepDuration;
-        guard += 1;
-      }
-    }
 
     const ambience = this.currentAmbience;
     if (!ambience) return;
@@ -704,825 +816,6 @@ class AudioManager {
     }
   }
 
-  private startTrack(id: MusicTrackId): void {
-    const context = this.context;
-    const master = this.master;
-    if (!context || !master) return;
-    if (this.current?.id === id) return;
-
-    const previous = this.current;
-    if (previous) this.retireTrack(previous);
-
-    const definition = TRACKS[id];
-    const parsed = parseTrackBars(definition);
-    const stepDuration = 60 / definition.bpm / STEPS_PER_BEAT;
-    const now = context.currentTime;
-
-    const bus = context.createGain();
-    const leadOut = context.createGain();
-    const padOut = context.createGain();
-    const padPump = context.createGain();
-    const arpOut = context.createGain();
-    const keysOut = context.createGain();
-    const bassOut = context.createGain();
-    const drumOut = context.createGain();
-
-    const reverbSend = context.createGain();
-    const reverb = context.createConvolver();
-    const reverbReturn = context.createGain();
-    reverbSend.gain.value = definition.reverb * 0.62;
-    reverb.buffer = this.ensureReverbBuffer(context);
-    reverbReturn.gain.value = 0.78;
-    reverbSend.connect(reverb);
-    reverb.connect(reverbReturn);
-    reverbReturn.connect(bus);
-
-    const delaySend = context.createGain();
-    const delayLeft = context.createDelay(1.5);
-    const delayRight = context.createDelay(1.5);
-    const feedbackLeft = context.createGain();
-    const feedbackRight = context.createGain();
-    const delayPanLeft = context.createStereoPanner();
-    const delayPanRight = context.createStereoPanner();
-    const delayReturn = context.createGain();
-    const delaySeconds = stepDuration * 3;
-    delaySend.gain.value = definition.delay * 0.72;
-    delayLeft.delayTime.value = delaySeconds;
-    delayRight.delayTime.value = delaySeconds;
-    feedbackLeft.gain.value = 0.55;
-    feedbackRight.gain.value = 0.55;
-    delayPanLeft.pan.value = -0.72;
-    delayPanRight.pan.value = 0.72;
-    delayReturn.gain.value = 0.82;
-    delaySend.connect(delayLeft);
-    delayLeft.connect(delayPanLeft);
-    delayPanLeft.connect(delayReturn);
-    delayLeft.connect(feedbackLeft);
-    feedbackLeft.connect(delayRight);
-    delayRight.connect(delayPanRight);
-    delayPanRight.connect(delayReturn);
-    delayRight.connect(feedbackRight);
-    feedbackRight.connect(delayLeft);
-    delayReturn.connect(bus);
-
-    bus.gain.setValueAtTime(0, now);
-    bus.gain.linearRampToValueAtTime(1, now + 0.06);
-    bus.connect(master);
-
-    padPump.gain.value = 1;
-    leadOut.connect(bus);
-    padOut.connect(padPump);
-    padPump.connect(bus);
-    arpOut.connect(bus);
-    keysOut.connect(bus);
-    bassOut.connect(bus);
-    drumOut.connect(bus);
-
-    leadOut.connect(reverbSend);
-    padOut.connect(reverbSend);
-    arpOut.connect(reverbSend);
-    keysOut.connect(reverbSend);
-    drumOut.connect(reverbSend);
-
-    leadOut.connect(delaySend);
-    arpOut.connect(delaySend);
-    keysOut.connect(delaySend);
-
-    const padAtStep: Array<SequenceEvent | null> = Array.from({ length: parsed.steps }, () => null);
-    for (const [startStep, event] of parsed.pad) {
-      for (let offset = 0; offset < event.duration; offset += 1) {
-        padAtStep[(startStep + offset) % parsed.steps] = event;
-      }
-    }
-
-    const arpEvents = new Map<number, SequenceEvent>();
-    if (definition.arpMode !== 'none') {
-      const rate = Math.max(1, Math.round(definition.arpRate));
-      for (let step = 0; step < parsed.steps; step += rate) {
-        const chord = padAtStep[step];
-        if (!chord || chord.notes.length === 0) continue;
-        const ordered = this.arpOrder(chord.notes, definition.arpMode);
-        const index = Math.floor(step / rate) % ordered.length;
-        arpEvents.set(step, { notes: [ordered[index]], duration: rate });
-      }
-    }
-
-    const track: PlayingTrack = {
-      id,
-      bus,
-      leadOut,
-      padOut,
-      padPump,
-      arpOut,
-      keysOut,
-      bassOut,
-      drumOut,
-      step: 0,
-      nextStepTime: now + 0.07,
-      stepDuration,
-      parsed,
-      padAtStep,
-      arpEvents,
-      cleanupNodes: [
-        bus,
-        leadOut,
-        padOut,
-        padPump,
-        arpOut,
-        keysOut,
-        bassOut,
-        drumOut,
-        reverbSend,
-        reverb,
-        reverbReturn,
-        delaySend,
-        delayLeft,
-        delayRight,
-        feedbackLeft,
-        feedbackRight,
-        delayPanLeft,
-        delayPanRight,
-        delayReturn
-      ]
-    };
-    this.current = track;
-    this.scheduleAhead();
-  }
-
-  private retireTrack(track: PlayingTrack): void {
-    const context = this.context;
-    if (!context) return;
-    const now = context.currentTime;
-    track.bus.gain.cancelScheduledValues(now);
-    track.bus.gain.setValueAtTime(Math.max(0.0001, track.bus.gain.value), now);
-    track.bus.gain.linearRampToValueAtTime(0, now + CROSSFADE_SECONDS);
-    window.setTimeout(() => {
-      for (const node of track.cleanupNodes) {
-        try {
-          node.disconnect();
-        } catch {}
-      }
-    }, Math.ceil(CROSSFADE_SECONDS * 1000) + 100);
-  }
-
-  private arpOrder(notes: string[], mode: TrackDefinition['arpMode']): string[] {
-    const ascending = [...notes].sort((left, right) => (noteFrequency(left) ?? 0) - (noteFrequency(right) ?? 0));
-    if (ascending.length === 0) return ascending;
-    if (mode === 'updown' && ascending.length > 2) {
-      return [...ascending, ...ascending.slice(1, -1).reverse()];
-    }
-    if (mode === 'pulse' && ascending.length > 1) {
-      const top = ascending[ascending.length - 1];
-      const color = ascending.length > 2 ? ascending[1] : ascending[0];
-      return [ascending[0], top, color, top];
-    }
-    return ascending;
-  }
-
-  private scheduleStep(track: PlayingTrack, step: number, when: number): void {
-    const definition = TRACKS[track.id];
-    const stepSeconds = track.stepDuration;
-
-    const leadEvent = track.parsed.lead.get(step);
-    if (leadEvent) {
-      const duration = leadEvent.duration * stepSeconds;
-      for (const note of leadEvent.notes) {
-        const frequency = noteFrequency(note);
-        if (frequency !== null) this.playLead(track, definition, frequency, when, duration);
-      }
-    }
-
-    const padEvent = track.parsed.pad.get(step);
-    if (padEvent) {
-      this.playPad(track, definition, padEvent.notes, when, padEvent.duration * stepSeconds);
-    }
-
-    const arpEvent = track.arpEvents.get(step);
-    if (arpEvent) {
-      for (const note of arpEvent.notes) {
-        const frequency = noteFrequency(note);
-        if (frequency !== null) this.playArp(track, definition, frequency, when, step);
-      }
-    }
-
-    if (definition.keysSteps.includes(step % BAR_STEP_COUNT)) {
-      const chord = track.padAtStep[step];
-      if (chord) this.playKeys(track, definition, chord.notes, when);
-    }
-
-    const bassEvent = track.parsed.bass.get(step);
-    if (bassEvent) {
-      const duration = bassEvent.duration * stepSeconds;
-      for (const note of bassEvent.notes) {
-        const frequency = noteFrequency(note);
-        if (frequency !== null) this.playBass(track, definition, frequency, when, duration);
-      }
-    }
-
-    const hits = track.parsed.drums.get(step);
-    if (hits) {
-      for (const hit of hits) this.playDrum(track, hit, when, definition.drumGain, step);
-      if (hits.includes('K')) this.duckPad(track, definition, when);
-    }
-  }
-
-  private playLead(
-    track: PlayingTrack,
-    definition: TrackDefinition,
-    frequency: number,
-    when: number,
-    duration: number
-  ): void {
-    const source = track.leadOut;
-    const gain = definition.leadGain;
-    const total = Math.max(0.09, duration);
-
-    if (definition.leadTimbre === 'synth') {
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.075 * gain,
-        wave: 'sawtooth',
-        detune: -7,
-        cutoff: 4400,
-        cutoffEnd: 1550,
-        resonance: 2.2,
-        attack: 0.008,
-        release: Math.min(0.16, total * 0.35),
-        sustain: 0.58,
-        pan: -0.18
-      }, source);
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.06 * gain,
-        wave: 'square',
-        detune: 7,
-        cutoff: 3300,
-        cutoffEnd: 1200,
-        resonance: 1.8,
-        attack: 0.008,
-        release: Math.min(0.16, total * 0.35),
-        sustain: 0.55,
-        pan: 0.18
-      }, source);
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.035 * gain,
-        wave: 'sine',
-        attack: 0.01,
-        release: Math.min(0.14, total * 0.32),
-        sustain: 0.65
-      }, source);
-      return;
-    }
-
-    if (definition.leadTimbre === 'bell') {
-      const partials: Array<[number, number, number, number]> = [
-        [1, 1, 0, 0],
-        [2.01, 0.28, -0.25, 1],
-        [3.03, 0.15, 0.3, 2],
-        [4.47, 0.08, -0.1, 3]
-      ];
-      for (const [ratio, level, pan, order] of partials) {
-        const partialDuration = total * (order === 0 ? 1 : order === 1 ? 0.72 : order === 2 ? 0.56 : 0.44);
-        this.scheduleTone({
-          when,
-          frequency: frequency * ratio,
-          duration: Math.max(0.11, partialDuration),
-          peak: 0.125 * gain * level,
-          wave: 'sine',
-          attack: 0.002,
-          release: Math.max(0.09, Math.min(0.42, partialDuration * 0.62)),
-          sustain: 0.28,
-          pan
-        }, source);
-      }
-      return;
-    }
-
-    if (definition.leadTimbre === 'flute') {
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.125 * gain,
-        wave: 'triangle',
-        attack: 0.055,
-        release: Math.min(0.2, total * 0.38),
-        sustain: 0.82,
-        cutoff: 4200,
-        cutoffEnd: 2800,
-        resonance: 0.8,
-        vibratoRate: 5.1,
-        vibratoDepth: 3.2,
-        pan: -0.08
-      }, source);
-      this.scheduleTone({
-        when,
-        frequency: frequency * 2,
-        duration: total,
-        peak: 0.03 * gain,
-        wave: 'sine',
-        attack: 0.075,
-        release: Math.min(0.16, total * 0.3),
-        sustain: 0.65,
-        vibratoRate: 5.1,
-        vibratoDepth: 5.2,
-        pan: 0.12
-      }, source);
-      if (total > 0.24) {
-        this.scheduleNoise({
-          when,
-          duration: Math.min(0.19, total * 0.35),
-          peak: 0.016 * gain,
-          filterType: 'bandpass',
-          filterFrequency: Math.min(3600, frequency * 5),
-          q: 0.85,
-          attack: 0.02,
-          pan: -0.08
-        }, source);
-      }
-      return;
-    }
-
-    this.scheduleTone({
-      when,
-      frequency,
-      duration: total,
-      peak: 0.13 * gain,
-      wave: 'triangle',
-      attack: 0.003,
-      release: Math.min(0.18, total * 0.38),
-      sustain: 0.18,
-      cutoff: 4800,
-      cutoffEnd: 850,
-      resonance: 0.9,
-      pan: -0.1
-    }, source);
-    this.scheduleTone({
-      when,
-      frequency,
-      duration: Math.max(0.08, total * 0.7),
-      peak: 0.042 * gain,
-      wave: 'sawtooth',
-      detune: 5,
-      attack: 0.002,
-      release: Math.min(0.12, total * 0.3),
-      sustain: 0.12,
-      cutoff: 3500,
-      cutoffEnd: 700,
-      resonance: 1.2,
-      pan: 0.14
-    }, source);
-  }
-
-  private playPad(
-    track: PlayingTrack,
-    definition: TrackDefinition,
-    notes: string[],
-    when: number,
-    duration: number
-  ): void {
-    const total = Math.max(0.8, duration);
-    const frequencies = notes
-      .map((note) => noteFrequency(note))
-      .filter((value): value is number => value !== null)
-      .sort((left, right) => left - right);
-    frequencies.forEach((frequency, index) => {
-      for (const direction of [-1, 1]) {
-        this.scheduleTone({
-          when,
-          frequency,
-          duration: total,
-          peak: 0.03 * definition.padGain * (index === 0 ? 1 : 0.88),
-          wave: 'sawtooth',
-          detune: direction * (6 + index * 0.8),
-          cutoff: Math.min(2200, 760 + frequency * 0.7),
-          cutoffEnd: Math.min(1700, 560 + frequency * 0.5),
-          resonance: 0.9,
-          attack: Math.min(0.24, total * 0.16),
-          release: Math.min(0.72, total * 0.32),
-          sustain: 0.84,
-          pan: direction * (0.42 + index * 0.03)
-        }, track.padOut);
-      }
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.014 * definition.padGain,
-        wave: 'sine',
-        attack: Math.min(0.28, total * 0.18),
-        release: Math.min(0.7, total * 0.3),
-        sustain: 0.85
-      }, track.padOut);
-    });
-  }
-
-  private playArp(
-    track: PlayingTrack,
-    definition: TrackDefinition,
-    frequency: number,
-    when: number,
-    step: number
-  ): void {
-    const rate = Math.max(1, Math.round(definition.arpRate));
-    const duration = Math.max(0.11, track.stepDuration * rate * 0.72);
-    const direction = Math.floor(step / rate) % 2 === 0 ? -1 : 1;
-    const pan = direction * 0.36;
-    const gain = definition.arpGain;
-    this.scheduleTone({
-      when,
-      frequency,
-      duration,
-      peak: 0.068 * gain,
-      wave: 'triangle',
-      attack: 0.003,
-      release: Math.min(0.13, duration * 0.55),
-      sustain: 0.15,
-      cutoff: 5200,
-      cutoffEnd: 1400,
-      resonance: 1.1,
-      pan
-    }, track.arpOut);
-    this.scheduleTone({
-      when,
-      frequency: frequency * 2,
-      duration: Math.max(0.07, duration * 0.72),
-      peak: 0.022 * gain,
-      wave: 'sine',
-      attack: 0.003,
-      release: 0.08,
-      sustain: 0.08,
-      pan: -pan * 0.6
-    }, track.arpOut);
-  }
-
-  private playKeys(
-    track: PlayingTrack,
-    definition: TrackDefinition,
-    notes: string[],
-    when: number
-  ): void {
-    const duration = Math.max(0.2, track.stepDuration * 2.5);
-    const gain = definition.keysGain;
-    const frequencies = notes
-      .map((note) => noteFrequency(note))
-      .filter((value): value is number => value !== null)
-      .sort((left, right) => left - right);
-    frequencies.forEach((baseFrequency, index) => {
-      const frequency = baseFrequency * 2 < 1800 ? baseFrequency * 2 : baseFrequency;
-      const pan = (index % 2 === 0 ? -1 : 1) * 0.28;
-      this.scheduleTone({
-        when,
-        frequency,
-        duration,
-        peak: 0.05 * gain,
-        wave: 'triangle',
-        attack: 0.004,
-        release: Math.min(0.22, duration * 0.58),
-        sustain: 0.22,
-        cutoff: 5000,
-        cutoffEnd: 1700,
-        resonance: 1.2,
-        pan
-      }, track.keysOut);
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: Math.max(0.1, duration * 0.7),
-        peak: 0.016 * gain,
-        wave: 'sine',
-        attack: 0.004,
-        release: 0.12,
-        sustain: 0.15,
-        pan: -pan
-      }, track.keysOut);
-    });
-  }
-
-  private playBass(
-    track: PlayingTrack,
-    definition: TrackDefinition,
-    frequency: number,
-    when: number,
-    duration: number
-  ): void {
-    const total = Math.max(0.11, duration);
-    const gain = definition.bassGain;
-    const subFrequency = frequency >= 90 ? frequency * 0.5 : frequency;
-
-    if (definition.bassStyle === 'drive') {
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.085 * gain,
-        wave: 'sawtooth',
-        detune: -3,
-        cutoff: 1900,
-        cutoffEnd: 360,
-        resonance: 2.1,
-        attack: 0.004,
-        release: Math.min(0.085, total * 0.35),
-        sustain: 0.46
-      }, track.bassOut);
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.052 * gain,
-        wave: 'square',
-        detune: 4,
-        cutoff: 1300,
-        cutoffEnd: 320,
-        resonance: 1.6,
-        attack: 0.004,
-        release: Math.min(0.08, total * 0.35),
-        sustain: 0.4,
-        pan: 0.08
-      }, track.bassOut);
-      this.scheduleTone({
-        when,
-        frequency: subFrequency,
-        duration: total,
-        peak: 0.085 * gain,
-        wave: 'sine',
-        attack: 0.008,
-        release: Math.min(0.09, total * 0.4),
-        sustain: 0.66
-      }, track.bassOut);
-      return;
-    }
-
-    if (definition.bassStyle === 'sub') {
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: total,
-        peak: 0.17 * gain,
-        wave: 'sine',
-        attack: 0.012,
-        release: Math.min(0.13, total * 0.45),
-        sustain: 0.75,
-        cutoff: 240
-      }, track.bassOut);
-      this.scheduleTone({
-        when,
-        frequency,
-        duration: Math.max(0.1, total * 0.86),
-        peak: 0.04 * gain,
-        wave: 'triangle',
-        attack: 0.02,
-        release: Math.min(0.12, total * 0.35),
-        sustain: 0.7,
-        cutoff: 320,
-        pan: -0.05
-      }, track.bassOut);
-      return;
-    }
-
-    this.scheduleTone({
-      when,
-      frequency,
-      duration: total,
-      peak: 0.15 * gain,
-      wave: 'triangle',
-      attack: 0.006,
-      release: Math.min(0.1, total * 0.4),
-      sustain: 0.55,
-      cutoff: 580,
-      cutoffEnd: 240,
-      resonance: 0.7
-    }, track.bassOut);
-    this.scheduleTone({
-      when,
-      frequency,
-      duration: total,
-      peak: 0.07 * gain,
-      wave: 'sine',
-      attack: 0.008,
-      release: Math.min(0.09, total * 0.4),
-      sustain: 0.64
-    }, track.bassOut);
-  }
-
-  private playDrum(
-    track: PlayingTrack,
-    token: string,
-    when: number,
-    drumGain: number,
-    step: number
-  ): void {
-    const out = track.drumOut;
-    const gain = clamp(drumGain, 0.3, 1.25);
-
-    switch (token) {
-      case 'K':
-        this.scheduleTone({
-          when,
-          frequency: 168,
-          endFrequency: 44,
-          duration: 0.34,
-          peak: 0.43 * gain,
-          wave: 'sine',
-          attack: 0.002,
-          release: 0.24,
-          sustain: 0.28
-        }, out);
-        this.scheduleNoise({
-          when,
-          duration: 0.026,
-          peak: 0.095 * gain,
-          filterType: 'highpass',
-          filterFrequency: 1700,
-          q: 0.8,
-          attack: 0.001
-        }, out);
-        break;
-      case 'S':
-        this.scheduleNoise({
-          when,
-          duration: 0.17,
-          peak: 0.26 * gain,
-          filterType: 'bandpass',
-          filterFrequency: 1750,
-          q: 0.75,
-          attack: 0.001
-        }, out);
-        this.scheduleTone({
-          when,
-          frequency: 205,
-          endFrequency: 132,
-          duration: 0.11,
-          peak: 0.11 * gain,
-          wave: 'triangle',
-          attack: 0.001,
-          release: 0.095,
-          sustain: 0.2
-        }, out);
-        break;
-      case 'C':
-        for (const offset of [0, 0.012, 0.024]) {
-          this.scheduleNoise({
-            when: when + offset,
-            duration: 0.07,
-            peak: 0.17 * gain,
-            filterType: 'bandpass',
-            filterFrequency: 1450,
-            q: 1.25,
-            attack: 0.001,
-            pan: offset === 0 ? -0.12 : 0.12
-          }, out);
-        }
-        this.scheduleNoise({
-          when: when + 0.032,
-          duration: 0.15,
-          peak: 0.105 * gain,
-          filterType: 'bandpass',
-          filterFrequency: 1650,
-          q: 1.05,
-          attack: 0.003
-        }, out);
-        break;
-      case 'H':
-        this.scheduleNoise({
-          when,
-          duration: 0.042,
-          peak: 0.105 * gain,
-          filterType: 'highpass',
-          filterFrequency: 7200,
-          q: 0.6,
-          attack: 0.001,
-          pan: 0.1
-        }, out);
-        break;
-      case 'O':
-        this.scheduleNoise({
-          when,
-          duration: 0.25,
-          peak: 0.12 * gain,
-          filterType: 'highpass',
-          filterFrequency: 6200,
-          q: 0.55,
-          attack: 0.002,
-          pan: -0.08
-        }, out);
-        break;
-      case 'T':
-        this.scheduleTone({
-          when,
-          frequency: 158,
-          endFrequency: 94,
-          duration: 0.21,
-          peak: 0.24 * gain,
-          wave: 'sine',
-          attack: 0.002,
-          release: 0.17,
-          sustain: 0.26,
-          pan: step % 2 === 0 ? -0.22 : 0.22
-        }, out);
-        break;
-      case 'R':
-        this.scheduleTone({
-          when,
-          frequency: 1850,
-          endFrequency: 1500,
-          duration: 0.045,
-          peak: 0.075 * gain,
-          wave: 'triangle',
-          attack: 0.001,
-          release: 0.035,
-          sustain: 0.2
-        }, out);
-        this.scheduleNoise({
-          when,
-          duration: 0.05,
-          peak: 0.12 * gain,
-          filterType: 'bandpass',
-          filterFrequency: 2400,
-          q: 2.1,
-          attack: 0.001
-        }, out);
-        break;
-      case 'Y':
-        this.scheduleNoise({
-          when,
-          duration: 0.95,
-          peak: 0.16 * gain,
-          filterType: 'highpass',
-          filterFrequency: 4300,
-          filterEnd: 7600,
-          q: 0.55,
-          attack: 0.003,
-          pan: -0.15,
-          panTo: 0.2
-        }, out);
-        this.scheduleTone({
-          when,
-          frequency: 520,
-          endFrequency: 410,
-          duration: 0.52,
-          peak: 0.032 * gain,
-          wave: 'triangle',
-          attack: 0.003,
-          release: 0.45,
-          sustain: 0.18,
-          pan: 0.12
-        }, out);
-        break;
-      case 'X':
-        this.scheduleNoise({
-          when,
-          duration: 0.055,
-          peak: 0.075 * gain,
-          filterType: 'bandpass',
-          filterFrequency: 6200,
-          q: 2.4,
-          attack: 0.001,
-          pan: step % 4 < 2 ? -0.24 : 0.24
-        }, out);
-        break;
-      case 'Q':
-        this.scheduleNoise({
-          when,
-          duration: 0.18,
-          peak: 0.09 * gain,
-          filterType: 'bandpass',
-          filterFrequency: 1200,
-          filterEnd: 4800,
-          q: 2.1,
-          attack: 0.025
-        }, out);
-        this.scheduleTone({
-          when,
-          frequency: 145,
-          endFrequency: 78,
-          duration: 0.19,
-          peak: 0.14 * gain,
-          wave: 'sine',
-          attack: 0.002,
-          release: 0.16,
-          sustain: 0.22
-        }, out);
-        break;
-    }
-  }
-
-  private duckPad(track: PlayingTrack, definition: TrackDefinition, when: number): void {
-    const amount = clamp(definition.pump, 0, 0.65);
-    if (amount <= 0) return;
-    const param = track.padPump.gain;
-    param.cancelScheduledValues(when);
-    param.setTargetAtTime(1 - amount, when, 0.012);
-    param.setTargetAtTime(1, when + 0.075, 0.14);
-  }
-
   private scheduleTone(options: ToneBurstOptions, target: AudioNode): void {
     const context = this.context;
     if (!context) return;
@@ -1738,6 +1031,376 @@ class AudioManager {
     });
   }
 
+  private sfxPluck(
+    when: number,
+    frequency: number,
+    duration: number,
+    peak: number,
+    pan = 0,
+    reverb = 0.18
+  ): void {
+    this.sfxTone({
+      when,
+      frequency,
+      duration,
+      peak,
+      wave: 'triangle',
+      cutoff: Math.min(5200, frequency * 4),
+      cutoffEnd: Math.max(620, frequency * 1.6),
+      resonance: 0.7,
+      attack: 0.004,
+      release: Math.min(0.26, duration * 0.55),
+      sustain: 0.28,
+      pan,
+      reverb
+    });
+    this.sfxTone({
+      when: when + 0.002,
+      frequency: frequency * 2.004,
+      duration: Math.max(0.09, duration * 0.62),
+      peak: peak * 0.3,
+      wave: 'sine',
+      attack: 0.003,
+      release: Math.min(0.2, duration * 0.4),
+      sustain: 0.2,
+      pan: -pan * 0.6,
+      reverb: reverb * 0.8
+    });
+    this.sfxNoise({
+      when,
+      duration: 0.018,
+      peak: peak * 0.22,
+      filterType: 'bandpass',
+      filterFrequency: Math.min(4200, frequency * 2.4),
+      q: 1.6,
+      attack: 0.001,
+      pan,
+      reverb: reverb * 0.4
+    });
+  }
+
+  private sfxString(
+    when: number,
+    frequency: number,
+    duration: number,
+    peak: number,
+    pan = 0,
+    reverb = 0.2
+  ): void {
+    this.sfxTone({
+      when,
+      frequency,
+      duration,
+      peak,
+      wave: 'sawtooth',
+      detune: -5,
+      cutoff: 1600,
+      cutoffEnd: 720,
+      resonance: 0.8,
+      attack: Math.min(0.06, duration * 0.25),
+      release: Math.min(0.28, duration * 0.4),
+      sustain: 0.7,
+      pan,
+      reverb
+    });
+    this.sfxTone({
+      when: when + 0.006,
+      frequency,
+      duration: Math.max(0.08, duration * 0.94),
+      peak: peak * 0.5,
+      wave: 'sawtooth',
+      detune: 6,
+      cutoff: 1200,
+      cutoffEnd: 620,
+      resonance: 0.7,
+      attack: Math.min(0.07, duration * 0.28),
+      release: Math.min(0.26, duration * 0.4),
+      sustain: 0.66,
+      pan: pan - 0.1,
+      reverb
+    });
+  }
+
+  private sfxHorn(
+    when: number,
+    frequency: number,
+    duration: number,
+    peak: number,
+    pan = 0,
+    reverb = 0.22
+  ): void {
+    this.sfxTone({
+      when,
+      frequency,
+      duration,
+      peak,
+      wave: 'sawtooth',
+      cutoff: 1350,
+      cutoffEnd: 580,
+      resonance: 1.05,
+      attack: Math.min(0.045, duration * 0.22),
+      release: Math.min(0.18, duration * 0.32),
+      sustain: 0.72,
+      pan,
+      reverb
+    });
+    this.sfxTone({
+      when,
+      frequency,
+      duration,
+      peak: peak * 0.55,
+      wave: 'sine',
+      attack: 0.03,
+      release: Math.min(0.16, duration * 0.3),
+      sustain: 0.78,
+      pan,
+      reverb: reverb * 0.7
+    });
+  }
+
+  private sfxChoir(
+    when: number,
+    frequency: number,
+    duration: number,
+    peak: number,
+    pan = 0,
+    reverb = 0.26
+  ): void {
+    this.sfxTone({
+      when,
+      frequency,
+      duration,
+      peak,
+      wave: 'triangle',
+      cutoff: 2200,
+      cutoffEnd: 1400,
+      attack: Math.min(0.09, duration * 0.3),
+      release: Math.min(0.32, duration * 0.4),
+      sustain: 0.78,
+      vibratoRate: 5.1,
+      vibratoDepth: 2.6,
+      pan,
+      reverb
+    });
+    this.sfxTone({
+      when: when + 0.008,
+      frequency: frequency * 2,
+      duration: Math.max(0.12, duration * 0.9),
+      peak: peak * 0.28,
+      wave: 'sine',
+      attack: 0.08,
+      release: Math.min(0.28, duration * 0.35),
+      sustain: 0.72,
+      vibratoRate: 5.3,
+      vibratoDepth: 3.2,
+      pan: -pan,
+      reverb: reverb * 0.9
+    });
+    this.sfxNoise({
+      when,
+      duration: Math.min(0.4, duration * 0.6),
+      peak: peak * 0.18,
+      filterType: 'bandpass',
+      filterFrequency: 1150,
+      filterEnd: 900,
+      q: 0.7,
+      attack: 0.08,
+      pan,
+      reverb
+    });
+  }
+
+  private sfxWood(when: number, frequency: number, duration: number, peak: number, pan = 0): void {
+    this.sfxTone({
+      when,
+      frequency,
+      endFrequency: frequency * 0.78,
+      duration,
+      peak,
+      wave: 'sine',
+      attack: 0.001,
+      release: Math.min(0.08, duration * 0.7),
+      sustain: 0.12,
+      cutoff: Math.min(6500, frequency * 5),
+      pan,
+      reverb: 0.08
+    });
+    this.sfxTone({
+      when,
+      frequency: frequency * 2.42,
+      duration: Math.max(0.03, duration * 0.5),
+      peak: peak * 0.3,
+      wave: 'triangle',
+      attack: 0.001,
+      release: Math.max(0.02, duration * 0.35),
+      sustain: 0.08,
+      pan: -pan * 0.5,
+      reverb: 0.06
+    });
+    this.sfxNoise({
+      when,
+      duration: Math.min(0.05, duration),
+      peak: peak * 0.65,
+      filterType: 'bandpass',
+      filterFrequency: Math.min(5200, frequency * 2.3),
+      q: 2.2,
+      attack: 0.001,
+      pan,
+      reverb: 0.05
+    });
+  }
+
+  private sfxTimpani(
+    when: number,
+    frequency: number,
+    duration: number,
+    peak: number,
+    pan = 0
+  ): void {
+    this.sfxTone({
+      when,
+      frequency,
+      endFrequency: Math.max(38, frequency * 0.62),
+      duration,
+      peak,
+      wave: 'sine',
+      attack: 0.004,
+      release: duration * 0.76,
+      sustain: 0.2,
+      cutoff: 420,
+      pan,
+      reverb: 0.16
+    });
+    this.sfxNoise({
+      when,
+      duration: Math.min(0.16, duration * 0.5),
+      peak: peak * 0.35,
+      filterType: 'lowpass',
+      filterFrequency: 360,
+      filterEnd: 160,
+      q: 0.8,
+      attack: 0.004,
+      pan,
+      reverb: 0.1
+    });
+    this.sfxNoise({
+      when,
+      duration: 0.022,
+      peak: peak * 0.2,
+      filterType: 'bandpass',
+      filterFrequency: 860,
+      q: 1.6,
+      attack: 0.001,
+      pan,
+      reverb: 0.06
+    });
+  }
+
+  private sfxLeather(
+    when: number,
+    duration: number,
+    peak: number,
+    filterFrequency = 900,
+    pan = 0
+  ): void {
+    this.sfxNoise({
+      when,
+      duration,
+      peak,
+      filterType: 'bandpass',
+      filterFrequency,
+      filterEnd: filterFrequency * 0.62,
+      q: 0.95,
+      attack: 0.002,
+      pan,
+      reverb: 0.1
+    });
+    this.sfxTone({
+      when,
+      frequency: filterFrequency * 0.24,
+      endFrequency: filterFrequency * 0.14,
+      duration: Math.max(0.05, Math.min(0.14, duration * 0.7)),
+      peak: peak * 0.5,
+      wave: 'triangle',
+      attack: 0.002,
+      release: Math.max(0.04, Math.min(0.11, duration * 0.5)),
+      sustain: 0.16,
+      pan,
+      reverb: 0.07
+    });
+  }
+
+  private sfxCymbal(
+    when: number,
+    duration: number,
+    peak: number,
+    pan = 0,
+    bright = 5200
+  ): void {
+    this.sfxNoise({
+      when,
+      duration,
+      peak,
+      filterType: 'bandpass',
+      filterFrequency: bright,
+      filterEnd: bright * 1.45,
+      q: 0.7,
+      attack: Math.min(0.08, duration * 0.2),
+      pan,
+      reverb: 0.26
+    });
+    this.sfxNoise({
+      when: when + 0.01,
+      duration: Math.max(0.08, duration * 0.72),
+      peak: peak * 0.5,
+      filterType: 'highpass',
+      filterFrequency: bright * 0.95,
+      q: 0.6,
+      attack: 0.02,
+      pan: -pan,
+      reverb: 0.24
+    });
+    this.sfxTone({
+      when,
+      frequency: bright * 0.56,
+      duration: Math.max(0.1, duration * 0.8),
+      peak: peak * 0.25,
+      wave: 'triangle',
+      attack: 0.004,
+      release: Math.max(0.08, duration * 0.7),
+      sustain: 0.1,
+      pan: pan * 0.5,
+      reverb: 0.2
+    });
+  }
+
+  private sfxWind(
+    when: number,
+    duration: number,
+    peak: number,
+    startFrequency: number,
+    endFrequency: number,
+    pan = 0,
+    panTo = 0,
+    filterType: BiquadFilterType = 'bandpass',
+    q = 0.9,
+    reverb = 0.14
+  ): void {
+    this.sfxNoise({
+      when,
+      duration,
+      peak,
+      filterType,
+      filterFrequency: startFrequency,
+      filterEnd: endFrequency,
+      q,
+      attack: Math.min(0.24, duration * 0.42),
+      pan,
+      panTo,
+      reverb
+    });
+  }
+
   private synthesizeSfx(id: SfxId): void {
     const context = this.context;
     if (!context || !this.sfxBus) return;
@@ -1745,871 +1408,432 @@ class AudioManager {
 
     switch (id) {
       case 'uiClick':
-        this.sfxTone({
-          when: now,
-          frequency: 760,
-          endFrequency: 620,
-          duration: 0.065,
-          peak: 0.14,
-          wave: 'sine',
-          attack: 0.001,
-          release: 0.05,
-          sustain: 0.22,
-          pan: -0.08,
-          reverb: 0.035
-        });
+        this.sfxWood(now, 920, 0.06, 0.085, -0.08);
         this.sfxNoise({
           when: now,
-          duration: 0.028,
-          peak: 0.036,
-          filterType: 'bandpass',
-          filterFrequency: 3100,
-          q: 1.2,
+          duration: 0.024,
+          peak: 0.03,
+          filterType: 'highpass',
+          filterFrequency: 3200,
+          q: 0.7,
           attack: 0.001,
-          reverb: 0.025
+          reverb: 0.05
         });
         break;
       case 'confirm':
-        this.sfxBell(now, 1046.5, 0.18, 0.105, -0.15);
-        this.sfxBell(now + 0.07, 1318.5, 0.24, 0.11, 0.15);
-        this.sfxTone({
-          when: now + 0.02,
-          frequency: 523.25,
-          duration: 0.18,
-          peak: 0.05,
-          wave: 'triangle',
-          attack: 0.01,
-          release: 0.12,
-          sustain: 0.4,
-          reverb: 0.14
-        });
+        this.sfxPluck(now, 783.99, 0.26, 0.085, -0.14, 0.2);
+        this.sfxPluck(now + 0.075, 1174.66, 0.34, 0.09, 0.14, 0.22);
+        this.sfxString(now, 392, 0.36, 0.036, 0, 0.18);
         break;
       case 'cancel':
-        this.sfxTone({
-          when: now,
-          frequency: 880,
-          endFrequency: 659.25,
-          duration: 0.17,
-          peak: 0.11,
-          wave: 'triangle',
-          attack: 0.003,
-          release: 0.12,
-          sustain: 0.35,
-          reverb: 0.09
-        });
-        this.sfxTone({
-          when: now + 0.055,
-          frequency: 659.25,
-          endFrequency: 440,
-          duration: 0.2,
-          peak: 0.085,
-          wave: 'sine',
-          attack: 0.004,
-          release: 0.14,
-          sustain: 0.28,
-          reverb: 0.09
-        });
+        this.sfxPluck(now, 523.25, 0.16, 0.07, 0.05, 0.14);
+        this.sfxPluck(now + 0.055, 392, 0.24, 0.065, -0.04, 0.15);
         this.sfxNoise({
           when: now,
-          duration: 0.05,
-          peak: 0.035,
+          duration: 0.07,
+          peak: 0.03,
           filterType: 'lowpass',
-          filterFrequency: 1200,
+          filterFrequency: 1100,
+          filterEnd: 600,
           q: 0.7,
-          attack: 0.002,
-          reverb: 0.04
+          attack: 0.004,
+          reverb: 0.06
         });
         break;
       case 'warning':
-        [784, 622].forEach((frequency, index) => {
-          const offset = index * 0.145;
-          this.sfxTone({
-            when: now + offset,
-            frequency,
-            endFrequency: frequency * 0.88,
-            duration: 0.115,
-            peak: 0.115,
-            wave: 'triangle',
-            attack: 0.004,
-            release: 0.075,
-            sustain: 0.45,
-            reverb: 0.1
-          });
-        });
-        this.sfxTone({
-          when: now,
-          frequency: 155,
-          duration: 0.25,
-          peak: 0.065,
-          wave: 'sine',
-          attack: 0.005,
-          release: 0.18,
-          sustain: 0.5,
-          reverb: 0.05
-        });
+        this.sfxHorn(now, 392, 0.24, 0.062, -0.08, 0.22);
+        this.sfxHorn(now + 0.16, 311.13, 0.34, 0.065, 0.08, 0.24);
+        this.sfxTimpani(now, 110, 0.38, 0.11, 0);
         break;
       case 'step':
         this.sfxTone({
           when: now,
-          frequency: 96,
-          endFrequency: 48,
-          duration: 0.09,
-          peak: 0.125,
+          frequency: 98,
+          endFrequency: 50,
+          duration: 0.085,
+          peak: 0.085,
           wave: 'sine',
           attack: 0.002,
           release: 0.07,
           sustain: 0.2,
-          reverb: 0.03
+          cutoff: 320,
+          reverb: 0.05
         });
         this.sfxNoise({
           when: now,
-          duration: 0.055,
-          peak: 0.035,
-          filterType: 'lowpass',
-          filterFrequency: 620,
-          q: 0.7,
+          duration: 0.075,
+          peak: 0.045,
+          filterType: 'bandpass',
+          filterFrequency: 440,
+          filterEnd: 260,
+          q: 0.85,
           attack: 0.002,
-          reverb: 0.02
+          reverb: 0.05
         });
         break;
       case 'grass':
         this.sfxNoise({
           when: now,
-          duration: 0.14,
-          peak: 0.09,
+          duration: 0.18,
+          peak: 0.075,
           filterType: 'bandpass',
-          filterFrequency: 2300,
-          filterEnd: 1200,
-          q: 0.8,
-          attack: 0.015,
+          filterFrequency: 2100,
+          filterEnd: 950,
+          q: 0.75,
+          attack: 0.022,
           pan: -0.12,
           panTo: 0.18,
-          reverb: 0.05
+          reverb: 0.08
         });
         this.sfxNoise({
-          when: now + 0.025,
-          duration: 0.09,
-          peak: 0.038,
+          when: now + 0.04,
+          duration: 0.11,
+          peak: 0.032,
           filterType: 'highpass',
-          filterFrequency: 4200,
-          q: 0.7,
-          attack: 0.008,
+          filterFrequency: 3900,
+          filterEnd: 5600,
+          q: 0.65,
+          attack: 0.012,
           pan: 0.2,
-          reverb: 0.04
+          reverb: 0.07
         });
         break;
       case 'bump':
         this.sfxTone({
           when: now,
-          frequency: 128,
-          endFrequency: 45,
-          duration: 0.17,
-          peak: 0.22,
+          frequency: 118,
+          endFrequency: 46,
+          duration: 0.18,
+          peak: 0.17,
           wave: 'sine',
           attack: 0.002,
           release: 0.13,
           sustain: 0.22,
-          reverb: 0.07
+          cutoff: 380,
+          reverb: 0.09
         });
         this.sfxNoise({
           when: now,
-          duration: 0.09,
-          peak: 0.085,
-          filterType: 'lowpass',
-          filterFrequency: 480,
-          filterEnd: 240,
-          q: 0.7,
+          duration: 0.12,
+          peak: 0.075,
+          filterType: 'bandpass',
+          filterFrequency: 520,
+          filterEnd: 220,
+          q: 0.85,
           attack: 0.002,
-          reverb: 0.06
+          reverb: 0.08
         });
         break;
       case 'dialogue':
-        this.sfxTone({
-          when: now,
-          frequency: 340,
-          endFrequency: 410,
-          duration: 0.085,
-          peak: 0.075,
-          wave: 'triangle',
-          attack: 0.004,
-          release: 0.05,
-          sustain: 0.35,
-          pan: -0.06,
-          reverb: 0.06
-        });
+        this.sfxPluck(now, 349.23, 0.12, 0.045, -0.06, 0.1);
         this.sfxNoise({
           when: now,
-          duration: 0.035,
-          peak: 0.028,
+          duration: 0.04,
+          peak: 0.022,
           filterType: 'highpass',
-          filterFrequency: 2600,
+          filterFrequency: 2400,
           q: 0.6,
-          attack: 0.002,
-          reverb: 0.03
+          attack: 0.004,
+          reverb: 0.05
         });
         break;
       case 'correct':
-        [783.99, 1046.5, 1318.51, 1567.98].forEach((frequency, index) => {
-          this.sfxBell(now + index * 0.065, frequency, 0.24 + index * 0.035, 0.09, (index % 2 === 0 ? -1 : 1) * 0.16);
+        [587.33, 783.99, 987.77, 1174.66].forEach((frequency, index) => {
+          this.sfxPluck(now + index * 0.07, frequency, 0.34 + index * 0.04, 0.075, (index % 2 === 0 ? -1 : 1) * 0.16, 0.22);
         });
-        [523.25, 659.25, 783.99].forEach((frequency, index) => {
-          this.sfxTone({
-            when: now + index * 0.02,
-            frequency,
-            duration: 0.42,
-            peak: 0.032,
-            wave: 'triangle',
-            attack: 0.02,
-            release: 0.24,
-            sustain: 0.6,
-            pan: (index - 1) * 0.2,
-            reverb: 0.1
-          });
+        [293.66, 392, 493.88].forEach((frequency, index) => {
+          this.sfxString(now, frequency, 0.56, 0.026, (index - 1) * 0.16, 0.2);
         });
-        this.sfxNoise({
-          when: now + 0.12,
-          duration: 0.34,
-          peak: 0.022,
-          filterType: 'highpass',
-          filterFrequency: 5200,
-          filterEnd: 7800,
-          q: 0.7,
-          attack: 0.08,
-          reverb: 0.16
-        });
+        this.sfxBell(now + 0.2, 1567.98, 0.3, 0.034, 0.12);
         break;
       case 'wrong':
         this.sfxTone({
           when: now,
           frequency: 246.94,
-          endFrequency: 155.56,
-          duration: 0.32,
-          peak: 0.115,
-          wave: 'sawtooth',
-          cutoff: 1100,
-          cutoffEnd: 380,
-          resonance: 1.7,
-          attack: 0.006,
+          endFrequency: 174.61,
+          duration: 0.3,
+          peak: 0.08,
+          wave: 'triangle',
+          cutoff: 920,
+          cutoffEnd: 360,
+          resonance: 0.8,
+          attack: 0.012,
           release: 0.22,
           sustain: 0.42,
           pan: -0.12,
-          reverb: 0.09
+          reverb: 0.12
         });
         this.sfxTone({
-          when: now + 0.025,
+          when: now + 0.03,
           frequency: 233.08,
-          endFrequency: 146.83,
-          duration: 0.34,
-          peak: 0.075,
-          wave: 'triangle',
+          endFrequency: 164.81,
+          duration: 0.32,
+          peak: 0.05,
+          wave: 'sine',
           detune: 9,
-          attack: 0.008,
+          attack: 0.016,
           release: 0.24,
           sustain: 0.4,
           pan: 0.16,
-          reverb: 0.08
+          reverb: 0.12
         });
+        this.sfxWood(now, 210, 0.08, 0.07, -0.04);
         this.sfxNoise({
           when: now,
-          duration: 0.19,
-          peak: 0.055,
+          duration: 0.18,
+          peak: 0.038,
           filterType: 'lowpass',
-          filterFrequency: 760,
-          filterEnd: 220,
-          q: 0.85,
-          attack: 0.008,
-          reverb: 0.04
+          filterFrequency: 640,
+          filterEnd: 200,
+          q: 0.8,
+          attack: 0.012,
+          reverb: 0.08
         });
         break;
       case 'encounterWild':
-        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((frequency, index) => {
-          this.sfxBell(now + index * 0.045, frequency, 0.12 + index * 0.02, 0.07, (index % 2 === 0 ? -1 : 1) * 0.25);
+        this.sfxWind(now, 0.38, 0.075, 480, 3200, -0.24, 0.26, 'bandpass', 1.1, 0.16);
+        [587.33, 783.99, 987.77, 1174.66].forEach((frequency, index) => {
+          this.sfxPluck(now + 0.02 + index * 0.05, frequency, 0.2 + index * 0.03, 0.06, (index % 2 === 0 ? -1 : 1) * 0.22, 0.2);
         });
-        this.sfxNoise({
-          when: now,
-          duration: 0.26,
-          peak: 0.085,
-          filterType: 'bandpass',
-          filterFrequency: 650,
-          filterEnd: 5400,
-          q: 1.25,
-          attack: 0.16,
-          pan: -0.2,
-          panTo: 0.24,
-          reverb: 0.14
-        });
-        this.sfxTone({
-          when: now + 0.12,
-          frequency: 98,
-          endFrequency: 54,
-          duration: 0.24,
-          peak: 0.17,
-          wave: 'sine',
-          attack: 0.003,
-          release: 0.17,
-          sustain: 0.34,
-          reverb: 0.06
-        });
+        this.sfxTimpani(now + 0.14, 98, 0.36, 0.13, 0);
+        this.sfxCymbal(now + 0.18, 0.4, 0.03, 0.1, 4600);
         break;
       case 'encounterTrainer':
-        [261.63, 329.63, 392, 523.25].forEach((frequency, index) => {
-          this.sfxTone({
-            when: now,
-            frequency,
-            duration: 0.34,
-            peak: 0.052,
-            wave: 'sawtooth',
-            detune: index % 2 === 0 ? -6 : 6,
-            cutoff: 2100,
-            cutoffEnd: 900,
-            resonance: 1.5,
-            attack: 0.008,
-            release: 0.19,
-            sustain: 0.68,
-            pan: (index - 1.5) * 0.19,
-            reverb: 0.16
-          });
+        [261.63, 329.63, 392].forEach((frequency, index) => {
+          this.sfxHorn(now, frequency, 0.4, 0.05, (index - 1) * 0.2, 0.24);
         });
-        [0, 0.135, 0.27].forEach((offset, index) => {
-          this.sfxTone({
-            when: now + offset,
-            frequency: index === 2 ? 164.81 : 130.81,
-            endFrequency: 55,
-            duration: 0.19,
-            peak: 0.19,
-            wave: 'sine',
-            attack: 0.002,
-            release: 0.15,
-            sustain: 0.22,
-            reverb: 0.07
-          });
-          this.sfxNoise({
-            when: now + offset,
-            duration: 0.09,
-            peak: 0.07,
-            filterType: 'bandpass',
-            filterFrequency: 1600,
-            filterEnd: 620,
-            q: 0.8,
-            attack: 0.002,
-            reverb: 0.08
-          });
+        this.sfxHorn(now + 0.2, 523.25, 0.46, 0.055, 0.08, 0.26);
+        this.sfxHorn(now + 0.2, 392, 0.46, 0.045, -0.12, 0.24);
+        [0, 0.13, 0.26, 0.42].forEach((offset, index) => {
+          this.sfxTimpani(now + offset, index === 3 ? 164.81 : 130.81, 0.3, 0.11 + (index === 3 ? 0.04 : 0), index % 2 === 0 ? -0.14 : 0.14);
+          this.sfxLeather(now + offset, 0.1, 0.065, 880, 0.06);
         });
-        this.sfxNoise({
-          when: now + 0.16,
-          duration: 0.48,
-          peak: 0.048,
-          filterType: 'highpass',
-          filterFrequency: 3200,
-          filterEnd: 6800,
-          q: 0.65,
-          attack: 0.2,
-          reverb: 0.14
-        });
+        this.sfxCymbal(now + 0.24, 0.5, 0.032, 0.08, 4800);
         break;
       case 'attack':
-        this.sfxNoise({
-          when: now,
-          duration: 0.22,
-          peak: 0.13,
-          filterType: 'bandpass',
-          filterFrequency: 1150,
-          filterEnd: 5200,
-          q: 1.35,
-          attack: 0.045,
-          pan: -0.28,
-          panTo: 0.32,
-          reverb: 0.12
-        });
+        this.sfxWind(now, 0.24, 0.105, 900, 3800, -0.28, 0.32, 'bandpass', 1.25, 0.14);
         this.sfxTone({
           when: now + 0.02,
-          frequency: 248,
-          endFrequency: 640,
-          duration: 0.2,
-          peak: 0.105,
+          frequency: 196,
+          endFrequency: 392,
+          duration: 0.22,
+          peak: 0.07,
           wave: 'sawtooth',
-          cutoff: 2300,
-          cutoffEnd: 6200,
-          resonance: 2.1,
-          attack: 0.018,
-          release: 0.13,
-          sustain: 0.38,
+          cutoff: 1800,
+          cutoffEnd: 760,
+          resonance: 0.9,
+          attack: 0.024,
+          release: 0.14,
+          sustain: 0.36,
           pan: -0.16,
           panTo: 0.25,
-          reverb: 0.14
+          reverb: 0.16
         });
-        this.sfxTone({
-          when: now + 0.015,
-          frequency: 496,
-          endFrequency: 930,
-          duration: 0.18,
-          peak: 0.044,
-          wave: 'triangle',
-          attack: 0.012,
-          release: 0.12,
-          sustain: 0.3,
-          pan: 0.2,
-          reverb: 0.12
+        this.sfxLeather(now + 0.06, 0.12, 0.06, 820, 0.12);
+        this.sfxNoise({
+          when: now,
+          duration: 0.09,
+          peak: 0.028,
+          filterType: 'highpass',
+          filterFrequency: 4500,
+          q: 0.6,
+          attack: 0.03,
+          pan: -0.18,
+          panTo: 0.22,
+          reverb: 0.1
         });
         break;
       case 'hit':
-        this.sfxTone({
-          when: now,
-          frequency: 176,
-          endFrequency: 46,
-          duration: 0.22,
-          peak: 0.27,
-          wave: 'sine',
-          attack: 0.001,
-          release: 0.18,
-          sustain: 0.24,
-          cutoff: 620,
-          reverb: 0.08
-        });
-        this.sfxTone({
-          when: now,
-          frequency: 118,
-          endFrequency: 58,
-          duration: 0.13,
-          peak: 0.12,
-          wave: 'sawtooth',
-          cutoff: 780,
-          cutoffEnd: 260,
-          resonance: 1.6,
-          attack: 0.001,
-          release: 0.1,
-          sustain: 0.3,
-          reverb: 0.09
-        });
+        this.sfxTimpani(now, 176, 0.28, 0.2, 0);
+        this.sfxLeather(now, 0.12, 0.16, 880, -0.08);
+        this.sfxWood(now, 520, 0.06, 0.055, 0.14);
         this.sfxNoise({
-          when: now,
-          duration: 0.095,
-          peak: 0.18,
+          when: now + 0.008,
+          duration: 0.12,
+          peak: 0.07,
           filterType: 'bandpass',
-          filterFrequency: 980,
-          filterEnd: 410,
-          q: 0.85,
-          attack: 0.001,
+          filterFrequency: 1050,
+          filterEnd: 420,
+          q: 0.8,
+          attack: 0.002,
           pan: -0.08,
-          panTo: 0.12,
-          reverb: 0.07
+          panTo: 0.14,
+          reverb: 0.08
         });
         break;
       case 'superEffective':
-        this.sfxTone({
-          when: now,
-          frequency: 205,
-          endFrequency: 43,
-          duration: 0.31,
-          peak: 0.3,
-          wave: 'sine',
-          attack: 0.001,
-          release: 0.25,
-          sustain: 0.22,
-          reverb: 0.1
+        this.sfxTimpani(now, 205, 0.42, 0.24, 0);
+        this.sfxLeather(now, 0.18, 0.17, 1200, -0.06);
+        [392, 523.25, 659.25].forEach((frequency, index) => {
+          this.sfxHorn(now + 0.02, frequency, 0.44, 0.045, (index - 1) * 0.2, 0.24);
         });
-        this.sfxNoise({
-          when: now,
-          duration: 0.16,
-          peak: 0.19,
-          filterType: 'bandpass',
-          filterFrequency: 1450,
-          filterEnd: 480,
-          q: 0.72,
-          attack: 0.001,
-          reverb: 0.08
+        [783.99, 1046.5, 1318.51, 1567.98].forEach((frequency, index) => {
+          this.sfxPluck(now + 0.07 + index * 0.045, frequency, 0.34 + index * 0.03, 0.062, (index % 2 === 0 ? -1 : 1) * 0.22, 0.24);
         });
-        [1046.5, 1318.51, 1567.98, 2093].forEach((frequency, index) => {
-          this.sfxBell(now + 0.035 + index * 0.038, frequency, 0.26 + index * 0.03, 0.082, (index % 2 === 0 ? -1 : 1) * 0.22);
-        });
-        this.sfxNoise({
-          when: now + 0.06,
-          duration: 0.36,
-          peak: 0.075,
-          filterType: 'highpass',
-          filterFrequency: 5200,
-          filterEnd: 9200,
-          q: 0.7,
-          attack: 0.05,
-          pan: -0.18,
-          panTo: 0.22,
-          reverb: 0.18
-        });
+        this.sfxCymbal(now + 0.08, 0.55, 0.05, 0.08, 5400);
         break;
       case 'faint':
         this.sfxTone({
           when: now,
           frequency: 440,
-          endFrequency: 76,
-          duration: 0.78,
-          peak: 0.12,
-          wave: 'sawtooth',
-          cutoff: 2300,
-          cutoffEnd: 210,
-          resonance: 1.5,
-          attack: 0.008,
-          release: 0.56,
+          endFrequency: 110,
+          duration: 0.82,
+          peak: 0.075,
+          wave: 'triangle',
+          cutoff: 1400,
+          cutoffEnd: 380,
+          resonance: 0.7,
+          attack: 0.02,
+          release: 0.58,
           sustain: 0.5,
-          vibratoRate: 6.2,
-          vibratoDepth: 10,
+          vibratoRate: 5.2,
+          vibratoDepth: 8,
           pan: -0.1,
           panTo: 0.16,
-          reverb: 0.16
+          reverb: 0.24
         });
+        this.sfxChoir(now + 0.04, 293.66, 0.84, 0.04, 0.1, 0.24);
         this.sfxTone({
-          when: now + 0.03,
+          when: now + 0.04,
           frequency: 293.66,
-          endFrequency: 52,
-          duration: 0.82,
-          peak: 0.095,
-          wave: 'triangle',
-          attack: 0.014,
-          release: 0.62,
-          sustain: 0.48,
+          endFrequency: 73.42,
+          duration: 0.86,
+          peak: 0.06,
+          wave: 'sine',
+          attack: 0.03,
+          release: 0.64,
+          sustain: 0.45,
           pan: 0.12,
-          reverb: 0.14
+          reverb: 0.2
         });
-        this.sfxNoise({
-          when: now + 0.06,
-          duration: 0.7,
-          peak: 0.065,
-          filterType: 'lowpass',
-          filterFrequency: 1700,
-          filterEnd: 170,
-          q: 0.8,
-          attack: 0.1,
-          pan: 0.14,
-          panTo: -0.16,
-          reverb: 0.1
-        });
+        this.sfxWind(now + 0.04, 0.74, 0.045, 1200, 180, 0.14, -0.16, 'lowpass', 0.8, 0.14);
         break;
       case 'catchThrow':
+        this.sfxWind(now + 0.015, 0.3, 0.1, 520, 3100, -0.38, 0.4, 'bandpass', 1.05, 0.14);
+        this.sfxLeather(now, 0.11, 0.075, 360, -0.25);
+        this.sfxPluck(now + 0.19, 1396.91, 0.24, 0.055, 0.34, 0.22);
         this.sfxTone({
-          when: now,
-          frequency: 170,
-          endFrequency: 690,
-          duration: 0.29,
-          peak: 0.13,
-          wave: 'sine',
-          attack: 0.025,
-          release: 0.13,
-          sustain: 0.5,
-          pan: -0.42,
-          panTo: 0.44,
-          reverb: 0.11
-        });
-        this.sfxNoise({
-          when: now + 0.015,
-          duration: 0.3,
-          peak: 0.11,
-          filterType: 'bandpass',
-          filterFrequency: 520,
-          filterEnd: 3100,
-          q: 1.05,
-          attack: 0.07,
-          pan: -0.38,
-          panTo: 0.4,
-          reverb: 0.12
-        });
-        this.sfxBell(now + 0.19, 1396.91, 0.18, 0.062, 0.34);
-        this.sfxTone({
-          when: now,
-          frequency: 110,
-          endFrequency: 72,
-          duration: 0.12,
-          peak: 0.09,
+          when: now + 0.02,
+          frequency: 138,
+          endFrequency: 196,
+          duration: 0.26,
+          peak: 0.045,
           wave: 'triangle',
-          attack: 0.003,
-          release: 0.09,
-          sustain: 0.25,
-          pan: -0.25,
-          reverb: 0.05
+          attack: 0.03,
+          release: 0.13,
+          sustain: 0.4,
+          pan: -0.32,
+          panTo: 0.34,
+          reverb: 0.12
         });
         break;
       case 'catchShake':
-        this.sfxTone({
-          when: now,
-          frequency: 1120,
-          endFrequency: 760,
-          duration: 0.065,
-          peak: 0.125,
-          wave: 'triangle',
-          attack: 0.001,
-          release: 0.05,
-          sustain: 0.2,
-          pan: -0.06,
-          reverb: 0.08
-        });
-        this.sfxNoise({
-          when: now,
-          duration: 0.05,
-          peak: 0.08,
-          filterType: 'bandpass',
-          filterFrequency: 3300,
-          filterEnd: 1900,
-          q: 2.2,
-          attack: 0.001,
-          pan: 0.1,
-          reverb: 0.07
-        });
+        this.sfxLeather(now, 0.075, 0.085, 980, 0.06);
+        this.sfxWood(now, 760, 0.055, 0.06, -0.06);
         this.sfxTone({
           when: now,
           frequency: 185,
           endFrequency: 132,
-          duration: 0.085,
-          peak: 0.11,
+          duration: 0.09,
+          peak: 0.085,
           wave: 'sine',
           attack: 0.002,
           release: 0.07,
-          sustain: 0.22,
-          reverb: 0.04
+          sustain: 0.2,
+          reverb: 0.05
         });
+        this.sfxNoise({
+          when: now + 0.004,
+          duration: 0.055,
+          peak: 0.045,
+          filterType: 'bandpass',
+          filterFrequency: 3200,
+          filterEnd: 1800,
+          q: 2.4,
+          attack: 0.001,
+          pan: 0.1,
+          reverb: 0.08
+        });
+        this.sfxPluck(now + 0.006, 1760, 0.12, 0.026, 0.08, 0.14);
         break;
       case 'catchSuccess':
         [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => {
-          this.sfxTone({
-            when: now + index * 0.05,
-            frequency,
-            duration: 0.95,
-            peak: 0.038,
-            wave: 'triangle',
-            attack: 0.035,
-            release: 0.55,
-            sustain: 0.68,
-            pan: (index - 1.5) * 0.18,
-            reverb: 0.24
-          });
+          this.sfxPluck(now + index * 0.075, frequency, 0.7 + index * 0.06, 0.068, (index - 1.5) * 0.18, 0.26);
         });
-        [783.99, 987.77, 1174.66, 1567.98, 2093].forEach((frequency, index) => {
-          this.sfxBell(now + 0.08 + index * 0.085, frequency, 0.42 + index * 0.04, 0.085, (index % 2 === 0 ? -1 : 1) * 0.2);
+        [261.63, 329.63, 392].forEach((frequency, index) => {
+          this.sfxString(now + 0.04, frequency, 1.05, 0.032, (index - 1) * 0.16, 0.26);
         });
-        this.sfxTone({
-          when: now,
-          frequency: 261.63,
-          duration: 0.86,
-          peak: 0.105,
-          wave: 'sine',
-          attack: 0.025,
-          release: 0.48,
-          sustain: 0.7,
-          reverb: 0.18
+        this.sfxChoir(now + 0.08, 523.25, 1.0, 0.028, 0.04, 0.28);
+        [1046.5, 1318.51, 1567.98, 2093].forEach((frequency, index) => {
+          this.sfxBell(now + 0.2 + index * 0.09, frequency, 0.42, 0.045, (index % 2 === 0 ? -1 : 1) * 0.22);
         });
-        this.sfxNoise({
-          when: now + 0.16,
-          duration: 0.56,
-          peak: 0.038,
-          filterType: 'highpass',
-          filterFrequency: 4800,
-          filterEnd: 8600,
-          q: 0.7,
-          attack: 0.18,
-          pan: -0.22,
-          panTo: 0.26,
-          reverb: 0.22
-        });
+        this.sfxCymbal(now + 0.22, 0.72, 0.032, 0.08, 5200);
         break;
       case 'catchFail':
         [587.33, 493.88, 392].forEach((frequency, index) => {
           this.sfxTone({
-            when: now + index * 0.095,
+            when: now + index * 0.1,
             frequency,
             endFrequency: frequency * 0.9,
-            duration: 0.24,
-            peak: 0.09,
+            duration: 0.3,
+            peak: 0.065,
             wave: 'triangle',
-            attack: 0.006,
-            release: 0.16,
-            sustain: 0.36,
+            attack: 0.012,
+            release: 0.2,
+            sustain: 0.38,
             pan: (index - 1) * 0.16,
-            reverb: 0.11
+            reverb: 0.16
           });
         });
-        this.sfxNoise({
-          when: now + 0.06,
-          duration: 0.34,
-          peak: 0.045,
-          filterType: 'lowpass',
-          filterFrequency: 1150,
-          filterEnd: 420,
-          q: 0.8,
-          attack: 0.025,
-          reverb: 0.07
-        });
-        this.sfxTone({
-          when: now + 0.2,
-          frequency: 98,
-          endFrequency: 58,
-          duration: 0.24,
-          peak: 0.1,
-          wave: 'sine',
-          attack: 0.005,
-          release: 0.17,
-          sustain: 0.3,
-          reverb: 0.04
-        });
+        this.sfxHorn(now + 0.05, 196, 0.42, 0.036, -0.06, 0.18);
+        this.sfxTimpani(now + 0.2, 104, 0.34, 0.1, 0);
+        this.sfxWind(now + 0.06, 0.36, 0.035, 1100, 420, 0, 0, 'lowpass', 0.8, 0.1);
         break;
       case 'heal':
         [523.25, 587.33, 659.25, 783.99, 1046.5].forEach((frequency, index) => {
-          this.sfxBell(now + index * 0.075, frequency, 0.52, 0.082, (index % 2 === 0 ? -1 : 1) * 0.18);
-          this.sfxTone({
-            when: now + index * 0.075,
-            frequency: frequency * 0.5,
-            duration: 0.62,
-            peak: 0.036,
-            wave: 'sine',
-            attack: 0.03,
-            release: 0.36,
-            sustain: 0.72,
-            pan: (index - 2) * 0.1,
-            reverb: 0.24
-          });
+          this.sfxPluck(now + index * 0.08, frequency, 0.62, 0.066, (index % 2 === 0 ? -1 : 1) * 0.18, 0.26);
         });
-        this.sfxNoise({
-          when: now + 0.06,
-          duration: 0.68,
-          peak: 0.034,
-          filterType: 'highpass',
-          filterFrequency: 5400,
-          filterEnd: 8800,
-          q: 0.65,
-          attack: 0.2,
-          pan: 0.1,
-          panTo: -0.12,
-          reverb: 0.26
+        [261.63, 329.63, 392].forEach((frequency, index) => {
+          this.sfxChoir(now + index * 0.04, frequency, 0.95, 0.03, (index - 1) * 0.18, 0.28);
         });
+        this.sfxBell(now + 0.3, 1567.98, 0.5, 0.04, 0.1);
+        this.sfxCymbal(now + 0.12, 0.66, 0.026, 0.08, 5800);
         break;
       case 'purchase':
-        this.sfxBell(now, 1567.98, 0.23, 0.095, -0.2);
-        this.sfxBell(now + 0.085, 2093, 0.34, 0.105, 0.2);
-        this.sfxBell(now + 0.16, 2637.02, 0.3, 0.052, 0.06);
-        [523.25, 783.99].forEach((frequency, index) => {
-          this.sfxTone({
-            when: now + index * 0.045,
-            frequency,
-            duration: 0.3,
-            peak: 0.05,
-            wave: 'triangle',
-            attack: 0.004,
-            release: 0.2,
-            sustain: 0.24,
-            pan: index === 0 ? -0.12 : 0.12,
-            reverb: 0.14
-          });
-        });
-        this.sfxNoise({
-          when: now,
-          duration: 0.045,
-          peak: 0.065,
-          filterType: 'bandpass',
-          filterFrequency: 4200,
-          q: 2,
-          attack: 0.001,
-          reverb: 0.05
-        });
+        this.sfxPluck(now, 1567.98, 0.26, 0.065, -0.2, 0.2);
+        this.sfxPluck(now + 0.085, 2093, 0.36, 0.07, 0.2, 0.22);
+        this.sfxLeather(now, 0.085, 0.055, 760, 0.04);
+        this.sfxWood(now + 0.004, 980, 0.045, 0.045, -0.1);
+        this.sfxBell(now + 0.16, 2637.02, 0.3, 0.036, 0.06);
         break;
       case 'levelUp':
         [261.63, 329.63, 392, 493.88].forEach((frequency, index) => {
-          this.sfxTone({
-            when: now,
-            frequency,
-            duration: 0.78,
-            peak: 0.045,
-            wave: 'sawtooth',
-            detune: index % 2 === 0 ? -5 : 5,
-            cutoff: 2400,
-            cutoffEnd: 1300,
-            resonance: 1.1,
-            attack: 0.04,
-            release: 0.42,
-            sustain: 0.72,
-            pan: (index - 1.5) * 0.2,
-            reverb: 0.2
-          });
+          this.sfxHorn(now + index * 0.03, frequency, 0.86, 0.04, (index - 1.5) * 0.2, 0.24);
         });
         [783.99, 987.77, 1174.66, 1567.98, 2093].forEach((frequency, index) => {
-          this.sfxBell(now + 0.06 + index * 0.07, frequency, 0.38 + index * 0.04, 0.082, (index % 2 === 0 ? -1 : 1) * 0.2);
+          this.sfxPluck(now + 0.08 + index * 0.07, frequency, 0.44 + index * 0.04, 0.06, (index % 2 === 0 ? -1 : 1) * 0.2, 0.24);
         });
-        this.sfxNoise({
-          when: now + 0.12,
-          duration: 0.56,
-          peak: 0.04,
-          filterType: 'highpass',
-          filterFrequency: 5000,
-          filterEnd: 9000,
-          q: 0.65,
-          attack: 0.16,
-          pan: -0.15,
-          panTo: 0.2,
-          reverb: 0.24
-        });
-        this.sfxTone({
-          when: now,
-          frequency: 196,
-          duration: 0.42,
-          peak: 0.11,
-          wave: 'sine',
-          attack: 0.02,
-          release: 0.3,
-          sustain: 0.46,
-          reverb: 0.12
-        });
+        this.sfxTimpani(now, 130.81, 0.5, 0.12, 0);
+        this.sfxChoir(now + 0.06, 392, 0.86, 0.026, 0.04, 0.28);
+        this.sfxCymbal(now + 0.16, 0.62, 0.035, 0.08, 5200);
         break;
       case 'victory':
         [
           { offset: 0, notes: [261.63, 329.63, 392] },
-          { offset: 0.19, notes: [349.23, 440, 523.25] },
-          { offset: 0.38, notes: [392, 493.88, 587.33] },
-          { offset: 0.57, notes: [261.63, 329.63, 392, 523.25] }
+          { offset: 0.2, notes: [349.23, 440, 523.25] },
+          { offset: 0.4, notes: [392, 493.88, 587.33] },
+          { offset: 0.64, notes: [261.63, 329.63, 392, 523.25] }
         ].forEach(({ offset, notes }, chordIndex) => {
           notes.forEach((frequency, index) => {
-            this.sfxTone({
-              when: now + offset,
-              frequency,
-              duration: chordIndex === 3 ? 0.88 : 0.42,
-              peak: chordIndex === 3 ? 0.052 : 0.042,
-              wave: chordIndex === 3 ? 'sawtooth' : 'triangle',
-              detune: index % 2 === 0 ? -5 : 5,
-              cutoff: 2600,
-              cutoffEnd: 1250,
-              resonance: 1.2,
-              attack: 0.008,
-              release: chordIndex === 3 ? 0.46 : 0.2,
-              sustain: 0.66,
-              pan: (index - (notes.length - 1) / 2) * 0.18,
-              reverb: 0.2
-            });
+            this.sfxHorn(now + offset, frequency, chordIndex === 3 ? 1.15 : 0.42, chordIndex === 3 ? 0.044 : 0.036, (index - (notes.length - 1) / 2) * 0.18, 0.28);
           });
         });
-        [1046.5, 1318.51, 1567.98, 2093].forEach((frequency, index) => {
-          this.sfxBell(now + 0.16 + index * 0.115, frequency, 0.48, 0.086, (index % 2 === 0 ? -1 : 1) * 0.22);
+        [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((frequency, index) => {
+          this.sfxPluck(now + 0.66 + index * 0.065, frequency, 0.46, 0.055, (index % 2 === 0 ? -1 : 1) * 0.2, 0.26);
         });
-        [0, 0.57].forEach((offset, index) => {
-          this.sfxTone({
-            when: now + offset,
-            frequency: index === 0 ? 142 : 130.81,
-            endFrequency: 52,
-            duration: 0.34,
-            peak: 0.2,
-            wave: 'sine',
-            attack: 0.002,
-            release: 0.27,
-            sustain: 0.22,
-            reverb: 0.1
-          });
-        });
-        this.sfxNoise({
-          when: now + 0.58,
-          duration: 0.72,
-          peak: 0.052,
-          filterType: 'highpass',
-          filterFrequency: 4800,
-          filterEnd: 9000,
-          q: 0.65,
-          attack: 0.12,
-          pan: -0.24,
-          panTo: 0.28,
-          reverb: 0.24
-        });
+        this.sfxTimpani(now, 130.81, 0.42, 0.14, 0);
+        this.sfxTimpani(now + 0.64, 130.81, 0.68, 0.16, 0);
+        this.sfxCymbal(now + 0.66, 0.95, 0.05, 0.08, 5200);
         break;
       case 'defeat':
         [
@@ -2617,106 +1841,42 @@ class AudioManager {
           [174.61, 220, 261.63],
           [146.83, 174.61, 220]
         ].forEach((notes, chordIndex) => {
-          const offset = chordIndex * 0.26;
+          const offset = chordIndex * 0.3;
           notes.forEach((frequency, index) => {
-            this.sfxTone({
-              when: now + offset,
-              frequency,
-              duration: 0.72,
-              peak: 0.058,
-              wave: 'sawtooth',
-              detune: index % 2 === 0 ? -7 : 5,
-              cutoff: 1250,
-              cutoffEnd: 280,
-              resonance: 1.4,
-              attack: 0.035,
-              release: 0.46,
-              sustain: 0.64,
-              pan: (index - 1) * 0.2,
-              reverb: 0.19
-            });
+            this.sfxString(now + offset, frequency, 0.78, 0.038, (index - 1) * 0.2, 0.24);
           });
         });
-        this.sfxTone({
-          when: now + 0.1,
-          frequency: 174.61,
-          endFrequency: 43.65,
-          duration: 1.05,
-          peak: 0.16,
-          wave: 'sine',
-          attack: 0.03,
-          release: 0.78,
-          sustain: 0.56,
-          reverb: 0.13
-        });
-        this.sfxNoise({
-          when: now + 0.12,
-          duration: 1.02,
-          peak: 0.065,
-          filterType: 'lowpass',
-          filterFrequency: 1350,
-          filterEnd: 160,
-          q: 0.8,
-          attack: 0.18,
-          pan: 0.16,
-          panTo: -0.18,
-          reverb: 0.13
-        });
+        this.sfxChoir(now + 0.06, 174.61, 1.12, 0.032, -0.06, 0.3);
+        this.sfxTimpani(now + 0.12, 104, 0.68, 0.14, 0);
+        this.sfxWind(now + 0.12, 1.02, 0.05, 1200, 160, 0.16, -0.18, 'lowpass', 0.8, 0.16);
         break;
       case 'run':
-        this.sfxNoise({
-          when: now,
-          duration: 0.32,
-          peak: 0.13,
-          filterType: 'bandpass',
-          filterFrequency: 2600,
-          filterEnd: 520,
-          q: 1.15,
-          attack: 0.03,
-          pan: 0.42,
-          panTo: -0.44,
-          reverb: 0.11
-        });
-        this.sfxTone({
-          when: now + 0.02,
-          frequency: 680,
-          endFrequency: 210,
-          duration: 0.25,
-          peak: 0.095,
-          wave: 'triangle',
-          cutoff: 3200,
-          cutoffEnd: 950,
-          resonance: 1.3,
-          attack: 0.012,
-          release: 0.16,
-          sustain: 0.34,
-          pan: 0.34,
-          panTo: -0.4,
-          reverb: 0.11
-        });
-        this.sfxNoise({
-          when: now + 0.035,
-          duration: 0.16,
-          peak: 0.05,
-          filterType: 'highpass',
-          filterFrequency: 4200,
-          q: 0.7,
-          attack: 0.02,
-          pan: 0.18,
-          panTo: -0.24,
-          reverb: 0.06
-        });
+        this.sfxWind(now, 0.32, 0.105, 2400, 520, 0.42, -0.44, 'bandpass', 1.1, 0.14);
+        this.sfxPluck(now + 0.02, 392, 0.24, 0.05, 0.3, 0.14);
+        this.sfxLeather(now, 0.13, 0.075, 700, 0.16);
         this.sfxTone({
           when: now,
-          frequency: 124,
-          endFrequency: 62,
+          frequency: 112,
+          endFrequency: 58,
           duration: 0.14,
-          peak: 0.09,
+          peak: 0.07,
           wave: 'sine',
           attack: 0.002,
           release: 0.1,
           sustain: 0.22,
-          reverb: 0.04
+          reverb: 0.05
+        });
+        this.sfxNoise({
+          when: now + 0.035,
+          duration: 0.16,
+          peak: 0.04,
+          filterType: 'highpass',
+          filterFrequency: 3900,
+          q: 0.7,
+          attack: 0.024,
+          pan: 0.18,
+          panTo: -0.24,
+          reverb: 0.08
         });
         break;
     }

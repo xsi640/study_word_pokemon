@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { CHARACTER_TEXTURE_KEYS, createCharacterTexture } from '../art/character-art';
-import { ensureTrainerPortraitFallbacks, ensureTrainerPortraits } from '../art/trainer-art';
+import { ensureTrainerBackPortraits, ensureTrainerPortraitFallbacks, ensureTrainerPortraits } from '../art/trainer-art';
 import { SPECIES } from '../data/species';
 
 export class PreloadScene extends Phaser.Scene {
@@ -13,6 +13,7 @@ export class PreloadScene extends Phaser.Scene {
       this.load.image(speciesId, `${import.meta.env.BASE_URL}sprites/${speciesId}.png`);
     });
     ensureTrainerPortraits(this);
+    ensureTrainerBackPortraits(this);
   }
 
   create(): void {
@@ -27,8 +28,8 @@ export class PreloadScene extends Phaser.Scene {
 
   private createHeroAnimations(key: string, frames: number[]): void {
     if (frames.length < 9) return;
-    this.anims.create({ key: `${key}_down`, frames: this.anims.generateFrameNumbers(key, { frames: [frames[3], frames[0], frames[4], frames[0]] }), frameRate: 8, repeat: -1 });
-    this.anims.create({ key: `${key}_up`, frames: this.anims.generateFrameNumbers(key, { frames: [frames[5], frames[1], frames[6], frames[1]] }), frameRate: 8, repeat: -1 });
-    this.anims.create({ key: `${key}_left`, frames: this.anims.generateFrameNumbers(key, { frames: [frames[7], frames[2], frames[8], frames[2]] }), frameRate: 8, repeat: -1 });
+    this.anims.create({ key: `${key}_down`, frames: this.anims.generateFrameNumbers(key, { frames: [frames[3], frames[4]] }), frameRate: 12, repeat: -1 });
+    this.anims.create({ key: `${key}_up`, frames: this.anims.generateFrameNumbers(key, { frames: [frames[5], frames[6]] }), frameRate: 12, repeat: -1 });
+    this.anims.create({ key: `${key}_left`, frames: this.anims.generateFrameNumbers(key, { frames: [frames[7], frames[8]] }), frameRate: 12, repeat: -1 });
   }
 }

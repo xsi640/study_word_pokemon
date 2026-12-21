@@ -12,7 +12,7 @@ import {
 } from '../core/battle-engine';
 import { grantPartyExperience } from '../core/progression';
 import { effectsReduced, flashCamera, punchCamera, shakeCamera } from '../core/effects';
-import { audio } from '../core/audio-manager';
+import { audio, musicTrackForBattle } from '../core/audio-manager';
 import {
   allFainted,
   getFirstHealthyIndex,
@@ -232,7 +232,8 @@ export class BattleScene extends Phaser.Scene {
     this.enemy = this.snapshot.enemyTeam[this.snapshot.enemyIndex];
     audio.syncFromSettings();
     audio.setAmbience(null);
-    audio.play('battle');
+    const catchProgress = this.snapshot.catch;
+    audio.play(catchProgress && this.isCatchRecoverable(catchProgress) ? 'catch' : musicTrackForBattle(this.snapshot.mode));
 
     this.drawArena();
     this.createSprites();
@@ -1313,6 +1314,7 @@ export class BattleScene extends Phaser.Scene {
       nextQuestionIndex: 0,
       correctCount: 0
     };
+    audio.play('catch');
     saveNow();
     ui.showBattleMessage(`投出精灵球！收服检定：连续回答 6 道单词题。`);
     await this.runCatchFlow();
@@ -1342,7 +1344,12 @@ export class BattleScene extends Phaser.Scene {
     state.inventory.pokeballs += 1;
     state.pendingToast = '收服进度无法恢复，精灵球已退回';
     delete this.snapshot.catch;
+    this.playBattleBaseMusic();
     saveNow();
+  }
+
+  private playBattleBaseMusic(): void {
+    audio.play(musicTrackForBattle(this.snapshot.mode));
   }
 
   private async runCatchFlow(): Promise<void> {
@@ -1356,6 +1363,7 @@ export class BattleScene extends Phaser.Scene {
 
     this.busy = true;
     ui.hideBattleCommand();
+    audio.play('catch');
     while (progress.nextQuestionIndex < progress.totalQuestions) {
       const index = progress.nextQuestionIndex;
       const question = makeQuestion(this.wordPool(), CATCH_QUIZ_KINDS[index]);
@@ -1394,6 +1402,7 @@ export class BattleScene extends Phaser.Scene {
     await this.playCatchAnimation(false);
     if (this.ended) return;
     delete this.snapshot.catch;
+    this.playBattleBaseMusic();
     saveNow();
     this.enemySprite.setPosition(944, 220).setAlpha(0).setScale(spriteScale * 0.3).setAngle(0);
     this.enemyAura.setScale(1).setAlpha(0);

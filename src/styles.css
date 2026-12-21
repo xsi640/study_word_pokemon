@@ -1562,6 +1562,56 @@ textarea:focus-visible,
   cursor: not-allowed;
 }
 
+.music-credits {
+  margin: -6px 0 22px;
+  padding: 14px 16px;
+  border: 2px dashed #c9ad75;
+  border-radius: 12px;
+  background: rgba(255, 248, 226, 0.82);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.65;
+}
+
+.music-credits-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+  color: var(--ink);
+}
+
+.music-credits-head b {
+  font-size: 13px;
+}
+
+.music-credits p {
+  margin: 0;
+}
+
+.music-credits p + p {
+  margin-top: 6px;
+}
+
+.music-credits a {
+  color: #1c6b83;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.music-credits a:hover {
+  color: var(--red);
+}
+
+.music-credits a:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
 /* ---------- Starter ---------- */
 .starter-grid {
   display: grid;
