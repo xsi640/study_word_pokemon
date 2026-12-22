@@ -10500,9 +10500,9 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     term: '下',
     bookLabel: '三年级下册',
     order: 2,
-    status: 'planned',
-    locations: ['华蓝市'],
-    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
+    status: 'playable',
+    locations: ['华蓝市', '华蓝道馆', '华蓝水镜洞窟', '暴鲤龙祭坛'],
+    note: '当前可玩；含道馆三训练家、馆主小霞、水镜洞窟守关 Boss 与暴鲤龙祭坛。'
   },
   {
     id: 'chapter-3-vermilion',
@@ -10511,9 +10511,9 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     term: '上',
     bookLabel: '四年级上册',
     order: 3,
-    status: 'planned',
-    locations: ['枯叶市'],
-    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
+    status: 'playable',
+    locations: ['枯叶市', '枯叶道馆', '枯叶雷鸣矿道', '电击兽祭坛'],
+    note: '当前可玩；含道馆三训练家、馆主马志士、雷鸣矿道守关 Boss 与电击兽祭坛。'
   },
   {
     id: 'chapter-4-celadon',
@@ -10522,9 +10522,9 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     term: '下',
     bookLabel: '四年级下册',
     order: 4,
-    status: 'planned',
-    locations: ['玉虹市'],
-    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
+    status: 'playable',
+    locations: ['玉虹市', '玉虹道馆', '玉虹花影石窟', '椰蛋树祭坛'],
+    note: '当前可玩；含道馆三训练家、馆主莉佳、花影石窟守关 Boss 与椰蛋树祭坛。'
   },
   {
     id: 'chapter-5-fuchsia',
@@ -10533,9 +10533,9 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     term: '上',
     bookLabel: '五年级上册',
     order: 5,
-    status: 'planned',
-    locations: ['浅红市'],
-    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
+    status: 'playable',
+    locations: ['浅红市', '浅红道馆', '浅红蛮荒兽穴', '袋兽祭坛'],
+    note: '当前可玩；含道馆三训练家、馆主阿桔、蛮荒兽穴守关 Boss 与袋兽祭坛。'
   },
   {
     id: 'chapter-6-cinnabar',
@@ -10544,9 +10544,9 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     term: '下',
     bookLabel: '五年级下册',
     order: 6,
-    status: 'planned',
-    locations: ['红莲镇'],
-    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
+    status: 'playable',
+    locations: ['红莲镇', '红莲道馆', '红莲熔岩古窟', '火焰鸟祭坛'],
+    note: '当前可玩；含道馆三训练家、馆主夏伯、熔岩古窟守关 Boss 与火焰鸟祭坛。'
   },
   {
     id: 'chapter-7-indigo',
@@ -10555,9 +10555,9 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     term: '上',
     bookLabel: '六年级上册',
     order: 7,
-    status: 'planned',
-    locations: ['石英高原'],
-    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
+    status: 'playable',
+    locations: ['石英高原', '石英道馆', '石英极寒冰窟', '急冻鸟祭坛'],
+    note: '当前可玩；含道馆三训练家、馆主坂木、极寒冰窟守关 Boss 与急冻鸟祭坛。'
   },
   {
     id: 'chapter-8-champion',
@@ -10566,9 +10566,9 @@ export const CURRICULUM_STAGES: CurriculumStage[] = [
     term: '下',
     bookLabel: '六年级下册',
     order: 8,
-    status: 'planned',
-    locations: ['冠军之路'],
-    note: '课程已登记，世界入口已开放探索，完整主线剧情待制作。'
+    status: 'playable',
+    locations: ['冠军之路', '冠军殿堂', '冠军星辉秘境', '梦幻祭坛'],
+    note: '当前可玩；含精英三训练家、冠军青绿、星辉秘境最终守关 Boss 与梦幻祭坛。'
   }
 ];
 

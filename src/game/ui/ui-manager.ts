@@ -3,6 +3,7 @@ import { titleIllustrationDataUri } from '../art/title-art';
 import { trainerPortraitDataUri } from '../art/trainer-art';
 import { SPECIES, STARTERS, TYPE_COLORS, TYPE_LABELS } from '../data/species';
 import { MAPS } from '../data/maps';
+import { CHAPTER_MAINLINES, LEGACY_BADGE_ALIASES, MAINLINE_BADGES, badgeById, mainlineByChapterId, mainlineByMapId } from '../data/chapter-mainline';
 import {
   CURRICULUM_STAGES
 } from '../data/vocabulary';
@@ -1969,22 +1970,55 @@ export class UIManager {
       { id: 'forest', label: '常磐森林', done: forestComplete },
       { id: 'cave', label: '月见山洞窟', done: state.flags.caveTabletRead },
       { id: 'pewter', label: '尼比市', done: forestComplete },
-      { id: 'gym', label: '尼比道馆', done: state.badges.includes('灰色徽章') }
+      { id: 'gym', label: '尼比道馆', done: state.badges.includes('boulder') || state.badges.includes('灰色徽章') }
     ];
-    const planned = CURRICULUM_STAGES.filter((chapter) => chapter.status === 'planned');
-    const currentRegion = KANTO_REGION_BY_MAP[state.currentMap] ?? 'pallet';
+    const remainingChapters = CURRICULUM_STAGES.filter((chapter) => chapter.id !== 'chapter-1-pewter');
+    const ownedBadgeIds = state.badges.map((owned) => LEGACY_BADGE_ALIASES[owned] ?? owned);
+    const currentMainline = mainlineByMapId(state.currentMap);
+    const currentChapter = currentMainline
+      ? CURRICULUM_STAGES.find((chapter) => chapter.order === currentMainline.order)
+      : undefined;
+    const currentChapterTitle = currentChapter?.title ?? '第一章 · 尼比篇';
+    const currentChapterBadge = currentMainline
+      ? MAINLINE_BADGES.find((badge) => badge.chapterId === currentMainline.chapterId)
+      : undefined;
+    const currentChapterDone = Boolean(currentChapterBadge && ownedBadgeIds.includes(currentChapterBadge.id));
+    const currentRegion = KANTO_REGION_BY_MAP[state.currentMap] ?? '';
     const completedStages = stages.filter((stage) => stage.done).length;
+    const chapterProgress = currentMainline
+      ? (currentChapterDone ? '已通关' : '探索中')
+      : `${completedStages}<i>/${stages.length}</i>`;
+    const routeStages = currentMainline
+      ? [
+          { id: currentMainline.cityMapId, label: currentMainline.cityName, done: true },
+          { id: currentMainline.gymMapId, label: currentMainline.gymTitle, done: currentChapterDone },
+          { id: currentMainline.dungeonMapId, label: currentMainline.dungeonName, done: Boolean(state.flags[currentMainline.bossFlag]) }
+        ]
+      : stages;
+    const routeCurrentId = currentMainline
+      ? (state.currentMap === currentMainline.gymMapId
+          ? currentMainline.gymMapId
+          : state.currentMap === currentMainline.dungeonMapId
+            ? currentMainline.dungeonMapId
+            : currentMainline.cityMapId)
+      : currentRegion;
+    const routeTitle = currentMainline
+      ? `${currentChapterTitle} · 章节路线`
+      : '当前可玩 · 第一章 · 尼比篇';
+    const mapTip = currentMainline
+      ? `当前章节：在${currentMainline.cityName}挑战${currentMainline.gymTitle}，先击败三位训练家再挑战馆主${currentMainline.leader.name}，取得${currentMainline.gymBadgeLabel}后进入${currentMainline.dungeonName}击败${currentMainline.dungeonBossName}。词库收录 ${ENGLISH58_TEXTBOOK_COUNT} 套官网教材（${ENGLISH58_BOOK_COUNT} 册、${ENGLISH58_UNIQUE_WORD_COUNT} 个去重词条）与旧外研社兼容课程，当前冒险使用已选的 ${getSelectedWordCount(state)} 个词；答错不会卡关，宝可梦倒下后会回到最近的中心。`
+      : `第一章主线：击败小茂与沿路训练家，调查月见山石板，再战胜三名道馆学徒和小刚。词库收录 ${ENGLISH58_TEXTBOOK_COUNT} 套官网教材（${ENGLISH58_BOOK_COUNT} 册、${ENGLISH58_UNIQUE_WORD_COUNT} 个去重词条）与旧外研社兼容课程，当前冒险使用已选的 ${getSelectedWordCount(state)} 个词；答错不会卡关，宝可梦倒下后会回到最近的中心。`;
     this.openModal(`
       <div class="world-map-modal">
         <header class="map-masthead">
           <div class="map-masthead-copy">
-            <span class="map-ribbon"><i aria-hidden="true">✦</i> 冒险航图 <b>·</b> 第一章 · 尼比篇</span>
+            <span class="map-ribbon"><i aria-hidden="true">✦</i> 冒险航图 <b>·</b> ${escapeHtml(currentChapterTitle)}</span>
             <h2 class="modal-title">关都手绘地图</h2>
-            <p class="map-masthead-sub">沿着暖风与海潮，把从真新镇出发的每一步都画进冒险手记。</p>
+            <p class="map-masthead-sub">${currentMainline ? `沿着星辉与海潮，把${escapeHtml(currentMainline.cityName)}的每一步都写进冒险手记。` : '沿着暖风与海潮，把从真新镇出发的每一步都画进冒险手记。'}</p>
           </div>
           <div class="map-masthead-stats">
             <span class="map-stat"><small>当前坐标</small><b>${escapeHtml(currentMap.name)}</b></span>
-            <span class="map-stat"><small>章节进度</small><b>${completedStages}<i>/${stages.length}</i></b></span>
+            <span class="map-stat"><small>${currentMainline ? '章节状态' : '章节进度'}</small><b>${chapterProgress}</b></span>
             <span class="map-wax-seal" aria-hidden="true"><i>★</i></span>
           </div>
         </header>
@@ -2056,36 +2090,41 @@ export class UIManager {
             <section class="map-panel map-panel-route">
               <div class="map-panel-head">
                 <span class="map-panel-index">02</span>
-                <h3 class="map-section-title">当前可玩 · 第一章 · 尼比篇</h3>
+                <h3 class="map-section-title">${escapeHtml(routeTitle)}</h3>
                 <span class="map-panel-rule" aria-hidden="true"></span>
               </div>
               <div class="route-map">
-                ${stages.map((stage, index) => `
-                  <div class="route-node ${stage.done ? 'done' : ''} ${stage.id === currentRegion ? 'current' : ''}">
+                ${routeStages.map((stage, index) => `
+                  <div class="route-node ${stage.done ? 'done' : ''} ${stage.id === routeCurrentId ? 'current' : ''}">
                     <span class="route-dot">${stage.done ? '✓' : index + 1}</span>
-                    <b>${stage.label}</b>
+                    <b>${escapeHtml(stage.label)}</b>
                   </div>
-                  ${index < stages.length - 1 ? '<span class="route-line"></span>' : ''}
+                  ${index < routeStages.length - 1 ? '<span class="route-line"></span>' : ''}
                 `).join('')}
               </div>
               <div class="map-subheading">
-                <span>后续课程规划</span>
-                <small>完成第一章后继续开放</small>
+                <span>后续章节 · 关都道馆之旅</span>
+                <small>已全部开放 · 通过星界传送前往对应世界</small>
               </div>
               <div class="chapter-plan">
-                ${planned.map((chapter) => `
-                  <article class="chapter-card planned">
+                ${remainingChapters.map((chapter) => {
+                  const badge = MAINLINE_BADGES.find((entry) => entry.chapterId === chapter.id);
+                  const done = badge ? ownedBadgeIds.includes(badge.id) : false;
+                  const statusLabel = chapter.status === 'planned' ? '待制作' : done ? '已通关' : '已开放';
+                  return `
+                  <article class="chapter-card ${done ? 'done' : chapter.status === 'planned' ? 'planned' : 'playable'}">
                     <div class="chapter-card-head">
                       <div>
                         <b>${escapeHtml(chapter.title)}</b>
                         <span>${escapeHtml(chapter.bookLabel)}</span>
                       </div>
-                      <em>待制作</em>
+                      <em>${statusLabel}</em>
                     </div>
                     <p>${chapter.locations.map((location) => escapeHtml(location)).join(' · ')}</p>
                     <small>${escapeHtml(chapter.note)}</small>
                   </article>
-                `).join('')}
+                `;
+                }).join('')}
               </div>
             </section>
           </div>
@@ -2140,7 +2179,7 @@ export class UIManager {
             ` : ''}
             <div class="map-tip">
               <span class="map-tip-mark" aria-hidden="true">!</span>
-              <p>第一章主线：击败小茂与沿路训练家，调查月见山石板，再战胜三名道馆学徒和小刚。词库收录 ${ENGLISH58_TEXTBOOK_COUNT} 套官网教材（${ENGLISH58_BOOK_COUNT} 册、${ENGLISH58_UNIQUE_WORD_COUNT} 个去重词条）与旧外研社兼容课程，当前冒险使用已选的 ${getSelectedWordCount(state)} 个词；答错不会卡关，宝可梦倒下后会回到最近的中心。</p>
+              <p>${escapeHtml(mapTip)}</p>
             </div>
           </aside>
         </div>
@@ -2507,13 +2546,46 @@ export class UIManager {
       }
       onContinue();
     };
+    const cleared = Boolean(state.flags.gameCleared);
+    const ownedIds = state.badges.map((owned) => LEGACY_BADGE_ALIASES[owned] ?? owned);
+    const latestBadge = [...ownedIds].reverse().map((id) => badgeById(id)).find((badge) => Boolean(badge));
+    const chapter = latestBadge ? mainlineByChapterId(latestBadge.chapterId) : undefined;
+    const stage = latestBadge ? CURRICULUM_STAGES.find((entry) => entry.id === latestBadge.chapterId) : undefined;
+    const nextChapter = chapter
+      ? CHAPTER_MAINLINES.find((entry) => entry.order === chapter.order + 1)
+      : undefined;
+    const kicker = cleared
+      ? '关都冠军 · 通关纪念'
+      : latestBadge && latestBadge.id !== 'boulder' && chapter
+        ? `第${chapter.order}章完成 · ${chapter.cityName}`
+        : '第一章完成';
+    const title = cleared
+      ? '关都冠军诞生！'
+      : latestBadge
+        ? `${latestBadge.name} GET!`
+        : '灰色徽章 GET!';
+    const glyph = cleared ? '★' : latestBadge?.glyph ?? '⬟';
+    const copy = cleared
+      ? '你通过了全部八座道馆的试炼，在冠军殿堂击败了冠军青绿，又深入星辉秘境解开了最终的守护。关都的单词与宝可梦，都已成为你真正的伙伴。'
+      : latestBadge && latestBadge.id === 'boulder'
+        ? '你闯过森林训练家的考验，读懂了月见山石板，并在三位学徒之后击败小刚。单词和宝可梦都成为了真正的力量。'
+        : latestBadge && chapter
+          ? `你在${chapter.cityName}道馆击败了馆主${chapter.leader.name}，赢得了${latestBadge.name}。${stage?.note ?? '单词和宝可梦都成为了真正的力量。'}`
+          : '单词和宝可梦都成为了真正的力量。';
+    const smallCopy = cleared
+      ? '从真新镇到冠军殿堂，关都的冒险已经圆满落幕。你可以继续探索、收服宝可梦，也可以开启新的档案重温旅程。'
+      : latestBadge && latestBadge.id === 'boulder'
+        ? '火箭队的阴谋还没有结束。华蓝市的水镜洞窟深处，似乎还有新的单词石板……'
+        : nextChapter
+          ? `下一站：${nextChapter.cityName}。新的道馆与洞窟正在等待着你。`
+          : '冠军之路的尽头，还有最后的考验在等待着你。';
     this.openModal(`
       <div class="ending-burst"></div>
-      <div class="modal-kicker">第一章完成</div>
-      <h2 class="ending-title">灰色徽章 GET!</h2>
-      <div class="badge-art">⬟</div>
-      <p class="ending-copy">你闯过森林训练家的考验，读懂了月见山石板，并在三位学徒之后击败小刚。单词和宝可梦都成为了真正的力量。</p>
-      <p class="ending-copy small">火箭队的阴谋还没有结束。月见山洞窟深处，似乎还有新的单词石板……</p>
+      <div class="modal-kicker">${escapeHtml(kicker)}</div>
+      <h2 class="ending-title">${escapeHtml(title)}</h2>
+      <div class="badge-art">${escapeHtml(glyph)}</div>
+      <p class="ending-copy">${escapeHtml(copy)}</p>
+      <p class="ending-copy small">${escapeHtml(smallCopy)}</p>
       <button class="comic-button primary" id="ending-continue">继续探索</button>
     `, { wide: true, onClose: finish });
     document.getElementById('ending-continue')?.addEventListener('click', () => {
@@ -3101,8 +3173,12 @@ export class UIManager {
   showAreaBanner(mapId: MapId, name: string, subtitle: string): void {
     if (this.areaBannerMap === mapId) return;
     this.areaBannerMap = mapId;
+    const mainline = mainlineByMapId(mapId);
+    const stage = mainline ? CURRICULUM_STAGES.find((entry) => entry.order === mainline.order) : undefined;
+    const kicker = this.areaBanner.querySelector<HTMLElement>('.area-banner-kicker');
     const title = this.areaBanner.querySelector<HTMLElement>('.area-banner-title');
     const sub = this.areaBanner.querySelector<HTMLElement>('.area-banner-sub');
+    if (kicker) kicker.textContent = stage ? `关都 · ${stage.title.split(' · ')[0]}` : '关都 · 第一章';
     if (title) title.textContent = name;
     if (sub) sub.textContent = subtitle;
     if (this.areaBannerTimer !== null) window.clearTimeout(this.areaBannerTimer);

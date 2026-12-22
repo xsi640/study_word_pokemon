@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
 import { SPECIES, TYPE_COLORS } from '../data/species';
 import { chapterForMap, WORLDS, worldForMap, wordSourceForMap, wordSourceForModules } from '../data/chapters';
+import { CHAPTER_MAINLINES, LEGACY_BADGE_ALIASES, mainlineByMapId } from '../data/chapter-mainline';
 import { makeQuestion } from '../core/quiz-engine';
 import { InputActions, type InputAction } from '../core/input-actions';
 import { flashCamera } from '../core/effects';
@@ -53,6 +54,8 @@ const HERO_SHEET: Record<PlayerCharacter, string> = {
 };
 const NPC_SHEET: Record<string, string> = {
   mom: 'npc_mom',
+  man: 'npc_youngster',
+  misty: 'npc_misty',
   oak: 'npc_oak',
   blue: 'npc_blue',
   youngster: 'npc_youngster',
@@ -71,10 +74,17 @@ const TRAINER_SPRITE: Record<string, string> = {
   rocket: 'trainer_rocketgrunt',
   brock: 'trainer_brock',
   nurse: 'trainer_nurse',
-  girl: 'trainer_misty',
+  girl: 'trainer_may',
+  misty: 'trainer_misty',
+  man: 'trainer_man',
   mom: 'trainer_mom-johto'
 };
-const CENTER_MAPS = new Set<MapId>(['centerPallet', 'centerViridian', 'centerPewter']);
+const CENTER_MAPS = new Set<MapId>([
+  'centerPallet',
+  'centerViridian',
+  'centerPewter',
+  ...CHAPTER_MAINLINES.map((mainline) => mainline.centerMapId)
+]);
 const MAP_TRAVEL_POINTS: Array<{
   id: MapId;
   label: string;
@@ -87,7 +97,11 @@ const MAP_TRAVEL_POINTS: Array<{
   { id: 'viridian', label: '常磐市', kind: 'town', x: 13, y: 10 },
   { id: 'centerViridian', label: '常磐宝可梦中心', kind: 'center', x: 13, y: 13 },
   { id: 'pewter', label: '尼比市', kind: 'town', x: 13, y: 7 },
-  { id: 'centerPewter', label: '尼比宝可梦中心', kind: 'center', x: 13, y: 13 }
+  { id: 'centerPewter', label: '尼比宝可梦中心', kind: 'center', x: 13, y: 13 },
+  ...CHAPTER_MAINLINES.flatMap((mainline) => [
+    { id: mainline.cityMapId, label: mainline.cityName, kind: 'town' as const, x: 13, y: 12 },
+    { id: mainline.centerMapId, label: `${mainline.cityName}宝可梦中心`, kind: 'center' as const, x: 13, y: 13 }
+  ])
 ];
 
 export interface WildSpawn {
@@ -1366,8 +1380,10 @@ export class WorldScene extends Phaser.Scene {
     if (state.party.length === 0 || allFainted()) return false;
     if (this.challengersEngaged.has(npc.id)) return false;
     if (npc.setFlag && hasFlag(npc.setFlag)) return false;
+    if (npc.requireFlag && !hasFlag(npc.requireFlag)) return false;
+    if (npc.requireFlags?.some((flag) => !hasFlag(flag))) return false;
     if (npc.action === 'brock') {
-      if (state.badges.includes('灰色徽章')) return false;
+      if (state.badges.includes('boulder') || state.badges.includes('灰色徽章')) return false;
       if (
         !hasFlag('caveTabletRead') ||
         !hasFlag('gymTrainer1Defeated') ||
@@ -1524,6 +1540,16 @@ export class WorldScene extends Phaser.Scene {
   private async interactWithNpc(npc: NpcDefinition): Promise<void> {
     if (this.transitioning || this.moving || ui.isDialogueOpen || ui.isModalOpen || ui.isQuestionOpen) return;
     const done = npc.setFlag ? hasFlag(npc.setFlag) : false;
+    const gated =
+      (npc.requireFlag && !hasFlag(npc.requireFlag)) ||
+      npc.requireFlags?.some((flag) => !hasFlag(flag));
+    if (!done && gated && npc.action !== 'leader') {
+      await ui.showDialogue(
+        npc.blockedDialogue ?? [`${npc.name}：现在还不能开始这里的挑战，先完成前面的剧情吧。`],
+        npc.name
+      );
+      return;
+    }
 
     if (npc.action === 'oak') {
       if (!state.starterId) {
@@ -1565,9 +1591,13 @@ export class WorldScene extends Phaser.Scene {
         pewter: 'centerPewter',
         centerPewter: 'centerPewter'
       };
-      const centerMap = centerByMap[state.currentMap];
+      const mainline = mainlineByMapId(state.currentMap);
+      const centerMap = mainline?.centerMapId ?? centerByMap[state.currentMap];
       if (centerMap) {
         state.lastCenter = { map: centerMap, x: 13, y: 13 };
+        saveNow();
+      } else if (mainline) {
+        state.lastCenter = { map: state.currentMap, x: npc.x, y: npc.y + 1 };
         saveNow();
       }
       ui.showNurse(
@@ -1589,7 +1619,7 @@ export class WorldScene extends Phaser.Scene {
     }
 
     if (npc.action === 'brock') {
-      if (state.badges.includes('灰色徽章')) {
+      if (state.badges.includes('boulder') || state.badges.includes('灰色徽章')) {
         await ui.showDialogue([
           '小刚：你的单词力量已经像岩石一样坚固。',
           '小刚：去月见山洞窟看看吧，那里还有新的挑战。'
@@ -1612,6 +1642,24 @@ export class WorldScene extends Phaser.Scene {
           '小刚：先战胜我的三位学徒吧。',
           '小刚：一位在左侧，一位在右侧，还有一位在中央检查单词耐力。'
         ], npc.name);
+        return;
+      }
+      await ui.showDialogue(npc.dialogue, npc.name);
+      await this.startTrainerBattle(npc);
+      return;
+    }
+
+    if (npc.action === 'leader') {
+      if (done) {
+        const lines = npc.postDefeatDialogue ?? [`${npc.name}：你的单词力量已经得到道馆认可！`];
+        await ui.showDialogue(lines, npc.name);
+        return;
+      }
+      const ownedBadgeIds = state.badges.map((owned) => LEGACY_BADGE_ALIASES[owned] ?? owned);
+      const badgesOk = (npc.requiredBadges ?? []).every((badge) => ownedBadgeIds.includes(badge));
+      const flagsOk = (npc.requireFlags ?? []).every((flag) => hasFlag(flag));
+      if (!badgesOk || !flagsOk) {
+        await ui.showDialogue(npc.blockedDialogue ?? [`${npc.name}：先完成这里的前置挑战，再来挑战我吧。`], npc.name);
         return;
       }
       await ui.showDialogue(npc.dialogue, npc.name);
@@ -1694,20 +1742,23 @@ export class WorldScene extends Phaser.Scene {
     const enemyTeam = npc.enemyTeam.map((entry) => makePokemon(entry.speciesId, entry.level));
     enemyTeam.forEach((pokemon) => markSeen(pokemon.speciesId));
     const isRocket = npc.action === 'rocket';
-    const isGym = npc.action === 'brock';
+    const isGym = npc.action === 'brock' || npc.action === 'leader';
     const isBoss = npc.action === 'boss';
     const chapter = chapterForMap(state.currentMap);
     const wordSource = npc.wordModules && npc.wordModules.length > 0
       ? wordSourceForModules(npc.wordModules, chapter?.grade ?? 3, chapter?.term ?? '上', textbookSelection())
       : wordSourceForMap(state.currentMap, textbookSelection());
     const flagsOnWin = npc.setFlag ? [npc.setFlag] : [];
-    if (isGym) {
+    if (isGym && npc.action === 'brock') {
       flagsOnWin.push('brockDefeated');
     }
+    const badgeId = isGym
+      ? (npc.action === 'brock' ? 'boulder' : npc.badgeId ?? 'boulder')
+      : undefined;
     const snapshot: BattleSnapshot = {
       id: `trainer-${npc.id}-${Date.now()}`,
       mode: isBoss ? 'boss' : isGym ? 'gym' : isRocket ? 'rocket' : 'trainer',
-      title: `${npc.trainerTitle ?? '训练家'} · ${npc.name}`,
+      title: `${npc.trainerTitle ?? (isGym ? '道馆馆主' : isBoss ? '守关 Boss' : '训练家')} · ${npc.name}`,
       trainerName: npc.name,
       trainerSprite: TRAINER_SPRITE[npc.sprite] ?? (isGym ? 'trainer_brock' : isRocket ? 'trainer_rocketgrunt' : 'trainer_youngster'),
       enemyTeam,
@@ -1716,8 +1767,9 @@ export class WorldScene extends Phaser.Scene {
       turn: 0,
       sourceMap: state.currentMap,
       flagsOnWin,
-      rewardCoins: isBoss ? 1000 : isGym ? 300 : isRocket ? 120 : 80,
-      badge: isGym ? '灰色徽章' : undefined,
+      rewardCoins: npc.rewardCoins ?? (isBoss ? 1000 : isGym ? 300 : isRocket ? 120 : 80),
+      badge: badgeId,
+      finalBattle: npc.finalBattle === true ? true : undefined,
       wordPool: wordSource.wordIds,
       bookLabel: wordSource.bookLabel,
       moduleLabel: wordSource.moduleLabel,

@@ -1,5 +1,7 @@
 import type { CurriculumModule, CurriculumStage, Grade, MapId, ModuleNumber, Term, WorldDefinition } from '../types';
 import { CURRICULUM_STAGES, idsForModules, modulesForBook } from './vocabulary';
+import { CHAPTER_MAINLINES } from './chapter-mainline';
+import { COMPILED_CHAPTERS } from './mainline/compiler';
 import {
   DEFAULT_TEXTBOOK_SELECTION,
   LEGACY_TEXTBOOK_ID,
@@ -40,36 +42,9 @@ export const CHAPTER_ONE_MAP_MODULES: Partial<Record<MapId, ModuleNumber[]>> = {
   gym: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 };
 
-const WORLD_ENTRY_MAP_MODULES: Record<string, Partial<Record<MapId, ModuleNumber[]>>> = {
-  'chapter-2-cerulean': {
-    'world-cerulean': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'world-cerulean-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-  },
-  'chapter-3-vermilion': {
-    'world-vermilion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'world-vermilion-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-  },
-  'chapter-4-celadon': {
-    'world-celadon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'world-celadon-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-  },
-  'chapter-5-fuchsia': {
-    'world-fuchsia': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'world-fuchsia-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-  },
-  'chapter-6-cinnabar': {
-    'world-cinnabar': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'world-cinnabar-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-  },
-  'chapter-7-indigo': {
-    'world-indigo': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'world-indigo-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-  },
-  'chapter-8-champion': {
-    'world-champion': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'world-champion-dungeon': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-  }
-};
+const WORLD_ENTRY_MAP_MODULES: Record<string, Partial<Record<MapId, ModuleNumber[]>>> = Object.fromEntries(
+  COMPILED_CHAPTERS.map((compiled) => [compiled.definition.chapterId, compiled.mapModules])
+);
 
 export const CHAPTER_ONE_MAP_IDS: MapId[] = [
   'pallet',
@@ -102,6 +77,16 @@ export const CHAPTER_ONE_MAP_IDS: MapId[] = [
   'gym'
 ];
 
+const WORLD_NAMES: Record<string, string> = {
+  'chapter-2-cerulean': '华蓝世界',
+  'chapter-3-vermilion': '枯叶世界',
+  'chapter-4-celadon': '玉虹世界',
+  'chapter-5-fuchsia': '浅红世界',
+  'chapter-6-cinnabar': '红莲世界',
+  'chapter-7-indigo': '石英世界',
+  'chapter-8-champion': '冠军世界'
+};
+
 export const WORLDS: WorldDefinition[] = [
   {
     id: 'world-pewter',
@@ -115,90 +100,21 @@ export const WORLDS: WorldDefinition[] = [
     mapIds: CHAPTER_ONE_MAP_IDS,
     status: 'playable'
   },
-  {
-    id: 'world-cerulean',
-    chapterId: 'chapter-2-cerulean',
-    name: '华蓝世界',
-    subtitle: '世界入口可探索，完整主线剧情待制作',
-    bookLabel: '三年级下册',
-    entryMap: 'world-cerulean',
-    entryX: 13,
-    entryY: 12,
-    mapIds: ['world-cerulean', 'world-cerulean-dungeon'],
-    status: 'planned'
-  },
-  {
-    id: 'world-vermilion',
-    chapterId: 'chapter-3-vermilion',
-    name: '枯叶世界',
-    subtitle: '世界入口可探索，完整主线剧情待制作',
-    bookLabel: '四年级上册',
-    entryMap: 'world-vermilion',
-    entryX: 13,
-    entryY: 12,
-    mapIds: ['world-vermilion', 'world-vermilion-dungeon'],
-    status: 'planned'
-  },
-  {
-    id: 'world-celadon',
-    chapterId: 'chapter-4-celadon',
-    name: '玉虹世界',
-    subtitle: '世界入口可探索，完整主线剧情待制作',
-    bookLabel: '四年级下册',
-    entryMap: 'world-celadon',
-    entryX: 13,
-    entryY: 12,
-    mapIds: ['world-celadon', 'world-celadon-dungeon'],
-    status: 'planned'
-  },
-  {
-    id: 'world-fuchsia',
-    chapterId: 'chapter-5-fuchsia',
-    name: '浅红世界',
-    subtitle: '世界入口可探索，完整主线剧情待制作',
-    bookLabel: '五年级上册',
-    entryMap: 'world-fuchsia',
-    entryX: 13,
-    entryY: 12,
-    mapIds: ['world-fuchsia', 'world-fuchsia-dungeon'],
-    status: 'planned'
-  },
-  {
-    id: 'world-cinnabar',
-    chapterId: 'chapter-6-cinnabar',
-    name: '红莲世界',
-    subtitle: '世界入口可探索，完整主线剧情待制作',
-    bookLabel: '五年级下册',
-    entryMap: 'world-cinnabar',
-    entryX: 13,
-    entryY: 12,
-    mapIds: ['world-cinnabar', 'world-cinnabar-dungeon'],
-    status: 'planned'
-  },
-  {
-    id: 'world-indigo',
-    chapterId: 'chapter-7-indigo',
-    name: '石英世界',
-    subtitle: '世界入口可探索，完整主线剧情待制作',
-    bookLabel: '六年级上册',
-    entryMap: 'world-indigo',
-    entryX: 13,
-    entryY: 12,
-    mapIds: ['world-indigo', 'world-indigo-dungeon'],
-    status: 'planned'
-  },
-  {
-    id: 'world-champion',
-    chapterId: 'chapter-8-champion',
-    name: '冠军世界',
-    subtitle: '世界入口可探索，完整主线剧情待制作',
-    bookLabel: '六年级下册',
-    entryMap: 'world-champion',
-    entryX: 13,
-    entryY: 12,
-    mapIds: ['world-champion', 'world-champion-dungeon'],
-    status: 'planned'
-  }
+  ...CHAPTER_MAINLINES.map((mainline): WorldDefinition => {
+    const stage = CURRICULUM_STAGES.find((entry) => entry.id === mainline.chapterId);
+    return {
+      id: mainline.worldId,
+      chapterId: mainline.chapterId,
+      name: WORLD_NAMES[mainline.chapterId] ?? mainline.cityName,
+      subtitle: `当前可玩 · ${mainline.cityName}至${mainline.gymTitle}`,
+      bookLabel: stage?.bookLabel ?? '',
+      entryMap: mainline.cityMapId,
+      entryX: 13,
+      entryY: 12,
+      mapIds: mainline.mapIds,
+      status: 'playable'
+    };
+  })
 ];
 
 export interface ChapterDefinition extends CurriculumStage {

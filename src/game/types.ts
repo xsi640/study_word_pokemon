@@ -52,12 +52,61 @@ export type MapId =
   | 'martPewter'
   | 'gym'
   | 'world-cerulean'
+  | 'world-cerulean-center'
+  | 'world-cerulean-mart'
+  | 'world-cerulean-route1'
+  | 'world-cerulean-route2'
+  | 'world-cerulean-dungeon-entry'
+  | 'world-cerulean-dungeon-depths'
   | 'world-vermilion'
+  | 'world-vermilion-center'
+  | 'world-vermilion-mart'
+  | 'world-vermilion-route1'
+  | 'world-vermilion-route2'
+  | 'world-vermilion-dungeon-entry'
+  | 'world-vermilion-dungeon-depths'
   | 'world-celadon'
+  | 'world-celadon-center'
+  | 'world-celadon-mart'
+  | 'world-celadon-route1'
+  | 'world-celadon-route2'
+  | 'world-celadon-dungeon-entry'
+  | 'world-celadon-dungeon-depths'
   | 'world-fuchsia'
+  | 'world-fuchsia-center'
+  | 'world-fuchsia-mart'
+  | 'world-fuchsia-route1'
+  | 'world-fuchsia-route2'
+  | 'world-fuchsia-dungeon-entry'
+  | 'world-fuchsia-dungeon-depths'
   | 'world-cinnabar'
+  | 'world-cinnabar-center'
+  | 'world-cinnabar-mart'
+  | 'world-cinnabar-route1'
+  | 'world-cinnabar-route2'
+  | 'world-cinnabar-dungeon-entry'
+  | 'world-cinnabar-dungeon-depths'
   | 'world-indigo'
+  | 'world-indigo-center'
+  | 'world-indigo-mart'
+  | 'world-indigo-route1'
+  | 'world-indigo-route2'
+  | 'world-indigo-dungeon-entry'
+  | 'world-indigo-dungeon-depths'
   | 'world-champion'
+  | 'world-champion-center'
+  | 'world-champion-mart'
+  | 'world-champion-route1'
+  | 'world-champion-route2'
+  | 'world-champion-dungeon-entry'
+  | 'world-champion-dungeon-depths'
+  | 'world-cerulean-gym'
+  | 'world-vermilion-gym'
+  | 'world-celadon-gym'
+  | 'world-fuchsia-gym'
+  | 'world-cinnabar-gym'
+  | 'world-indigo-gym'
+  | 'world-champion-gym'
   | 'world-cerulean-dungeon'
   | 'world-vermilion-dungeon'
   | 'world-celadon-dungeon'
@@ -234,6 +283,7 @@ export interface BattleSnapshot {
   catchOnlyFlags?: string[];
   rewardCoins: number;
   badge?: string;
+  finalBattle?: boolean;
   catchableSpeciesId?: string;
   catch?: CatchProgress;
   enemyLastMoveId?: string;
@@ -306,12 +356,30 @@ export interface NpcDefinition {
   y: number;
   dialogue: string[];
   postDefeatDialogue?: string[];
-  action?: 'oak' | 'mom' | 'nurse' | 'shop' | 'trainer' | 'rocket' | 'brock' | 'boss' | 'sign' | 'gate' | 'hint';
+  action?:
+    | 'oak'
+    | 'mom'
+    | 'nurse'
+    | 'shop'
+    | 'trainer'
+    | 'rocket'
+    | 'brock'
+    | 'leader'
+    | 'boss'
+    | 'sign'
+    | 'gate'
+    | 'hint';
   trainerTitle?: string;
   enemyTeam?: { speciesId: string; level: number }[];
   wordModules?: ModuleNumber[];
   requireFlag?: string;
+  requireFlags?: string[];
+  requiredBadges?: string[];
   setFlag?: string;
+  badgeId?: string;
+  rewardCoins?: number;
+  finalBattle?: boolean;
+  blockedDialogue?: string[];
   gateFlag?: string;
   gateMessage?: string;
   patrol?: boolean;

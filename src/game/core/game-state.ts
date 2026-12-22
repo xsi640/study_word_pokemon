@@ -1,4 +1,5 @@
 import { MAPS, DUNGEON_MAP_IDS } from '../data/maps';
+import { LEGACY_BADGE_ALIASES, badgeById, isGymMapId } from '../data/chapter-mainline';
 import { ELEMENT_TYPES, MOVES, SPECIES } from '../data/species';
 import {
   DEFAULT_TEXTBOOK_SELECTION,
@@ -211,6 +212,8 @@ function normalizeBattle(value: unknown): BattleSnapshot | null {
   const wordPool = Array.isArray(value.wordPool)
     ? [...new Set(value.wordPool.filter((id): id is string => typeof id === 'string' && Boolean(getWordById(id))))]
     : [];
+  const rawBadge = typeof value.badge === 'string' ? value.badge : undefined;
+  const badge = rawBadge ? (LEGACY_BADGE_ALIASES[rawBadge] ?? rawBadge) : undefined;
   const unitTitles = Array.isArray(value.unitTitles)
     ? value.unitTitles
         .filter((pair): pair is [string, string] =>
@@ -235,7 +238,8 @@ function normalizeBattle(value: unknown): BattleSnapshot | null {
       ? value.catchOnlyFlags.filter((flag): flag is string => typeof flag === 'string')
       : undefined,
     rewardCoins: integerInRange(value.rewardCoins, 0, 1_000_000, 0),
-    badge: typeof value.badge === 'string' ? value.badge : undefined,
+    badge,
+    finalBattle: value.finalBattle === true ? true : undefined,
     catchableSpeciesId: typeof value.catchableSpeciesId === 'string' && SPECIES[value.catchableSpeciesId]
       ? value.catchableSpeciesId
       : undefined,
@@ -315,7 +319,12 @@ function normalizeState(record: SaveRecord): GameState | null {
       potions: integerInRange(inventory.potions, 0, 9999, DEFAULT_STATE.inventory.potions)
     },
     coins: integerInRange(record.coins, 0, 9_999_999, DEFAULT_STATE.coins),
-    badges: Array.isArray(record.badges) ? record.badges.filter((badge): badge is string => typeof badge === 'string') : [],
+    badges: Array.isArray(record.badges)
+      ? [...new Set(record.badges
+          .filter((badge): badge is string => typeof badge === 'string')
+          .map((badge) => LEGACY_BADGE_ALIASES[badge] ?? badge)
+          .filter((badge) => Boolean(badgeById(badge))))]
+      : [],
     seenSpecies: Array.isArray(record.seenSpecies)
       ? record.seenSpecies.filter((id): id is string => typeof id === 'string' && Boolean(SPECIES[id]))
       : [],
@@ -734,6 +743,7 @@ export function goToCenter(): void {
 
 export function mapModule(mapId: MapId): 1 | 2 | 'mixed' {
   if (['forest', 'forest-deep', 'forest-north', 'pewter', 'centerPewter', 'gym'].includes(mapId)) return 2;
+  if (isGymMapId(mapId)) return 2;
   if (DUNGEON_MAP_IDS.includes(mapId)) return 'mixed';
   return 1;
 }

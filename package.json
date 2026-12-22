@@ -15,7 +15,8 @@
     "package:win": "npm run build && electron-builder --win --publish never",
     "package:mac": "npm run build && electron-builder --mac --publish never",
     "generate:pronunciations": "node scripts/generate-pronunciations.mjs",
-    "test:e2e": "node test/smoke.mjs"
+    "test:e2e": "node test/smoke.mjs",
+    "test:chapters": "node test/chapters.mjs"
   },
   "dependencies": {
     "phaser": "3.90.0"

@@ -1,8 +1,43 @@
 # 单词宝可梦：美术与课程整合任务交接
 
-更新时间：2026-12-21
+更新时间：2026-12-22
 
-## 最新交接（优先阅读）：4 位主角独立背面 Q 版立绘接入探索（2026-12-21）
+## 最新交接（优先阅读）：第二至第八章主线、道馆与最终 Boss 完成（2026-12-22）
+
+> 用户要求“把其他章节做完，并行进行，在 TASK.md 中记录开发状态”。本轮在保留第一章与现有战斗/存档规则的前提下，将第二至第八章从“仅世界入口与副本”补齐为可玩主线：每章包含城市、道馆（3 名训练家 + 馆主）、章节副本（守关 Boss + 祭坛）与徽章链，第八章增加最终 Boss 与通关结局。
+
+### 已完成状态
+
+- **章节数据**：新增 `src/game/data/chapter-mainline.ts`，定义第二至第八章的 `CHAPTER_MAINLINES`、`MAINLINE_BADGES`（灰色/蓝色/橙色/彩虹/粉红/赤红/深红/冠军 8 枚徽章）、`LEGACY_BADGE_ALIASES`（旧徽章中文名迁移）及章节查询辅助函数。
+- **地图生成**：`src/game/data/mainline/blueprints/` 与 `compiler.ts` 为第二至第八章每章生成 9 张地图（共 63 张新地图：城市、宝可梦中心、友好商店、道馆、两条道路、副本入口、副本深处、副本核心），并在 `src/game/data/maps.ts` 合并：
+  - 城市地图含宝可梦中心护士、友好商店、星界向导、居民与可见野生宝可梦，第 2–7 章另有火箭队剧情 NPC；编译器会在缺少设施 NPC 时按建筑门口补齐护士/店员，并自动生成宝可梦中心与友好商店内景及往返传送门；城市东侧副本入口需先击败本章馆主（`requireFlag = leaderFlag`）。
+  - 道馆地图含 3 名道馆训练家（第八章为 3 名精英训练家）与馆主；馆主需按徽章链满足 `requiredBadges` 与训练家 `requireFlags`。
+  - 章节副本含守关 Boss（击败后设置 Boss flag 并解封祭坛）与 Boss 后祭坛定点宝可梦；第八章副本 Boss「守关者·星冕」位于 `world-champion-dungeon`，配置 `finalBattle: true`。
+- **章节/世界状态**：`src/game/data/chapters.ts`、`src/game/data/vocabulary.ts` 将第二至第八章状态改为 `playable`，世界定义由 `CHAPTER_MAINLINES` 生成，城市/道馆/副本均挂接对应章节整册 `[1..10]` 词池，并生成 8 个星界世界入口。
+- **副本入口与返回**：`src/game/data/maps.ts` 为第二至第八章城市放置东侧副本入口（馆主徽章门禁）与洞窟道具，并在章节副本核心补齐返回城市的传送门。
+- **探索与战斗接入**：
+  - `src/game/scenes/WorldScene.ts`：道馆馆主使用 `gym` 模式，章节副本 Boss 使用 `boss` 模式，训练家/火箭队/最终 Boss 分别传入正确的 `badgeId`、`requireFlags`、`flagsOnWin` 与 `finalBattle` 快照；护士治疗记录 `lastCenter`。
+  - `src/game/scenes/BattleScene.ts`：`finishWin` 支持章节徽章、`flagsOnWin` 与最终 Boss；道馆胜利提示使用徽章中文名；击败最终 Boss 时写入 `gameCleared` 与 `endingPending`，并显示“关都冠军诞生！”通关结局。
+  - `src/game/core/game-state.ts`：读取存档与战斗快照时把旧徽章中文名归一化为新徽章 ID，兼容旧存档。
+  - `src/game/types.ts`、`src/game/ui/ui-manager.ts`：地图面板显示“后续章节 · 关都道馆之旅”状态卡片（已开放/已通关），第二至第八章地图的标题、当前章节路线、区域横幅与提示文案按当前章节动态展示；结局弹窗按 `gameCleared`、章节徽章与下一章动态生成文案。
+- **音频与测试**：`src/game/core/audio-tracks.ts` 将 7 张道馆地图映射为 `gym` 音乐（城市地图保持 `route`，避免破坏既有音乐断言）；`test/smoke.mjs` 在既有冒烟测试中补充第二至第八章配置校验（地图存在性、徽章链、训练家/馆主/Boss flag、终点入口门禁、词池、最终 Boss `finalBattle` 与 8 枚徽章/别名），并更新地图顺序、音乐映射、章节状态与 HUD 断言。
+- **文档**：同步更新 `README.md`、`docs/game-design.md` 的章节状态表、可玩范围、星界传送、主线结构、Boss/副本与已知边界描述。
+
+### 验证记录
+
+- `npm run build` 通过（仅有既有 Vite 主包体积提示）。
+- `BASE_URL=http://127.0.0.1:5191 npm run test:e2e` 通过：输出 `OK: mainline gates, layered grass walk, typed answers, visible wild spawns, pokeball-only catch, trainer team battles, party XP, city center/mart facilities, Center coin training and free healing, controlled world-map travel, map-scene music, music/SFX settings, settings/overlay stack, multi-textbook selection with main-textbook priority, no-audio question and dex degradation, textbook-isolated multi-player saves, save migration/backup recovery, Mt. Moon dungeon boss, rare encounters, Mewtwo altar catch and persistence`，包含本轮新增的第二至第八章配置/门禁/词池/最终 Boss 校验。
+- `BASE_URL=http://127.0.0.1:5191 npm run test:chapters` 通过：逐章驱动第二至第八章馆主前置拒绝、道馆战快照、胜利后徽章/馆主 flag/endingPending、徽章结局弹窗与 `endingPending` 清理；第八章额外验证最终 Boss 快照（boss 模式、`finalBattle`、4 只宝可梦、守关 Boss）、`gameCleared` 与“关都冠军诞生！”通关结局。
+- `node --check test/smoke.mjs`、`node --check test/chapters.mjs` 通过。
+
+### 边界与风险
+
+- 第二至第八章复用现有战斗、答题、存档与探索框架；自动化已覆盖章节配置/门禁/词池/最终 Boss 标记、既有冒烟流程，以及逐章馆主门禁、道馆战、徽章结局与第八章最终 Boss 通关结局；但未逐章对全部剧情 NPC、副本路径与画面观感做完整人工通关验收，章节内具体坐标与对话观感仍建议实机抽查。
+- 章节之间没有陆路道路，需要通过星界传送往返；城市、道馆与副本在同一章内通过地图出入口连接。
+- 第八章首次击败冠军青绿获得冠军徽章时先显示第八章完成结局，随后击败最终 Boss 守关者·星冕再显示“关都冠军诞生！”通关结局；这是当前实现行为。
+- 本轮改动文件：`src/game/data/chapter-mainline.ts`（新增）、`src/game/data/mainline/`（新增编译器、schema、helpers、validate 与第二至第八章蓝图）、`src/game/data/maps.ts`、`src/game/data/chapters.ts`、`src/game/data/vocabulary.ts`、`src/game/core/audio-tracks.ts`、`src/game/core/game-state.ts`、`src/game/types.ts`、`src/game/scenes/WorldScene.ts`、`src/game/scenes/BattleScene.ts`、`src/game/ui/ui-manager.ts`、`test/smoke.mjs`、`test/chapters.mjs`（新增）、`package.json`、`README.md`、`docs/game-design.md`、`TASK.md`；未执行提交、推送或新建分支。
+
+## 上一轮交接：4 位主角独立背面 Q 版立绘接入探索（2026-12-21）
 
 > 用户已生成小智、小霞、小遥、小悠 4 位主角的背面原图，要求处理后接入游戏。本轮未再生成任何人物图，只将现有 4 张原图处理为 `public/q-portraits-back/` 下的 640×800 透明 PNG，并接入探索角色向上待机/行走帧；未提交、未推送。
 

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { DUNGEON_MAP_IDS } from '../data/maps';
 import { SPECIES } from '../data/species';
 import { wordSourceForMap } from '../data/chapters';
+import { badgeById, isGymMapId } from '../data/chapter-mainline';
 import { makeQuestion } from '../core/quiz-engine';
 import {
   chooseEnemyMove,
@@ -17,6 +18,7 @@ import {
   allFainted,
   getFirstHealthyIndex,
   goToCenter,
+  hasFlag,
   makePokemon,
   markSeen,
   recordAnswer,
@@ -138,7 +140,7 @@ const ARENA_PALETTES: Record<ArenaTheme, ArenaPalette> = {
 
 const arenaThemeFor = (source: BattleSnapshot['sourceMap']): ArenaTheme => {
   if (DUNGEON_MAP_IDS.includes(source)) return 'cave';
-  if (source === 'gym') return 'gym';
+  if (source === 'gym' || isGymMapId(source)) return 'gym';
   if (source === 'lab') return 'lab';
   if (source === 'forest' || source === 'forest-deep' || source === 'forest-north') return 'forest';
   return 'route';
@@ -1657,6 +1659,7 @@ export class BattleScene extends Phaser.Scene {
     audio.playSfx('victory');
     const badge = this.snapshot.badge ?? null;
     const firstBadge = Boolean(badge && !state.badges.includes(badge));
+    const finalClear = this.snapshot.finalBattle === true && !hasFlag('gameCleared');
     const defeatedCount = caught ? 1 : this.snapshot.enemyIndex + 1;
     const xpTotal = experienceForEnemyTeam(this.snapshot.enemyTeam, defeatedCount, this.snapshot.mode);
     const growth = grantPartyExperience(state.party, this.snapshot.playerIndex, xpTotal);
@@ -1668,6 +1671,11 @@ export class BattleScene extends Phaser.Scene {
     }
     if (firstBadge && badge) {
       state.badges.push(badge);
+    }
+    if (finalClear) {
+      setFlag('gameCleared');
+    }
+    if (firstBadge || finalClear) {
       setFlag('endingPending');
     }
     if (activeGrowth?.levelsGained) audio.playSfx('levelUp');
@@ -1681,15 +1689,19 @@ export class BattleScene extends Phaser.Scene {
     const rewardText = `${detail || `${SPECIES[this.enemy.speciesId].name} 倒下了！获得 ${this.snapshot.rewardCoins} 金币。`} ${xpText}`;
     const titleText = title === '战斗胜利！'
       ? this.snapshot.mode === 'boss'
-        ? '副本 Boss 击破！'
+        ? this.snapshot.finalBattle
+          ? '关都冠军诞生！'
+          : '副本 Boss 击破！'
         : this.snapshot.mode === 'gym'
           ? '道馆挑战胜利！'
           : this.snapshot.mode === 'rocket'
             ? '击退火箭队！'
             : '战斗胜利！'
       : title;
-    state.pendingToast = badge
-      ? `获得 ${badge}！新的冒险区域已记录。`
+    state.pendingToast = finalClear
+      ? '你击败了最终守关者，关都冒险圆满落幕！'
+      : badge
+        ? `获得 ${badgeById(badge)?.name ?? badge}！新的冒险区域已记录。`
       : this.snapshot.mode === 'boss'
         ? '守关者已击破，核心祭坛解除封印！'
         : this.snapshot.mode === 'rocket'
@@ -1699,7 +1711,7 @@ export class BattleScene extends Phaser.Scene {
     saveNow();
     ui.updateBattleHP(this.player, this.enemy);
     ui.showBattleResult(true, titleText, rewardText, () => {
-      if (firstBadge) {
+      if (firstBadge || finalClear) {
         ui.showEnding(() => {
           ui.hideBattle();
           this.scene.start('WorldScene');

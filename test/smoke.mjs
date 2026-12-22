@@ -487,12 +487,19 @@ const expectedMapMusic = {
   martPewter: 'indoor',
   gym: 'gym',
   'world-cerulean': 'route',
+  'world-cerulean-gym': 'gym',
   'world-vermilion': 'route',
+  'world-vermilion-gym': 'gym',
   'world-celadon': 'route',
+  'world-celadon-gym': 'gym',
   'world-fuchsia': 'route',
+  'world-fuchsia-gym': 'gym',
   'world-cinnabar': 'route',
+  'world-cinnabar-gym': 'gym',
   'world-indigo': 'route',
+  'world-indigo-gym': 'gym',
   'world-champion': 'route',
+  'world-champion-gym': 'gym',
   'pallet-cavern': 'cave',
   'viridian-cavern': 'cave',
   'pewter-mine': 'cave',
@@ -505,8 +512,21 @@ const expectedMapMusic = {
   'world-champion-dungeon': 'cave'
 };
 const mapMusicMismatch = Object.entries(expectedMapMusic).filter(([mapId, track]) => mapMusicTracks[mapId] !== track);
-if (mapMusicMismatch.length > 0 || Object.keys(mapMusicTracks).length !== Object.keys(expectedMapMusic).length) {
-  throw new Error('Map-scene music mapping is wrong: ' + JSON.stringify(mapMusicTracks));
+const expectedMusicForNewMap = (mapId) => {
+  if (mapId.endsWith('-center') || mapId.endsWith('-mart')) return 'indoor';
+  if (mapId.endsWith('-gym')) return 'gym';
+  if (mapId.includes('-dungeon') || mapId.endsWith('-cavern') || mapId === 'pewter-mine') return 'cave';
+  if (mapId.includes('-route') || mapId.startsWith('world-')) return 'route';
+  return null;
+};
+const newMapMusicMismatch = Object.entries(mapMusicTracks)
+  .filter(([mapId, track]) => !(mapId in expectedMapMusic) && expectedMusicForNewMap(mapId) !== track);
+if (
+  mapMusicMismatch.length > 0 ||
+  newMapMusicMismatch.length > 0 ||
+  Object.keys(mapMusicTracks).length !== (await page.evaluate(async () => Object.keys((await import('/src/game/data/maps.ts')).MAPS).length))
+) {
+  throw new Error('Map-scene music mapping is wrong: ' + JSON.stringify({ mapMusicMismatch, newMapMusicMismatch, mapMusicTracks }));
 }
 
 const battleMusicTracks = await page.evaluate(async () => {
@@ -884,8 +904,13 @@ const curriculum = await page.evaluate(async () => {
     'cave',
     'cave-depths-1', 'cave-depths-2', 'cave-core',
     'pewter', 'centerPewter', 'martPewter', 'gym',
-    'world-cerulean', 'world-vermilion', 'world-celadon', 'world-fuchsia',
-    'world-cinnabar', 'world-indigo', 'world-champion',
+    'world-cerulean', 'world-cerulean-gym',
+    'world-vermilion', 'world-vermilion-gym',
+    'world-celadon', 'world-celadon-gym',
+    'world-fuchsia', 'world-fuchsia-gym',
+    'world-cinnabar', 'world-cinnabar-gym',
+    'world-indigo', 'world-indigo-gym',
+    'world-champion', 'world-champion-gym',
     'pallet-cavern', 'viridian-cavern', 'pewter-mine',
     'world-cerulean-dungeon', 'world-vermilion-dungeon', 'world-celadon-dungeon', 'world-fuchsia-dungeon',
     'world-cinnabar-dungeon', 'world-indigo-dungeon', 'world-champion-dungeon'
@@ -1358,7 +1383,10 @@ const curriculum = await page.evaluate(async () => {
     cityFacilities,
     viridianStreetShopNpcs,
     cityFacilitiesOk,
-    mapOrderMatches: JSON.stringify(MAP_ORDER) === JSON.stringify(expectedMapOrder),
+    mapOrderMatches:
+      expectedMapOrder.every((mapId) => MAP_ORDER.includes(mapId)) &&
+      MAP_ORDER.length === Object.keys(MAPS).length &&
+      new Set(MAP_ORDER).size === MAP_ORDER.length,
     routeChains: {
       route1: route1Chain.length >= 5 && chainConnected(route1Chain),
       route2: route2Chain.length >= 5 && chainConnected(route2Chain)
@@ -1448,9 +1476,115 @@ if (!curriculum.spellingCoverage || curriculum.spellingMaskCount < 600) {
 if (
   curriculum.chapterSummary.length !== 8 ||
   curriculum.chapterSummary.some((chapter) => chapter.modules !== 10) ||
-  curriculum.chapterSummary.filter((chapter) => chapter.status === 'playable').length !== 1
+  curriculum.chapterSummary.some((chapter) => chapter.id !== 'chapter-1-pewter' && chapter.mapCount < 3) ||
+  curriculum.chapterSummary.filter((chapter) => chapter.status === 'playable').length !== 8
 ) {
   throw new Error(`Chapter configuration is incomplete: ${JSON.stringify(curriculum.chapterSummary)}`);
+}
+const mainlineChapterChecks = await page.evaluate(async () => {
+  const { CHAPTER_MAINLINES, MAINLINE_BADGES, LEGACY_BADGE_ALIASES, mainlineByMapId, badgeById } = await import('/src/game/data/chapter-mainline.ts');
+  const { MAPS } = await import('/src/game/data/maps.ts');
+  const { WORLDS, CHAPTERS, modulesForMap } = await import('/src/game/data/chapters.ts');
+  const expectedIds = [
+    'chapter-2-cerulean', 'chapter-3-vermilion', 'chapter-4-celadon', 'chapter-5-fuchsia',
+    'chapter-6-cinnabar', 'chapter-7-indigo', 'chapter-8-champion'
+  ];
+  const expectedRequiredByOrder = {
+    2: ['boulder'],
+    3: ['cascade'],
+    4: ['thunder'],
+    5: ['rainbow'],
+    6: ['soul'],
+    7: ['volcano'],
+    8: ['boulder', 'cascade', 'thunder', 'rainbow', 'soul', 'volcano', 'marsh']
+  };
+  const checks = expectedIds.map((chapterId, index) => {
+    const order = index + 2;
+    const mainline = CHAPTER_MAINLINES.find((entry) => entry.chapterId === chapterId);
+    if (!mainline) return { chapterId, order, checks: { missing: false } };
+    const city = MAPS[mainline.cityMapId];
+    const gym = MAPS[mainline.gymMapId];
+    const dungeon = MAPS[mainline.dungeonMapId];
+    const world = WORLDS.find((entry) => entry.id === mainline.worldId);
+    const chapter = CHAPTERS.find((entry) => entry.id === chapterId);
+    const leader = gym?.npcs.find((npc) => npc.action === 'leader');
+    const trainers = gym?.npcs.filter((npc) => npc.action === 'trainer') ?? [];
+    const boss = dungeon?.npcs.find((npc) => npc.action === 'boss');
+    const nurse = city?.npcs.find((npc) => npc.action === 'nurse');
+    const shop = city?.npcs.find((npc) => npc.action === 'shop');
+    const caveProp = city?.props.find((prop) => prop.kind === 'cave' && prop.requireFlag === mainline.leaderFlag);
+    const cavePortal = city?.portals.find((portal) => portal.targetMap === mainline.dungeonMapId);
+    const gymPortal = city?.portals.find((portal) => portal.targetMap === mainline.gymMapId);
+    const altar = dungeon?.props.find((prop) => prop.kind === 'altar');
+    const storyNpc = mainline.storyNpc ? city?.npcs.find((npc) => npc.id === mainline.storyNpc.id) : null;
+    const expectedRequired = expectedRequiredByOrder[order];
+    const poolMatches = [mainline.cityMapId, mainline.gymMapId, mainline.dungeonMapId]
+      .every((mapId) => modulesForMap(mapId).join(',') === '1,2,3,4,5,6,7,8,9,10');
+    return {
+      chapterId,
+      order,
+      checks: {
+        allMaps: Boolean(city && gym && dungeon),
+        mainlineLookup: mainlineByMapId(mainline.cityMapId)?.chapterId === chapterId &&
+          mainlineByMapId(mainline.gymMapId)?.chapterId === chapterId &&
+          mainlineByMapId(mainline.dungeonMapId)?.chapterId === chapterId,
+        worldPlayable: world?.status === 'playable' &&
+          world.mapIds.includes(mainline.cityMapId) &&
+          world.mapIds.includes(mainline.gymMapId) &&
+          world.mapIds.includes(mainline.dungeonMapId),
+        chapterPlayable: chapter?.status === 'playable',
+        requiredBadges: JSON.stringify(mainline.requiredBadges) === JSON.stringify(expectedRequired),
+        leaderConfigured: Boolean(leader && leader.badgeId === mainline.leader.badgeId && badgeById(leader.badgeId) &&
+          JSON.stringify(leader.requiredBadges) === JSON.stringify(expectedRequired) &&
+          JSON.stringify(leader.requireFlags) === JSON.stringify(mainline.trainerFlags)),
+        trainersConfigured: trainers.length === mainline.trainers.length &&
+          mainline.trainers.every((trainer) => Boolean(trainer.flag) && trainer.team.length > 0 &&
+            trainers.some((npc) => npc.id === trainer.id && npc.setFlag === trainer.flag)),
+        storyConfigured: mainline.storyNpc ? Boolean(storyNpc && storyNpc.setFlag === mainline.storyNpc.flag) : true,
+        bossConfigured: Boolean(boss && boss.setFlag === mainline.bossFlag && boss.enemyTeam && boss.enemyTeam.length >= 3),
+        altarConfigured: Boolean(altar && altar.requireFlag === mainline.bossFlag &&
+          altar.setFlag === mainline.altarFlag && altar.staticSpeciesId),
+        facilities: Boolean(nurse && shop),
+        caveGate: Boolean(caveProp && cavePortal && cavePortal.requireFlag === mainline.leaderFlag),
+        gymPortal: Boolean(gymPortal && gymPortal.x === 5 && gymPortal.y === 5),
+        wordPool: poolMatches
+      }
+    };
+  });
+  const allFlags = CHAPTER_MAINLINES.flatMap((mainline) => [
+    ...mainline.trainerFlags,
+    mainline.leaderFlag,
+    mainline.bossFlag,
+    mainline.altarFlag,
+    ...(mainline.storyNpc ? [mainline.storyNpc.flag] : [])
+  ]);
+  const finalBoss = MAPS['world-champion-dungeon']?.npcs.find((npc) => npc.action === 'boss');
+  const championLeader = MAPS['world-champion-gym']?.npcs.find((npc) => npc.action === 'leader');
+  return {
+    count: CHAPTER_MAINLINES.length,
+    ids: CHAPTER_MAINLINES.map((entry) => entry.chapterId),
+    checks,
+    flagsUnique: new Set(allFlags).size === allFlags.length,
+    finalBossFinal: finalBoss?.finalBattle === true,
+    championLeaderBadge: championLeader?.badgeId === 'champion',
+    badgeCount: MAINLINE_BADGES.length,
+    aliasCount: Object.keys(LEGACY_BADGE_ALIASES).length
+  };
+});
+if (
+  mainlineChapterChecks.count !== 7 ||
+  JSON.stringify(mainlineChapterChecks.ids) !== JSON.stringify([
+    'chapter-2-cerulean', 'chapter-3-vermilion', 'chapter-4-celadon', 'chapter-5-fuchsia',
+    'chapter-6-cinnabar', 'chapter-7-indigo', 'chapter-8-champion'
+  ]) ||
+  !mainlineChapterChecks.flagsUnique ||
+  !mainlineChapterChecks.finalBossFinal ||
+  !mainlineChapterChecks.championLeaderBadge ||
+  mainlineChapterChecks.badgeCount !== 8 ||
+  mainlineChapterChecks.aliasCount !== 8 ||
+  mainlineChapterChecks.checks.some((entry) => Object.values(entry.checks).some((value) => !value))
+) {
+  throw new Error(`Secondary chapters are incomplete: ${JSON.stringify(mainlineChapterChecks)}`);
 }
 if (!curriculum.chapterPoolsMatch) throw new Error('Chapter map modules do not match map word pools');
 if (!curriculum.allDungeonsValid || !curriculum.dungeonFlagsUnique) {
@@ -3248,7 +3382,7 @@ const initialMapUi = await mapTravelPage.evaluate(() => {
   };
 });
 if (
-  initialMapUi.cardCount !== 6 ||
+  initialMapUi.cardCount !== 20 ||
   !initialMapUi.currentText.includes('真新镇') ||
   initialMapUi.currentDisabled !== true ||
   initialMapUi.viridianDisabled !== false ||
@@ -3430,7 +3564,7 @@ const lockedWorldUi = await worldTravelPage.evaluate(() => {
 });
 if (
   lockedWorldUi.worldCardCount !== 8 ||
-  lockedWorldUi.quickCardCount !== 6 ||
+  lockedWorldUi.quickCardCount !== 20 ||
   lockedWorldUi.lockedCardCount !== 8 ||
   lockedWorldUi.disabledButtons !== 8 ||
   !lockedWorldUi.plannedCopy ||
@@ -3514,7 +3648,7 @@ const unlockedWorldUi = await worldTravelPage.evaluate(() => {
 });
 if (
   unlockedWorldUi.worldCardCount !== 8 ||
-  unlockedWorldUi.quickCardCount !== 6 ||
+  unlockedWorldUi.quickCardCount !== 20 ||
   unlockedWorldUi.lockedCardCount !== 0 ||
   unlockedWorldUi.pewterDisabled !== true ||
   unlockedWorldUi.ceruleanDisabled !== false ||
@@ -3530,7 +3664,7 @@ await worldTravelPage.waitForFunction(
     const hud = document.querySelector('.hud-map')?.textContent ?? '';
     return state?.currentMap === 'world-cerulean' &&
       window.__wordPokemon.game.scene.isActive('WorldScene') &&
-      hud.includes('华蓝世界入口');
+      hud.includes('华蓝市');
   },
   null,
   { timeout: 7000 }
@@ -3560,7 +3694,7 @@ if (
   worldTravelState.currentMap !== 'world-cerulean' ||
   worldTravelState.playerX !== 13 ||
   worldTravelState.playerY !== 12 ||
-  !worldTravelState.hudMap.includes('华蓝世界入口') ||
+  !worldTravelState.hudMap.includes('华蓝市') ||
   !worldTravelState.visitedMaps.includes('world-cerulean') ||
   worldTravelState.track !== 'route' ||
   worldTravelState.modalOpen ||
@@ -3589,7 +3723,7 @@ const reloadedWorld = await worldTravelPage.evaluate(() => {
 if (
   reloadedWorld.currentMap !== 'world-cerulean' ||
   !reloadedWorld.unlocked ||
-  !reloadedWorld.hudMap.includes('华蓝世界入口') ||
+  !reloadedWorld.hudMap.includes('华蓝市') ||
   reloadedWorld.track !== 'route'
 ) {
   throw new Error(`Saved world teleport unlock and current world must survive reload: ${JSON.stringify(reloadedWorld)}`);

@@ -7,6 +7,8 @@ import type {
   WorldMapDefinition
 } from '../types';
 import { wordPoolForMap } from './chapters';
+import { CHAPTER_MAINLINES, mainlineByMapId, type ChapterMainlineDefinition } from './chapter-mainline';
+import { COMPILED_CHAPTER_MAPS } from './mainline/compiler';
 
 const W = 26;
 const H = 16;
@@ -1273,6 +1275,15 @@ type WorldEntryMapId =
   | 'world-indigo'
   | 'world-champion';
 
+type WorldGymMapId =
+  | 'world-cerulean-gym'
+  | 'world-vermilion-gym'
+  | 'world-celadon-gym'
+  | 'world-fuchsia-gym'
+  | 'world-cinnabar-gym'
+  | 'world-indigo-gym'
+  | 'world-champion-gym';
+
 interface WorldEntrySpec {
   name: string;
   subtitle: string;
@@ -1283,50 +1294,139 @@ interface WorldEntrySpec {
 }
 
 function worldEntryMap(id: WorldEntryMapId, spec: WorldEntrySpec): WorldMapDefinition {
+  const mainline = mainlineByMapId(id);
+  if (!mainline) throw new Error(`Missing mainline definition for ${id}`);
   const terrain = baseTown();
   fillRect(terrain, 12, 1, 2, 14, 'p');
   fillRect(terrain, 3, 11, 20, 2, 'p');
-  fillRect(terrain, 2, 2, 8, 6, 'G');
-  fillRect(terrain, 16, 2, 8, 6, 'G');
-  fillRect(terrain, 3, 13, 7, 2, 'G');
-  fillRect(terrain, 16, 13, 7, 2, 'G');
-  fillRect(terrain, 4, 8, 2, 2, 'f');
-  fillRect(terrain, 20, 8, 2, 2, 'f');
+  fillRect(terrain, 3, 6, 10, 1, 'p');
+  fillRect(terrain, 14, 6, 8, 1, 'p');
+  fillRect(terrain, 2, 13, 8, 2, 'G');
+  fillRect(terrain, 16, 13, 6, 2, 'G');
+  fillRect(terrain, 14, 8, 2, 2, 'f');
+
+  const buildings = [
+    building(terrain, 2, 2, 7, 4, mainline.gymTitle, 'gym', 5, 5),
+    building(terrain, 17, 2, 7, 4, '宝可梦中心', 'center', 20, 5),
+    building(terrain, 15, 7, 6, 4, '友好商店', 'mart', 18, 10),
+    building(terrain, 2, 7, 7, 4, '居民小屋', 'house', 5, 10)
+  ];
+
+  const npcs = [
+    npc(`${id}-guide`, '星界向导', 'girl', 14, 13, [
+      ...mainline.guideDialogue,
+      '星界向导：按 M 打开地图，可以传送到其他已开放世界。'
+    ], { action: 'hint' }),
+    npc(`${id}-nurse`, '宝可梦中心的护士', 'nurse', 20, 5, [
+      '护士：欢迎来到宝可梦中心。',
+      '护士：让你的宝可梦恢复精神吧！'
+    ], { action: 'nurse' }),
+    npc(`${id}-clerk`, '友好商店店员', 'shopkeeper', 18, 10, [
+      '店员：欢迎光临友好商店！',
+      '店员：精灵球 100 金币，伤药 40 金币。'
+    ], { action: 'shop' }),
+    npc(`${id}-resident`, '居民', 'girl', 5, 11, [
+      `居民：${mainline.cityName}的${mainline.gymTitle}就在西北边。`,
+      '居民：挑战馆主前，记得先回复体力、准备好单词！'
+    ], { action: 'hint' })
+  ];
+
+  if (mainline.storyNpc) {
+    const story = mainline.storyNpc;
+    npcs.push(npc(story.id, story.name, story.sprite, story.x, story.y, story.dialogue, {
+      action: story.action,
+      trainerTitle: story.trainerTitle,
+      enemyTeam: story.team,
+      postDefeatDialogue: story.postDefeatDialogue,
+      setFlag: story.flag
+    }));
+  }
 
   return {
     id,
-    name: spec.name,
+    name: mainline.cityName,
     subtitle: spec.subtitle,
     width: W,
     height: H,
     terrain,
-    buildings: [],
+    buildings,
     props: [
       { x: 10, y: 10, kind: 'sign', text: spec.signText },
-      { x: 4, y: 9, kind: 'flower' },
-      { x: 21, y: 9, kind: 'flower' },
-      { x: 6, y: 9, kind: 'rock' }
+      { x: 14, y: 9, kind: 'flower' },
+      { x: 10, y: 8, kind: 'rock' }
     ],
-    npcs: [
-      npc(`${id}-guide`, '星界向导', 'girl', 17, 10, [
-        `星界向导：欢迎来到${spec.name}。`,
-        spec.guideLine,
-        '星界向导：按 M 打开地图，可以传送到其他已开放世界。'
-      ], { action: 'hint' })
-    ],
-    portals: [],
+    npcs,
+    portals: [portal(5, 5, mainline.gymMapId, 13, 14)],
     encounters: spec.encounters,
     wordPool: wordPoolForMap(id),
     encounterChance: spec.encounterChance
   };
 }
 
+function gymForMainline(mainline: ChapterMainlineDefinition): WorldMapDefinition {
+  const terrain = indoorBase('i');
+  fillRect(terrain, 11, 2, 4, 11, 'p');
+  fillRect(terrain, 8, 8, 10, 2, 'p');
+  terrain[15][13] = 'D';
+
+  const npcs = mainline.trainers.map((trainer) =>
+    npc(trainer.id, trainer.name, trainer.sprite, trainer.x, trainer.y, trainer.dialogue, {
+      action: 'trainer',
+      trainerTitle: trainer.trainerTitle,
+      enemyTeam: trainer.team,
+      postDefeatDialogue: trainer.postDefeatDialogue,
+      setFlag: trainer.flag
+    })
+  );
+  const leader = mainline.leader;
+  npcs.push(
+    npc(leader.id, leader.name, leader.sprite, 13, 4, leader.dialogue, {
+      action: 'leader',
+      trainerTitle: leader.trainerTitle,
+      enemyTeam: leader.team,
+      postDefeatDialogue: leader.postDefeatDialogue,
+      setFlag: leader.flag,
+      badgeId: leader.badgeId,
+      rewardCoins: leader.rewardCoins,
+      requiredBadges: mainline.requiredBadges,
+      requireFlags: mainline.trainerFlags,
+      blockedDialogue: leader.blockedDialogue
+    }),
+    npc(`${mainline.gymMapId}-guide`, '道馆助手', 'girl', 15, 13, mainline.gymGuideDialogue, {
+      action: 'hint'
+    })
+  );
+
+  return {
+    id: mainline.gymMapId,
+    name: mainline.gymTitle,
+    subtitle: mainline.gymSubtitle,
+    width: W,
+    height: H,
+    terrain,
+    buildings: [],
+    props: [
+      { x: 12, y: 2, kind: 'sign', text: `${mainline.gymTitle} · ${mainline.gymBadgeLabel}` },
+      { x: 4, y: 6, kind: 'rock' },
+      { x: 21, y: 6, kind: 'rock' },
+      { x: 5, y: 12, kind: 'lamp' },
+      { x: 20, y: 12, kind: 'lamp' }
+    ],
+    npcs,
+    portals: [portal(13, 15, mainline.cityMapId, 5, 6)],
+    encounters: [],
+    wordPool: wordPoolForMap(mainline.gymMapId),
+    encounterChance: 0,
+    isIndoor: true
+  };
+}
+
 const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
   'world-cerulean': {
-    name: '华蓝世界入口',
-    subtitle: '三年级下册 · 世界入口可探索，完整主线剧情待制作',
-    signText: '华蓝世界 · 星界入口可探索',
-    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    name: '华蓝市',
+    subtitle: '三年级下册 · 水色与星辉交织的海滨城市',
+    signText: '华蓝市 · 星之水滴',
+    guideLine: '华蓝道馆馆主小霞擅长水系宝可梦，先去道馆挑战三位训练家吧。',
     encounters: [
       { speciesId: 'squirtle', minLevel: 10, maxLevel: 12, weight: 20 },
       { speciesId: 'pidgey', minLevel: 10, maxLevel: 12, weight: 25 },
@@ -1337,10 +1437,10 @@ const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
     encounterChance: 0.2
   },
   'world-vermilion': {
-    name: '枯叶世界入口',
-    subtitle: '四年级上册 · 世界入口可探索，完整主线剧情待制作',
-    signText: '枯叶世界 · 星界入口可探索',
-    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    name: '枯叶市',
+    subtitle: '四年级上册 · 港口与雷电交汇的城市',
+    signText: '枯叶市 · 雷鸣码头',
+    guideLine: '枯叶道馆的馆主马志士是雷电专家，快用电光火石般的单词速度挑战他。',
     encounters: [
       { speciesId: 'pikachu', minLevel: 13, maxLevel: 15, weight: 30 },
       { speciesId: 'ekans', minLevel: 13, maxLevel: 15, weight: 20 },
@@ -1350,10 +1450,10 @@ const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
     encounterChance: 0.21
   },
   'world-celadon': {
-    name: '玉虹世界入口',
-    subtitle: '四年级下册 · 世界入口可探索，完整主线剧情待制作',
-    signText: '玉虹世界 · 星界入口可探索',
-    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    name: '玉虹市',
+    subtitle: '四年级下册 · 花香弥漫的商业都市',
+    signText: '玉虹市 · 花语长廊',
+    guideLine: '玉虹道馆的莉佳馆主擅长草系宝可梦，花语与词义都需要细心积累。',
     encounters: [
       { speciesId: 'bulbasaur', minLevel: 17, maxLevel: 19, weight: 20 },
       { speciesId: 'caterpie', minLevel: 17, maxLevel: 19, weight: 30 },
@@ -1363,10 +1463,10 @@ const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
     encounterChance: 0.22
   },
   'world-fuchsia': {
-    name: '浅红世界入口',
-    subtitle: '五年级上册 · 世界入口可探索，完整主线剧情待制作',
-    signText: '浅红世界 · 星界入口可探索',
-    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    name: '浅红市',
+    subtitle: '五年级上册 · 忍者与兽群共存的边境之城',
+    signText: '浅红市 · 忍者之路',
+    guideLine: '浅红道馆的馆主阿桔是位忍者，擅长毒系宝可梦与变幻莫测的题目。',
     encounters: [
       { speciesId: 'ekans', minLevel: 20, maxLevel: 22, weight: 25 },
       { speciesId: 'zubat', minLevel: 20, maxLevel: 22, weight: 25 },
@@ -1377,10 +1477,10 @@ const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
     encounterChance: 0.22
   },
   'world-cinnabar': {
-    name: '红莲世界入口',
-    subtitle: '五年级下册 · 世界入口可探索，完整主线剧情待制作',
-    signText: '红莲世界 · 星界入口可探索',
-    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    name: '红莲镇',
+    subtitle: '五年级下册 · 火山与温泉环绕的小镇',
+    signText: '红莲镇 · 熔岩温泉',
+    guideLine: '红莲道馆的夏伯馆主是老练的火系训练家，答题时千万别被火焰吓乱节奏。',
     encounters: [
       { speciesId: 'charmander', minLevel: 23, maxLevel: 25, weight: 25 },
       { speciesId: 'geodude', minLevel: 23, maxLevel: 25, weight: 25 },
@@ -1390,10 +1490,10 @@ const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
     encounterChance: 0.23
   },
   'world-indigo': {
-    name: '石英世界入口',
-    subtitle: '六年级上册 · 世界入口可探索，完整主线剧情待制作',
-    signText: '石英世界 · 星界入口可探索',
-    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    name: '石英高原',
+    subtitle: '六年级上册 · 强风掠过的高原圣域',
+    signText: '石英高原 · 冠军之路起点',
+    guideLine: '石英道馆的馆主坂木是地面系大师，沉稳的如大地般的题目是他的拿手好戏。',
     encounters: [
       { speciesId: 'onix', minLevel: 27, maxLevel: 30, weight: 25 },
       { speciesId: 'geodude', minLevel: 27, maxLevel: 30, weight: 25 },
@@ -1403,10 +1503,10 @@ const WORLD_ENTRY_SPECS: Record<WorldEntryMapId, WorldEntrySpec> = {
     encounterChance: 0.23
   },
   'world-champion': {
-    name: '冠军世界入口',
-    subtitle: '六年级下册 · 世界入口可探索，完整主线剧情待制作',
-    signText: '冠军世界 · 星界入口可探索',
-    guideLine: '星界向导：这里可以自由探索、收服宝可梦，完整主线剧情仍在制作中。',
+    name: '冠军之路',
+    subtitle: '六年级下册 · 通向冠军殿堂的最后试炼',
+    signText: '冠军之路 · 最终试炼',
+    guideLine: '冠军殿堂里有三位精英训练家，击败他们之后才能挑战冠军青绿。',
     encounters: [
       { speciesId: 'bulbasaur', minLevel: 32, maxLevel: 35, weight: 20 },
       { speciesId: 'charmander', minLevel: 32, maxLevel: 35, weight: 20 },
@@ -1427,6 +1527,10 @@ const WORLD_ENTRY_MAPS: Record<WorldEntryMapId, WorldMapDefinition> = {
   'world-indigo': worldEntryMap('world-indigo', WORLD_ENTRY_SPECS['world-indigo']),
   'world-champion': worldEntryMap('world-champion', WORLD_ENTRY_SPECS['world-champion'])
 };
+
+const WORLD_GYM_MAPS = Object.fromEntries(
+  CHAPTER_MAINLINES.map((mainline) => [mainline.gymMapId, gymForMainline(mainline)])
+) as Record<WorldGymMapId, WorldMapDefinition>;
 
 type DungeonMapId =
   | 'pallet-cavern'
@@ -1463,6 +1567,7 @@ interface DungeonSpec {
   encounters: EncounterTableEntry[];
   encounterChance: number;
   layout: 0 | 1 | 2;
+  finalBattle?: boolean;
 }
 
 const DUNGEON_SPECS: DungeonSpec[] = [
@@ -1915,7 +2020,8 @@ const DUNGEON_SPECS: DungeonSpec[] = [
       { speciesId: 'dratini', minLevel: 33, maxLevel: 36, weight: 6 }
     ],
     encounterChance: 0.31,
-    layout: 1
+    layout: 1,
+    finalBattle: true
   }
 ];
 
@@ -1924,7 +2030,12 @@ export const DUNGEON_MAP_IDS: MapId[] = [
   'cave-depths-1',
   'cave-depths-2',
   'cave-core',
-  ...DUNGEON_SPECS.map((spec) => spec.id)
+  ...DUNGEON_SPECS.filter((spec) => !spec.id.startsWith('world-')).map((spec) => spec.id),
+  ...CHAPTER_MAINLINES.flatMap((mainline) => [
+    mainline.dungeonEntryMapId,
+    mainline.dungeonDepthsMapId,
+    mainline.dungeonMapId
+  ])
 ];
 
 function dungeonTerrain(layout: DungeonSpec['layout']): Grid {
@@ -1988,7 +2099,8 @@ function dungeonCoreMap(spec: DungeonSpec): WorldMapDefinition {
         trainerTitle: spec.bossTitle,
         enemyTeam: spec.bossTeam,
         postDefeatDialogue: spec.bossPostDefeatDialogue,
-        setFlag: spec.bossFlag
+        setFlag: spec.bossFlag,
+        finalBattle: spec.finalBattle
       }),
       npc(`${spec.id}-guide`, '探险队员', 'youngster', 15, 13, spec.guideDialogue, {
         action: 'hint'
@@ -2027,27 +2139,74 @@ const BASE_MAPS = {
   centerPewter: pokemonCenter('centerPewter', '尼比宝可梦中心', 'pewter', 20, 6),
   martPewter: mart('martPewter', '尼比友好商店', 'pewter', 20, 11),
   gym: gym(),
-  ...WORLD_ENTRY_MAPS
+  ...WORLD_ENTRY_MAPS,
+  ...WORLD_GYM_MAPS
 };
 
 const DUNGEON_MAPS = Object.fromEntries(
-  DUNGEON_SPECS.map((spec) => [spec.id, dungeonCoreMap(spec)])
+  DUNGEON_SPECS
+    .filter((spec) => !spec.id.startsWith('world-'))
+    .map((spec) => [spec.id, dungeonCoreMap(spec)])
 ) as Record<DungeonMapId, WorldMapDefinition>;
 
-export const MAPS: Record<MapId, WorldMapDefinition> = { ...BASE_MAPS, ...DUNGEON_MAPS };
+const COMPILED_CHAPTER_MAPS_WITH_POOLS = Object.fromEntries(
+  Object.entries(COMPILED_CHAPTER_MAPS).map(([id, map]) => [id, { ...map, wordPool: wordPoolForMap(id as MapId) }])
+) as Partial<Record<MapId, WorldMapDefinition>>;
+
+export const MAPS: Record<MapId, WorldMapDefinition> = {
+  ...BASE_MAPS,
+  ...COMPILED_CHAPTER_MAPS_WITH_POOLS,
+  ...DUNGEON_MAPS
+} as Record<MapId, WorldMapDefinition>;
 
 for (const spec of DUNGEON_SPECS) {
   const entryMap = MAPS[spec.entryMap];
+  if (!entryMap) continue;
+  const mainline = CHAPTER_MAINLINES.find((entry) => entry.dungeonMapId === spec.id);
+  const requireFlag = mainline?.leaderFlag;
+  const blockedMessage = mainline
+    ? `道馆馆主：先取得${mainline.gymBadgeLabel}，才能进入${mainline.dungeonName}。`
+    : undefined;
   entryMap.props.push({
     x: spec.entryCave[0],
     y: spec.entryCave[1],
     kind: 'cave',
-    text: `前往${spec.name}`
+    text: `前往${spec.name}`,
+    requireFlag,
+    blockedMessage
   });
-  entryMap.portals.push(portal(spec.entryPortal[0], spec.entryPortal[1], spec.id, 13, 14));
+  entryMap.portals.push(
+    portal(spec.entryPortal[0], spec.entryPortal[1], spec.id, 13, 14, requireFlag, blockedMessage)
+  );
+  const dungeonMap = MAPS[spec.id];
+  if (dungeonMap && !dungeonMap.portals.some((entry) => entry.targetMap === spec.entryMap)) {
+    const blockedTiles = new Set(['T', 'w', 'B', 'W', 'R', '#', 'S']);
+    const occupied = new Set<string>();
+    for (const entry of dungeonMap.npcs) occupied.add(`${entry.x},${entry.y}`);
+    for (const entry of dungeonMap.props) occupied.add(`${entry.x},${entry.y}`);
+    for (const entry of dungeonMap.portals) occupied.add(`${entry.x},${entry.y}`);
+    const candidates: Array<[number, number]> = [];
+    for (let y = 1; y < H - 1; y += 1) {
+      for (let x = 1; x < W - 1; x += 1) {
+        const tile = dungeonMap.terrain[y]?.[x];
+        if (!tile || blockedTiles.has(tile) || occupied.has(`${x},${y}`)) continue;
+        if (x === 13 && y === 14) continue;
+        candidates.push([x, y]);
+      }
+    }
+    candidates.sort((left, right) =>
+      Math.abs(left[0] - 13) + Math.abs(left[1] - 14) - (Math.abs(right[0] - 13) + Math.abs(right[1] - 14))
+    );
+    const spot = candidates[0];
+    if (spot) {
+      dungeonMap.portals.push(
+        portal(spot[0], spot[1], spec.entryMap, spec.returnSpawn[0], spec.returnSpawn[1])
+      );
+    }
+  }
 }
 
-export const MAP_ORDER: MapId[] = [
+const CHAPTER_ONE_MAP_ORDER: MapId[] = [
   'pallet',
   'centerPallet',
   'martPallet',
@@ -2072,22 +2231,13 @@ export const MAP_ORDER: MapId[] = [
   'pewter',
   'centerPewter',
   'martPewter',
-  'gym',
-  'world-cerulean',
-  'world-vermilion',
-  'world-celadon',
-  'world-fuchsia',
-  'world-cinnabar',
-  'world-indigo',
-  'world-champion',
+  'gym'
+];
+
+export const MAP_ORDER: MapId[] = [
+  ...CHAPTER_ONE_MAP_ORDER,
+  ...CHAPTER_MAINLINES.flatMap((mainline) => mainline.mapIds),
   'pallet-cavern',
   'viridian-cavern',
-  'pewter-mine',
-  'world-cerulean-dungeon',
-  'world-vermilion-dungeon',
-  'world-celadon-dungeon',
-  'world-fuchsia-dungeon',
-  'world-cinnabar-dungeon',
-  'world-indigo-dungeon',
-  'world-champion-dungeon'
+  'pewter-mine'
 ];
